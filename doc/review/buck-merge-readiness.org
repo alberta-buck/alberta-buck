@@ -1107,3 +1107,65 @@ amounts so it can be reconciled with the chart.
 The cumulative wheel chart sums those same daily totals from the first
 measured day. Changing the displayed range keeps the accumulated balance
 as of each day.
+
+* Fixed commodity quantities in direct pools
+
+The Python pilot =alberta_buck.sim.basket_overlay= compares a fixed-quantity
+benchmark with all ten direct pairs of LABR, CNST, FOOD, NRGC and PAXG.
+The opening quantities come from the five-token economy's target weights
+and the tape's first prices. The benchmark is constant in reference BUCK
+and varies in USD. Its valuation weights drift as relative commodity
+prices move. The frozen five- and ten-year histories end September 1,
+2025, and use the repository's daily bridges between observed anchors.
+They overlap. On the ten-year tape, PAXG/LABR stayed over 25% above its
+opening ratio for the final 677 days.
+
+All ten full-range pools open on the reference ratios. Each pool needs
+equal mark value on its two sides, so the pilot budgets the pair sizes
+to match the aggregate token quantities. If a token exceeds half of the
+marked core value, direct pairs cannot absorb its excess at those prices.
+The allocator keeps the surplus idle in that case.
+
+Arbitrage moves the pools to the edge of the fee-adjusted outside quote.
+The uncorrected core accumulates the falling side and sells the rising
+side. The restoration arm buys the missing quantities and sells the
+surplus at the closing marks with a 10 bp trading cost. It then reseeds
+the pools. It checks at daily closes and spends from a BUCK credit buffer
+equal to 25% of opening equity. The overlay comparison uses separately
+funded finite one-sided limit orders with fixed capacity per asset.
+A resting TOKEN sell fills only if an outside buyer can take it
+profitably. A falling close makes the opposite side more likely to fill.
+Order ladders approximate concentrated ranges. Independent venue
+dislocations, basket-run cycle arbitrage, uninformed taker flow, gas,
+and intraday liquidity are outside this pilot.
+
+| Core policy | 5-year return vs fixed quantities | 10-year return vs fixed quantities | Restores, 10 years |
+|-------------+-----------------------------------+------------------------------------+--------------------|
+| Ten pools with no restore | +0.48% | −0.03% | 0 |
+| Restore on 2% aggregate quantity drift | −3.38% | −5.93% | 506 |
+| Restore on 5% drift | −1.01% | −3.07% | 90 |
+| Restore on 10% drift | +0.09% | −0.80% | 11 |
+
+These returns exclude the credit financing charge. At the 2% band,
+the ten-year 2%-annual credit-cost sensitivity was −10.93%. The
+ten-year 2%-band arm earned 17,301 BUCK in fees on 1M opening BUCK.
+The same executions marked at their closing prices gave −70,752 BUCK
+including those fees. Restorations themselves paid 4,595 BUCK in external
+trade costs. Without restoration, PAXG quantity fell as far as 30.3%
+below target despite the near-flat final NAV difference. Wider bands
+reduce restoration frequency and permit larger exposure errors.
+The wide skew overlay on a fixed core finished below the unlevered
+benchmark on both tapes. Its ten-year return was 0.23 percentage points
+better than the equally funded held-overlay control.
+
+The pilot supports keeping the quantity guarantee separate from the
+portion of the inventory offered to takers. Before considering a
+contract change, test how much of the core can be active within an
+explicit quantity-error and loss budget. Test active basket arb
+against independent venue prices and depth with its own attribution.
+Outputs are under =build/sim/basket-core-overlay=. Reproduce the
+default history results with a fresh output directory.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_overlay build/sim/basket-core-overlay/replay
+#+end_src
