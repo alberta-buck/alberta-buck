@@ -37,6 +37,18 @@ def marks_and_core(prices, equity):
     return core, marks
 
 
+def historical_tape(days):
+    tag = f"2025-09-01-{days}d"
+    manifest = json.loads((CSV_DIR / f"hist-manifest-{tag}.json").read_text())
+    files = [f"hist-{sym.lower()}-{tag}.csv" for sym in TOKENS]
+    prices = [tuple(v * PRICE_SCALE / 1e6 for v in day) for day in zip(*Prices(files).series, strict=True)]
+    if len(prices) != days or any(value <= 0 for row in prices for value in row):
+        raise ValueError("historical tape must contain a complete set of positive quotes")
+    inputs = dict(start=manifest["start"], end=manifest["end"],
+                  prices={fn: hashlib.sha256((CSV_DIR / fn).read_bytes()).hexdigest() for fn in files})
+    return prices, inputs
+
+
 def pair_sides(values):
     """Allocate equal quote value to both sides of each direct pair."""
     n = len(values)
@@ -213,16 +225,10 @@ def main():
     inputs = {}
     for days in (1827, 3653):
         tag = f"2025-09-01-{days}d"
-        tape = json.loads((CSV_DIR / f"hist-manifest-{tag}.json").read_text())
-        files = [f"hist-{sym.lower()}-{tag}.csv" for sym in TOKENS]
-        prices = [tuple(v * PRICE_SCALE / 1e6 for v in day) for day in zip(*Prices(files).series, strict=True)]
-        if not prices or any(value <= 0 for row in prices for value in row):
-            raise ValueError("historical tape must contain positive quotes")
+        prices, tape = historical_tape(days)
         core, _ = marks_and_core(prices, args.equity)
         start = date.fromisoformat(tape["start"])
-        inputs[tag] = dict(start=tape["start"], end=tape["end"],
-                           core_units=dict(zip(TOKENS, core, strict=True)),
-                           prices={fn: hashlib.sha256((CSV_DIR / fn).read_bytes()).hexdigest() for fn in files})
+        inputs[tag] = dict(**tape, core_units=dict(zip(TOKENS, core, strict=True)))
         for policy in POLICIES:
             rows = list(simulate(prices, args.equity, args.credit_fraction, policy, args.annual_cost, args.restore_band))
             with (args.output / f"{days}d-{policy}.csv").open("w", newline="") as stream:

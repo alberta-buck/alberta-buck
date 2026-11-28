@@ -1169,3 +1169,56 @@ default history results with a fresh output directory.
 #+begin_src sh
 python -m alberta_buck.sim.basket_overlay build/sim/basket-core-overlay/replay
 #+end_src
+
+* TOKEN-denominated lending against BUCK collateral
+
+The analytical Python runner =alberta_buck.sim.basket_lending= reuses the
+frozen five- and ten-year price tapes and the fixed core quantities.
+Each market borrows and repays its own commodity TOKEN. BUCK collateral
+and TOKEN-valued loan claims are booked separately from immediately
+available TOKEN inventory. The pilot isolates lending from the swap
+and arbitrage sleeves. The ongoing EVM campaign is independent.
+
+The controls hold the core idle or cap new loans at 15% or 25% of
+target TOKEN units. The tilted arm starts at 25% and shifts its cap
+by 10 percentage points when a four-percent deviation from a
+90-day exponentially weighted reference stops widening as quickly.
+It uses current and previous closes only. This is a price-only proxy
+for the work wheel's slowdown signal. Outstanding loans stay open
+when the origination limit falls. The idle floor applies to new
+loans. Redemptions are paid from idle units in kind, with claims
+marked conservatively when liquidation is pending.
+
+Borrow requests are synthetic and matched by seed and date across
+policies. Loans mature in 30 days and otherwise repay in full unless
+liquidated. Rates depend on utilization with a kink at 80%. The
+thin-demand case cuts requests to 15% of the base case. Historical
+stress raises initial LTV from 55% to 76%, delays liquidation five
+days, increases the collateral conversion cost to 8%, applies a
+2% annual decay to collateral, and requests redemption of 78% of
+opening shares at two-thirds of the tape. The gap sensitivity adds
+a 60% PAXG USD-price jump at that date lasting 14 days. A basket
+receives only the TOKEN units remaining collateral can buy.
+
+In the historical base runs with seeds 41404 and 41405, the 15% cap
+earned about 23.1% over ten years in reference BUCK per share.
+The 25% cap earned about 20.7–20.8% and the tilt about 20.3–20.4%.
+The tighter cap put less inventory on loan but produced higher
+utilization-based rates. Thin demand cut ten-year returns to about
+1.4–1.7%. The tilt did not improve on the fixed 25% cap under base
+demand. The historical stress case produced a three-day delay
+for the fixed 25% arm in one of the two seeds. The synthetic PAXG jump
+cost about 3,300 BUCK of principal with the 15% cap and about
+4,400–4,800 BUCK with the 25% cap on the ten-year run at 1M opening BUCK.
+These results measure the modeled borrowing demand and rate curve.
+The price tapes contain no loan quotes, credit defaults, or
+liquidation depth. The model does not deduct protocol fees, gas,
+or costs from a combined swap and lending portfolio.
+
+The reports and per-day records are under =build/sim/basket-lending=.
+They track realized interest, losses, outstanding principal,
+redemption waits, and native holdings by TOKEN.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_lending build/sim/basket-lending/replay
+#+end_src
