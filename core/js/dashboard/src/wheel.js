@@ -8,6 +8,19 @@ const wheelSeries = (key, label, convert = buck) => ({
   key, label, value: (f) => convert(f.wheel_revenue?.[key]),
 });
 const hasRevenue = (frames) => frames.some((f) => f.wheel_revenue);
+
+function cumulativeBasketRevenue(frames) {
+  let total = 0n;
+  const byDay = new Map();
+  for (const frame of frames) {
+    const revenue = frame.wheel_revenue?.basket_total;
+    if (revenue == null) continue;
+    total += BigInt(revenue);
+    byDay.set(frame.day, buck(total));
+  }
+  return byDay;
+}
+
 const specs = [
   {
     id: "basket-wheel-revenue", title: "Direct basket revenue per day (BUCK)", unit: "buck", kind: "line",
@@ -19,6 +32,13 @@ const specs = [
       wheelSeries("pool_fees", "Pool fee collection"),
       wheelSeries("prior_arb_fees", "Fees before arb"),
     ],
+  },
+  {
+    id: "cumulative-basket-wheel-revenue", title: "Cumulative basket wheel revenue (BUCK)", unit: "buck", kind: "line",
+    note: "Running total of direct basket revenue since the start of the measured run. Includes net arbitrage gain and separately collected fees.",
+    showWhen: hasRevenue,
+    baseline: cumulativeBasketRevenue,
+    series: [{ key: "total", label: "Cumulative basket revenue", value: (f, _i, _frames, totals) => totals.get(f.day) ?? null }],
   },
   {
     id: "basket-arb-components", title: "Arbitrage gain breakdown per day (BUCK)", unit: "buck", kind: "line",

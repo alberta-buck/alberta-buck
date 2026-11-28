@@ -1104,3 +1104,6 @@ In the funded discount run for seed 41404, day 8 summed 45 operations to
 2,721.316621 BUCK, including 2,024.724496 BUCK of marked LP return.
 The operations table now reports its daily total alongside the individual
 amounts so it can be reconciled with the chart.
+The cumulative wheel chart sums those same daily totals from the first
+measured day. Changing the displayed range keeps the accumulated balance
+as of each day.
