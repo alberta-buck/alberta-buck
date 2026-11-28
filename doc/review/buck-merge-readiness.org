@@ -1072,7 +1072,27 @@ by =scripts/run-basket-stock-grid.py= with the campaign directory,
 check the order and compiled runtime before launch. The local campaign
 =launch.sh= selects the same bounded-journal pyrevm environment as the
 previous campaign. Records go to the new campaign's =runs/= directory.
-The LAN operator can serve
-it with =python -m alberta_buck.sim.dashboard --runs <campaign>/runs
---host 0.0.0.0 --no-live= from the updated checkout. The previous live
-campaign and its dashboard continue to use their original records.
+The launcher uses a local copy of the patched pyrevm wheel in the new
+campaign's =runtime/= directory. The LAN operator can serve the records
+from the updated checkout.
+
+#+begin_src sh
+make nix-venv-dashboard-lan SIM_RUNS="$PWD/build/sim/stock-wheel-revenue/runs"
+#+end_src
+
+On November 28 the old 16-worker campaign was stopped before launching
+=buck-stock-wheel-revenue.service=. The stopped campaign, multiyear
+archive, and aged archive retain 110 run manifests and frame histories
+along with their frozen inputs. Removing 220 agent and event logs
+reclaimed 20.79 GiB. The inactive =9a43ec23=, =c37b54cf=, and
+=cb58edd5= campaign worktrees were removed. Their saved vectors,
+historical inputs, and distinct compiled artifacts are under
+=build/sim/stock-demurrage-basis-9a43ec23/retired-worktrees=.
+The new service starts 16 pairs in the order recorded in =restart.queue=,
+then starts each of the other 16 as capacity opens.
+
+Verification included the 70 focused Solidity tests, the Python and
+JavaScript record and dashboard tests, and a Chromium check of the wheel
+ledger and both Compare selectors. A two-day patched pyrevm smoke funded
+the reserve with 100 BUCK and captured 40 keeper payments. Each day's
+exact net payouts and basket revenue reconciled with its operation rows.
