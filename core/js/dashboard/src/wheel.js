@@ -10,14 +10,23 @@ const wheelSeries = (key, label, convert = buck) => ({
 const hasRevenue = (frames) => frames.some((f) => f.wheel_revenue);
 const specs = [
   {
-    id: "basket-wheel-revenue", title: "Direct basket revenue per day", unit: "buck", kind: "line",
-    note: "Arb cash and LP return together give the cycle gain. LP return already includes cycle fees. Separate pool collections include a BUCK mark for TOKEN fees.",
+    id: "basket-wheel-revenue", title: "Direct basket revenue per day (BUCK)", unit: "buck", kind: "line",
+    note: "Each point sums all confirmed operations that day. The daily total combines net arbitrage gain and separately collected fees. Net arbitrage includes the change in marked LP holdings.",
+    showWhen: hasRevenue,
+    series: [
+      wheelSeries("basket_total", "Daily total"),
+      wheelSeries("arb_total", "Net arbitrage gain"),
+      wheelSeries("pool_fees", "Pool fee collection"),
+      wheelSeries("prior_arb_fees", "Fees before arb"),
+    ],
+  },
+  {
+    id: "basket-arb-components", title: "Arbitrage gain breakdown per day (BUCK)", unit: "buck", kind: "line",
+    note: "Cash and LP return add up to the net arbitrage gain. LP return includes the fees collected during the cycle.",
     showWhen: hasRevenue,
     series: [
       wheelSeries("arb_cash", "Arb cash"),
       wheelSeries("arb_lp", "Arb LP return"),
-      wheelSeries("pool_fees", "Pool fee collection"),
-      wheelSeries("prior_arb_fees", "Fees before arb"),
     ],
   },
   {
@@ -126,8 +135,13 @@ export class WheelTab extends ChartTab {
     try {
       const rows = await this.source.wheel(day);
       if (this.request !== request) return;
-      this.status.textContent = rows.length ? "" : "No direct wheel revenue or reserve transfers recorded that day.";
-      if (!rows.length) return;
+      if (!rows.length) {
+        this.status.textContent = "No direct wheel revenue or reserve transfers recorded that day.";
+        return;
+      }
+      const revenue = rows.filter((op) => op.total != null);
+      const total = revenue.reduce((sum, op) => sum + BigInt(op.total), 0n);
+      this.status.textContent = `${money(buck(total))} BUCK in direct basket revenue across ${revenue.length} revenue operations.`;
       const table = el("table");
       const head = el("tr");
       head.append(...["Operation", "Recipient", "BUCK value", "Details", "Transaction"].map((s) => el("th", s)));

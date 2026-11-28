@@ -1096,3 +1096,11 @@ JavaScript record and dashboard tests, and a Chromium check of the wheel
 ledger and both Compare selectors. A two-day patched pyrevm smoke funded
 the reserve with 100 BUCK and captured 40 keeper payments. Each day's
 exact net payouts and basket revenue reconciled with its operation rows.
+
+The wheel charts show daily sums in whole BUCK. The main chart shows net
+arbitrage gain, fees collected separately, and their combined daily total.
+The second chart shows the signed arbitrage cash and marked LP components.
+In the funded discount run for seed 41404, day 8 summed 45 operations to
+2,721.316621 BUCK, including 2,024.724496 BUCK of marked LP return.
+The operations table now reports its daily total alongside the individual
+amounts so it can be reconciled with the chart.
