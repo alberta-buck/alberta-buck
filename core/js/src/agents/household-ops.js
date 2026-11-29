@@ -240,8 +240,10 @@ export function installHouseholdOps(world) {
     const statement = householdStatement(agent, cashTotal, pending, components, {
       relief_unavailable: book.reliefScaled === null, relief_limited: book.exceedsLiquidityLimit,
     });
+    const primaryBuckUsd = value(buckValues[0]);
     return { blockNumber, cash: cashValues[0], auxCash: cashTotal - cashValues[0],
       held: buckValues[0] / Q, savedBucks: agent.savings ? buckValues[1] / Q : 0n,
+      buckCash: { total: heldScaled / Q, primaryUsd: primaryBuckUsd, otherUsd: components.held - primaryBuckUsd },
       wallet: agent.wallet ? buckValues.at(-1) / Q : 0n,
       drawn: book.state.issued, limit: book.creditLimit, deposit: book.state.premiumNominal,
       premiumNet: book.premiumNetScaled / Q, insuranceAge: book.state.premiumNominal - book.premiumNetScaled / Q,
@@ -249,6 +251,7 @@ export function installHouseholdOps(world) {
       reliefUnavailable: book.reliefUnavailable,
       reliefLiquidityLimited: book.exceedsLiquidityLimit, availableReliefScaled: book.availableReliefScaled,
       basketBasis: positions.basis, basketMark: positions.mark, basketRoi: positions.roi,
+      basketPositions: positions.positions,
       basketShares: positions.positions.reduce((sum, p) => sum + p.shares, 0n), basketReceipts: positions.positions.length,
       pending, nw: usd + value(scaled), nwBuck: scaled / Q + usd * d2 / n2, statement };
   };

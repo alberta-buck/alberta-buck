@@ -636,8 +636,11 @@ population at the start of a new world, with its first payday on day 1.
 The browser opens a default custom household. Its registered account
 also holds visitor-directed savings. The wallet uses existing USDC
 above the cash reserve, buys BUCK and deposits BUCK through the household's
-receipt cursor. Manual receipts remain available for visitor redemption
-and enter both household views at the next daily close. A confirmed
+receipt cursor. Manual receipts remain available for visitor redemption.
+All three details for the featured household share its pinned account
+and receipt mark. Savings shows the BUCK cash breakdown and separates
+manual from automatic basket marks. They refresh after manual operations
+while daily charts retain the recorded closes. A confirmed
 purchase is retained across a deposit refusal. Choosing a different
 profile takes effect in a new world. Python-server Savings uses its
 separate browser wallet and original deposit path.

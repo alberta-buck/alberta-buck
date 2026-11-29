@@ -37,6 +37,9 @@ const f3 = (v) => v.toFixed(3);
 const f4 = (v) => v.toFixed(4);
 const dollars = (v) => `$${compact(v)}`;
 const bucks = (v) => compact(v);
+const units = (raw) => Number(raw) / 1e6;
+const buckAmount = (raw) => `${units(raw).toLocaleString("en-US", { maximumFractionDigits: 6 })} BUCK`;
+const usdAmount = (raw) => usd(units(raw));
 const pct1 = (v) => `${v.toFixed(1)}%`;
 const pct2 = (v) => `${v.toFixed(2)}%`;
 // The held benchmark starts once the pools have settled: the world's first
@@ -218,14 +221,15 @@ export function mountSavings(ctx) {
   const receiptsBox = h("div", {});
   const balancesBox = h("div", {});
   const householdPosition = h("div", {});
-  const householdSelector = h("select", { "aria-label": "household basket position",
-    onchange: () => drawHouseholdPosition(S.rows.at(-1)) });
-  let householdRoster = "";
+  const householdSelector = h("select", { "aria-label": "household basket position", onchange: () => {
+    positionMember = householdSelector.value;
+    drawHouseholdPosition(S.rows.at(-1));
+  } });
+  let householdRoster = "", positionMember = null;
   const householdCard = h("div", { class: "card" }, h("h3", {}, "Simulated household basket positions"),
     priceField("Simulated household", householdSelector),
-    householdPosition, h("p", { class: "hint" }, "Open receipts only, in BUCK. The mark uses the basket's "
-      + "share price before exit costs. Return is mark divided by remaining deposit basis, less one; "
-      + "closed positions and realized gains are not included."));
+    householdPosition, h("p", { class: "hint" }, "Open receipts only. Basis is the BUCK deposited for those receipts. "
+      + "The share mark values them before exit costs. The balance sheet expresses that mark in USD."));
   const borrowerTitle = h("h4", {});
   const borrowerDetails = h("div", {});
   const borrowerBooks = householdStatementView();
@@ -564,7 +568,8 @@ export function mountSavings(ctx) {
             prefs.set("savings:key", S.saver.key);
           }
           fill(howLine, S.local
-            ? "Manual deposits use the household’s existing cash above its reserve. You control those receipts. They appear in the household charts and statements at the next daily close."
+            ? "Manual deposits use the household’s existing cash above its reserve. You control those receipts. "
+              + "Account balances and statements update after a transaction. Charts show daily closes."
             : HOW.equity);
           for (const [key, select] of Object.entries(householdSelects)) {
             select.value = String(info.households?.[key] ?? householdDefaults[key]);
@@ -599,12 +604,20 @@ export function mountSavings(ctx) {
       const holdings = S.local ? await link.call("sim_household_wallet")
         : await S.saver.holdings(receipts().filter((r) => !r.redeemedDay).map((r) => r.id));
       if (S.walletGeneration !== generation || S.walletBusy) return;
-      S.holdings = holdings;
-      drawWallet();
+      showHoldings(holdings);
     } catch (e) {
       if (S.walletGeneration === generation) console.warn("savings: reading holdings", e);
     } finally {
       if (S.walletGeneration === generation) S.reading = false;
+    }
+  }
+
+  function showHoldings(holdings) {
+    S.holdings = holdings;
+    drawWallet();
+    if (S.local) {
+      drawHouseholdPosition(S.rows.at(-1));
+      if (holdings && holdings.member === S.books.selected?.member) drawSelectedHouseholdStatement();
     }
   }
 
@@ -665,9 +678,12 @@ export function mountSavings(ctx) {
         // A pre-action background read can still be in flight. Read the confirmed state after the command.
         try {
           const holdings = await link.call("sim_household_wallet");
-          if (S.walletGeneration === generation) S.holdings = holdings;
+          if (S.walletGeneration === generation) {
+            S.walletBusy = false;
+            showHoldings(holdings);
+          }
         } catch { /* the next frame refreshes the wallet */ }
-        if (S.walletGeneration === generation) {
+        if (S.walletGeneration === generation && S.walletBusy) {
           S.walletBusy = false;
           drawWallet();
         }
@@ -822,20 +838,37 @@ export function mountSavings(ctx) {
   }
 
   function drawHouseholdPosition(last) {
-    const positions = last?.positions ?? [];
+    const wallet = S.local ? S.holdings : null;
+    const closedPositions = last?.positions ?? [];
+    const positions = wallet
+      ? [{ member: wallet.member, label: wallet.label, role: wallet.role, roi: wallet.basket.roi, wallet },
+        ...closedPositions.filter((p) => p.member !== wallet.member)]
+      : closedPositions;
     const roster = positions.map((a) => `${a.member}:${a.label}:${a.role}`).join("|");
     if (roster !== householdRoster) {
-      const selected = householdSelector.value;
       fill(householdSelector, positions.map((a) => h("option", { value: a.member }, `${a.label} (${a.role})`)));
-      if (positions.some((a) => a.member === selected)) householdSelector.value = selected;
+      householdSelector.value = positions.some((a) => a.member === positionMember)
+        ? positionMember : wallet?.member ?? positions[0]?.member ?? "";
       householdRoster = roster;
     }
     const a = positions.find((p) => p.member === householdSelector.value);
-    fill(householdPosition, a ? h("dl", { class: "kv" },
-      h("dt", {}, "Open capital at risk"), h("dd", {}, `${bucks(a.atRisk ?? 0)} BUCK`),
-      h("dt", {}, "Share mark"), h("dd", {}, a.mark === null ? "Unavailable" : `${bucks(a.mark)} BUCK`),
-      h("dt", {}, "Marked return"), h("dd", {}, a.roi === null ? "–" : signed(a.roi * 100, pct2)))
-      : h("p", { class: "empty" }, "No simulated households have open basket positions yet."));
+    if (!a) {
+      fill(householdPosition, h("p", { class: "empty" }, "No simulated households have open basket positions yet."));
+      return;
+    }
+    const linked = a.wallet;
+    fill(householdPosition, linked ? h("p", { class: "hint" }, `Block ${linked.block}`) : null,
+      h("dl", { class: "kv" },
+        h("dt", {}, linked ? "Open deposit basis" : "Open capital at risk"), h("dd", {},
+          linked ? buckAmount(linked.basket.basis) : `${bucks(a.atRisk ?? 0)} BUCK`),
+        h("dt", {}, linked ? "Total basket share mark" : "Share mark"), h("dd", {},
+          linked ? buckAmount(linked.basket.mark) : a.mark === null ? "Unavailable" : `${bucks(a.mark)} BUCK`),
+        linked ? [
+          h("dt", {}, "Manual deposits"), h("dd", {}, buckAmount(linked.basket.manualMark)),
+          h("dt", {}, "Automatic deposits"), h("dd", {}, buckAmount(linked.basket.automaticMark)),
+          h("dt", {}, "Basket holdings on balance sheet"), h("dd", {}, usdAmount(linked.statement.buck.basket)),
+        ] : [],
+        h("dt", {}, "Marked return"), h("dd", {}, a.roi === null ? "–" : signed(a.roi * 100, pct2))));
   }
 
   function queueDraw() {
@@ -922,7 +955,9 @@ export function mountSavings(ctx) {
 
   function clearHouseholdBooks() {
     S.books = { roster: [], target: null, selected: null, rows: [], day: -1, selection: 0, reading: false, error: "" };
+    positionMember = null;
     fill(financesSelector);
+    drawHouseholdPosition();
     drawHouseholdBooks();
   }
 
@@ -970,27 +1005,34 @@ export function mountSavings(ctx) {
     booksStatus.hidden = !booksStatus.textContent;
     reportBox.hidden = !selected?.statement;
     if (reportBox.hidden) return;
-    const { property, mortgage, income, apr } = selected.profile;
-    const mark = selected.statement;
-    const amount = (raw) => Number(raw) / 1e6;
-    borrowerTitle.textContent = roster.find((m) => m.member === selected.member)?.label ?? selected.member;
-    fill(borrowerDetails, h("p", { class: "hint" },
-      `Arrived on day ${selected.arrived}. ${dollars(amount(property))} property, ${dollars(amount(mortgage))} opening mortgage `
-      + `at ${pct2(apr * 100)}, ${dollars(amount(income))} annual income.`),
-      h("dl", { class: "kv" },
-        h("dt", {}, "External mortgage remaining"), h("dd", {}, usd(amount(mark.buck.mortgage))),
-        h("dt", {}, "BUCK principal outstanding"), h("dd", {}, `${bucks(amount(selected.principal))} BUCK`),
-        h("dt", {}, "Paid to the mortgage lender"),
-        h("dd", {}, usd(amount(mark.buck.normal_bank_paid) + amount(mark.buck.refinance))),
-        h("dt", {}, "Last action"), h("dd", {}, selected.action)),
-      selected.error ? h("p", { class: "hint" }, selected.error) : null);
-    borrowerBooks.update(mark);
+    drawSelectedHouseholdStatement();
     const days = rows.map((r) => r.day);
     borrowerChart.update(days, [
-      rows.map((r) => amount(r.debt)), rows.map((r) => amount(r.debt) + amount(r.buckDebt)),
-      rows.map((r) => amount(r.baselineDebt)),
+      rows.map((r) => units(r.debt)), rows.map((r) => units(r.debt) + units(r.buckDebt)),
+      rows.map((r) => units(r.baselineDebt)),
     ]);
-    worthChart.update(days, [rows.map((r) => amount(r.worth)), rows.map((r) => amount(r.baselineWorth))]);
+    worthChart.update(days, [rows.map((r) => units(r.worth)), rows.map((r) => units(r.baselineWorth))]);
+  }
+
+  function drawSelectedHouseholdStatement() {
+    const { roster, selected } = S.books;
+    if (!selected?.statement) return;
+    const wallet = S.holdings?.member === selected.member ? S.holdings : null;
+    const { property, mortgage, income, apr } = selected.profile;
+    const mark = wallet?.statement ?? selected.statement;
+    borrowerTitle.textContent = roster.find((m) => m.member === selected.member)?.label ?? selected.member;
+    fill(borrowerDetails, h("p", { class: "hint" },
+      `Arrived on day ${selected.arrived}. ${dollars(units(property))} property, ${dollars(units(mortgage))} opening mortgage `
+      + `at ${pct2(apr * 100)}, ${dollars(units(income))} annual income.`),
+      wallet ? h("p", { class: "hint" }, `Block ${wallet.block} · BUCK cash totals all household accounts. Basket holdings value the open receipts.`) : null,
+      h("dl", { class: "kv" },
+        h("dt", {}, "External mortgage remaining"), h("dd", {}, usdAmount(mark.buck.mortgage)),
+        h("dt", {}, "BUCK principal outstanding"), h("dd", {}, buckAmount(wallet?.principal ?? selected.principal)),
+        h("dt", {}, "Paid to the mortgage lender"),
+        h("dd", {}, usd(units(mark.buck.normal_bank_paid) + units(mark.buck.refinance))),
+        h("dt", {}, "Last action"), h("dd", {}, wallet?.action ?? selected.action)),
+      (wallet?.error ?? selected.error) ? h("p", { class: "hint" }, wallet?.error ?? selected.error) : null);
+    borrowerBooks.update(mark);
   }
 
   function drawControls() {
@@ -1109,17 +1151,25 @@ export function mountSavings(ctx) {
       fill(receiptsBox);
       return;
     }
-    const whole = (raw) => Number(raw) / 1e6;
     keyLine.replaceChildren(`${wallet.label} account `, h("code", { title: wallet.owner },
-      `${wallet.owner.slice(0, 6)}…${wallet.owner.slice(-4)}`));
+      `${wallet.owner.slice(0, 6)}…${wallet.owner.slice(-4)}`), ` · Block ${wallet.block}`);
     fill(balancesBox, h("dl", { class: "kv wallet" },
-      h("dt", {}, "Household USD"), h("dd", {}, usd(whole(wallet.cash))),
-      h("dt", {}, "USD available to save"), h("dd", {}, usd(whole(wallet.available))),
-      h("dt", {}, "BUCK in wallet"), h("dd", {}, `${bucks(whole(wallet.buck))} BUCK (${usd(whole(wallet.buck) * last.bu)})`)));
+      h("dt", {}, "USD in this account"), h("dd", {}, usdAmount(wallet.cash)),
+      wallet.cash !== wallet.statement.buck.cash ? [h("dt", {}, "Total household USDC cash"),
+        h("dd", {}, usdAmount(wallet.statement.buck.cash))] : [],
+      h("dt", {}, "USD available to save"), h("dd", {}, usdAmount(wallet.available)),
+      h("dt", {}, "BUCK cash in this account"), h("dd", {}, `${buckAmount(wallet.buck)} (${usdAmount(wallet.buckCash.primaryUsd)})`),
+      BigInt(wallet.buckCash.other) || BigInt(wallet.buckCash.otherUsd) ? [
+        h("dt", {}, "BUCK cash in other household accounts"),
+        h("dd", {}, `${buckAmount(wallet.buckCash.other)} (${usdAmount(wallet.buckCash.otherUsd)})`),
+      ] : [],
+      h("dt", {}, "Total household BUCK cash"),
+      h("dd", {}, `${buckAmount(wallet.buckCash.total)} (${usdAmount(wallet.statement.buck.held)})`),
+      h("dt", {}, "Basket holdings (all receipts)"),
+      h("dd", {}, `${buckAmount(wallet.basket.mark)} (${usdAmount(wallet.statement.buck.basket)})`)));
     const blocks = wallet.receipts.map((rec) => {
-      const shares = BigInt(rec.shares), basis = BigInt(rec.basis);
-      const worth = shares ? equityWorth(shares, basis, { sp: last.sp, lam: last.lam, chg: last.chg }) : null;
-      const paid = [BigInt(rec.paid) > 0n ? `${bucks(whole(rec.paid))} BUCK` : null,
+      const shares = BigInt(rec.shares);
+      const paid = [BigInt(rec.paid) > 0n ? buckAmount(rec.paid) : null,
         ...rec.inKind.map(([address, amount]) => {
           const token = S.info.tokens.find((t) => t.address.toLowerCase() === address.toLowerCase());
           return token ? `${compact(Number(amount) / 10 ** token.decimals)} ${token.symbol}` : null;
@@ -1129,9 +1179,9 @@ export function mountSavings(ctx) {
           shares ? h("button", { type: "button", disabled: S.walletBusy || wallet.blocked,
             onclick: () => householdWalletAction("redeem", rec.id) }, "Redeem") : null),
         h("dl", { class: "kv" },
-          h("dt", {}, "USD spent"), h("dd", {}, usd(whole(rec.usd))),
-          shares ? [h("dt", {}, "Open basis"), h("dd", {}, `${bucks(whole(basis))} BUCK`)] : [],
-          worth ? [h("dt", {}, "Share mark"), h("dd", {}, `${bucks(whole(worth.claim))} BUCK`)] : [],
+          h("dt", {}, "USD spent"), h("dd", {}, usdAmount(rec.usd)),
+          shares ? [h("dt", {}, "Open basis"), h("dd", {}, buckAmount(rec.basis)),
+            h("dt", {}, "Share mark"), h("dd", {}, buckAmount(rec.mark))] : [],
           paid.length ? [h("dt", {}, "Paid to wallet"), h("dd", {}, paid.join(", "))] : []));
     });
     fill(receiptsBox, wallet.retry ? h("button", { type: "button", disabled: S.walletBusy,

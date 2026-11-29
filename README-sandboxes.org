@@ -175,11 +175,14 @@ household's registered EVM account.
 
 In the local world, =Save= spends the household's existing USDC above
 its cash reserve, buys BUCK in the simulated market, and deposits that BUCK
-in the basket. The wallet lists visitor-directed receipts. They enter
-the household's statements and its open basket positions at the next
-daily close, alongside its automatic deposits. The household leaves
-visitor-directed receipts for you to redeem, with payouts returning to
-the same account. If a confirmed BUCK purchase is followed by a refused
+in the basket. The wallet lists visitor-directed receipts. After a
+transaction the wallet, balance sheet, and basket-position detail for
+the featured household use the same block and USD marks. The wallet
+shows loose BUCK in its main account, BUCK in other household accounts,
+and basket receipts as separate amounts. Basket positions include manual
+and automatic deposits. Charts update at the next daily close. The household
+leaves visitor-directed receipts for you to redeem, with payouts returning
+to the same account. If a confirmed BUCK purchase is followed by a refused
 basket deposit, retry uses the BUCK already purchased. Reloading the
 local tab starts a fresh chain with the saved profile settings.
 

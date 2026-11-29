@@ -1343,6 +1343,7 @@ export class CreditHouseholdAgent {
 
   async record(world, day) {
     const s = await world.households.mark(this);
+    this.latestMark = s;
     const net = world.accounting === "net", basis = net ? s.basketBasis : this.basketPrincipal;
     this.usdc = s.cash;
     this.ledger.push({ day, drawn: s.drawn, limit: s.limit, jub: s.jub === null ? null : min(s.jub, s.drawn),

@@ -1,9 +1,8 @@
 // The Savings tab with its world in the tab (doc/review/bucknet-economy-implementation.org, "The
 // savings world in the tab"): the STATIC page (no sim server: sim-server.json says null) opens the
-// Savings tab, builds the savings world in a Web Worker on webevm, watches it run, saves $10,000 in
-// the basket with a key of its own (faucet, approve, deposit: one batch, between days), pauses and
-// steps the world, executes demand and supply shocks and redeems in BUCK. No console
-// errors. The page is served from build output on an ephemeral port.
+// Savings tab and builds the savings world in a Web Worker on webevm. The tests save and redeem
+// from the featured household's account, check the household statements and settings, and exercise
+// pause, step and price controls. The page is served from build output on an ephemeral port.
 //
 //   make nix-sandbox-build && cd core/js && node --test test/savings-local.browser.test.js
 
@@ -131,6 +130,7 @@ test("configure a household and inspect it or another agent in Savings", { skip,
 
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await page.waitForFunction(() => globalThis.savings.status?.paused, null, { timeout: DAY_MS });
+  const dayBeforeSave = await page.evaluate(() => globalThis.savings.rows.at(-1).day);
   const cash = await page.evaluate(() => globalThis.savings.link.call("sim_household_wallet").then((w) => w.cash));
   await page.getByLabel("dollars to save").fill("1000");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -139,8 +139,28 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   const saved = await page.evaluate(() => globalThis.savings.holdings);
   assert.equal(saved.owner, replacementWallet);
   assert.equal(BigInt(cash) - BigInt(saved.cash), 1_000_000_000n);
+  assert.equal(await page.getByLabel("household basket position").inputValue(), "0/debtor/featured");
+  const walletBalances = page.locator("#panel-savings dl.wallet");
+  const positions = page.getByRole("heading", { name: "Simulated household basket positions" }).locator("..");
+  const pair = (where, label) => where.getByText(label, { exact: true }).locator("xpath=following-sibling::dd[1]").innerText();
+  const bookUsd = (label) => balanceSheet.getByRole("rowheader", { name: label, exact: true })
+    .locator("xpath=following-sibling::td[1]").innerText();
+  async function assertMarksMatch() {
+    const block = await page.evaluate(() => globalThis.savings.holdings.block);
+    await page.getByText(new RegExp(`account .*Block ${block}$`)).waitFor();
+    await positions.getByText(`Block ${block}`, { exact: true }).waitFor();
+    await financeCard.getByText(new RegExp(`^Block ${block} · BUCK cash`)).waitFor();
+    const basket = await pair(walletBalances, "Basket holdings (all receipts)");
+    assert.equal(basket, `${await pair(positions, "Total basket share mark")} (${await bookUsd("Basket holdings")})`);
+    assert.equal(await pair(positions, "Basket holdings on balance sheet"), await bookUsd("Basket holdings"));
+    assert.ok((await pair(walletBalances, "Total household BUCK cash")).endsWith(`(${await bookUsd("BUCK cash")})`));
+  }
+  await assertMarksMatch();
+  assert.equal(await page.evaluate(() => globalThis.savings.rows.at(-1).day), dayBeforeSave);
   await manual.getByRole("button", { name: "Redeem", exact: true }).click();
   await manual.getByText("Paid to wallet", { exact: true }).waitFor({ timeout: DAY_MS });
+  await assertMarksMatch();
+  assert.equal(await page.evaluate(() => globalThis.savings.rows.at(-1).day), dayBeforeSave);
   assert.deepEqual(errors, []);
 });
 

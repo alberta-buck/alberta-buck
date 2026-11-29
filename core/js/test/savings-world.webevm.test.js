@@ -133,8 +133,13 @@ test("the savings world runs days, frames them for the page, and serves the page
   assert.match((await command("retry", null)).message, /Saved in BUCK/);
   const saved = await wallet();
   assert.equal(saved.cash, waiting.cash);
+  assert.equal(BigInt(saved.buckCash.primaryUsd) + BigInt(saved.buckCash.otherUsd), BigInt(saved.statement.buck.held));
+  assert.equal(BigInt(saved.buckCash.total), BigInt(saved.buck) + BigInt(saved.buckCash.other));
   const [receipt] = saved.receipts, tokenId = BigInt(receipt.id);
   assert.ok(BigInt(receipt.basis) > 0n);
+  assert.ok(BigInt(saved.statement.buck.basket) > BigInt(before.statement.buck.basket));
+  assert.equal(saved.basket.manualMark, receipt.mark);
+  assert.equal(BigInt(saved.basket.mark), BigInt(receipt.mark) + BigInt(saved.basket.automaticMark));
   assert.equal(await session.call(world.world.basket, "deposits", [tokenId]).then((d) => d[2].toLowerCase()),
     info.buck.toLowerCase());
   const nft = session.contractAt([{ type: "function", name: "ownerOf", stateMutability: "view",
@@ -150,6 +155,8 @@ test("the savings world runs days, frames them for the page, and serves the page
   assert.match((await command("redeem", receipt.id)).message, /Redeemed receipt/);
   const redeemed = await wallet();
   assert.ok(BigInt(redeemed.receipts[0].paid) > 0n);
+  assert.ok(BigInt(redeemed.buck) > BigInt(saved.buck));
+  assert.ok(BigInt(redeemed.basket.manualMark) < BigInt(saved.basket.manualMark));
   assert.equal(session.mismatches.length, 0);
 });
 

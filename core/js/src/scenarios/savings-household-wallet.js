@@ -16,19 +16,26 @@ export async function readHouseholdWallet(sim) {
   const a = sim.pop.featured;
   if (!a?.started) return null;
   const w = sim.world, m = a.refinanceMachine, owner = w.holderAddress(a.account);
-  const [cash, buck] = await Promise.all([
-    w.session.call(w.usdc, "balanceOf", [owner]), w.session.call(w.buck, "balanceOf", [owner]),
-  ]);
-  return { owner, label: sim.householdLabel(a), cash: String(cash), buck: String(buck),
-    available: String(cash > a.buffer ? cash - a.buffer : 0n),
+  const { number } = await w.session.client.getBlock();
+  if (a.latestMark?.blockNumber !== number) a.latestMark = await w.households.mark(a);
+  const mark = a.latestMark, cash = mark.cash;
+  const positions = new Map(mark.basketPositions.map((p) => [p.tokenId, p]));
+  const manualMark = mark.basketPositions.reduce((sum, p) => sum + (a.manualSavings.has(p.tokenId) ? p.mark : 0n), 0n);
+  return { owner, member: a.member, role: a.p.role, label: sim.householdLabel(a), block: String(mark.blockNumber),
+    cash: String(cash), buck: String(mark.held), available: String(cash > a.buffer ? cash - a.buffer : 0n),
+    statement: mark.statement, principal: String(mark.drawn), action: a.lastAction, error: a.lastError,
+    buckCash: { total: String(mark.buckCash.total), other: String(mark.buckCash.total - mark.held),
+      primaryUsd: String(mark.buckCash.primaryUsd), otherUsd: String(mark.buckCash.otherUsd) },
+    basket: { basis: String(mark.basketBasis), mark: String(mark.basketMark), manualMark: String(manualMark),
+      automaticMark: String(mark.basketMark - manualMark), roi: mark.basketRoi },
     blocked: Boolean(a.exited || m.active || m.settlementDue || m.surplusDue
       || a.calendarMachine.active || a.netRepaymentTarget !== null || a.netUncertain()),
     retry: Boolean(m.surplusDue && m.flow.manual),
     receipts: [...a.manualSavings.values()].map((r) => {
-      const holding = a.book.get(r.id);
+      const holding = positions.get(r.id);
       return { id: String(r.id), day: r.day, usd: String(r.usd), paid: String(r.paid),
         inKind: [...r.inKind].map(([token, amount]) => [token, String(amount)]),
-        basis: String(holding?.principal ?? 0n), shares: String(holding?.shares ?? 0n) };
+        basis: String(holding?.basis ?? 0n), shares: String(holding?.shares ?? 0n), mark: String(holding?.mark ?? 0n) };
     }),
   };
 }
@@ -37,6 +44,8 @@ export async function actOnHouseholdWallet(sim, action, input) {
   const a = sim.pop.featured;
   if (!a?.started || a.exited) throw new Error("The featured household has no active wallet");
   if (!["save", "retry", "redeem"].includes(action)) throw new Error("Unknown household wallet action");
+  // The household's reconciliation state can change without mining a block.
+  a.latestMark = null;
   const w = sim.world, s = w.session, m = a.refinanceMachine, day = sim.day - 1;
   if (m.active || m.settlementDue || a.calendarMachine.active || await a.pendingRepayment(w)
       || a.netRepaymentTarget !== null || a.netUncertain()) {
