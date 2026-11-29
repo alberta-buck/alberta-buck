@@ -633,6 +633,8 @@ Savings offers a custom household and a picker for all arrived agents.
 The custom profile takes property value, mortgage and APR, income,
 opening cash, living-cost share and insurance. It joins the ordinary
 population at the start of a new world, with its first payday on day 1.
+The interface labels it as a custom simulated household and identifies
+the visitor's savings wallet as a separate account with its own receipts.
 The worker sends the selected statement and incremental chart points
 between simulated days. The dashboard's shared statement renderer
 accepts the same schema from archived =agents.jsonl=.

@@ -9,7 +9,7 @@ export const SAVINGS_BORROWERS = {
     home_k: 800, ltv: 0.75, income_frac: 0.2, living_frac: 0.55,
     cash_k: 40, apr: 0.05,
   } },
-  custom: { label: "Your household" },
+  custom: { label: "Custom household" },
 };
 
 export const CUSTOM_BORROWER_FIELDS = {
@@ -17,7 +17,7 @@ export const CUSTOM_BORROWER_FIELDS = {
   mortgage: { label: "Opening mortgage (USD)", min: 0, max: 1e9, value: 600_000 },
   apr: { label: "Mortgage APR (%)", min: 0, max: 100, value: 5 },
   income: { label: "Annual income (USD)", min: 0, max: 1e9, value: 160_000 },
-  cash: { label: "Opening savings (USD)", min: 0, max: 1e9, value: 40_000 },
+  cash: { label: "Opening household cash (USD)", min: 0, max: 1e9, value: 40_000 },
   living: { label: "Living expenses (% of income)", min: 0, max: 100, value: 55 },
   insurance: { label: "Annual insurance (% of property)", min: 0, max: 100, value: .7 },
 };

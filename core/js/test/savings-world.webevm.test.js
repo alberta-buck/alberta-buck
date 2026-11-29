@@ -25,7 +25,8 @@ test("the savings world runs days, frames them for the page, and serves the page
   const prices = existsSync(pricesPath) ? JSON.parse(readFileSync(pricesPath, "utf8")) : null;
   const world = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, prices,
     urArtifact: JSON.parse(readFileSync(urPath, "utf8")),
-    sets: { "agents.HouseholdPopulationAgent.initial_investors": "2", "scenario.seed": "7",
+    sets: { "agents.HouseholdPopulationAgent.initial_investors": "2", "agents.HouseholdPopulationAgent.debtor_rate": 0,
+            "scenario.seed": "7",
             "scenario.borrower": "custom", "scenario.custom_borrower": {
               property: 2_000_000, mortgage: 1_000_000, income: 250_000, cash: 75_000, apr: 4.5,
               living: 50, insurance: .65,
@@ -94,7 +95,9 @@ test("the savings world runs days, frames them for the page, and serves the page
   assert.equal(info.tokens.length, world.world.tokens.length);
   const household = await link.call("sim_households");
   assert.equal(household.selected.member, world.pop.featured.member);
-  assert.equal(household.roster[0].label, "Your household");
+  assert.equal(household.roster[0].label, "Custom household");
+  assert.equal(household.roster.filter((member) => member.label === "Custom household").length, 1);
+  assert.equal(household.roster.filter((member) => member.role === "debtor").length, world.population.initial_debtors + 1);
   assert.deepEqual(household.selected.profile, {
     property: "2000000000000", mortgage: "1000000000000", income: "250000000000", apr: .045, insurance: .65,
   });
@@ -112,6 +115,9 @@ test("the savings world runs days, frames them for the page, and serves the page
   await session.send(world.world.machine.policy, "setSignalMode", [1]);
   assert.equal((await link.call("sim_info")).rebalance_mode, "gap", "the governor can switch the running policy");
   const saver = new Saver({ link, info });
+  const householdAddress = world.world.holderAddress(world.pop.featured.account);
+  const householdCash = await session.call(world.world.usdc, "balanceOf", [householdAddress]);
+  assert.notEqual(householdAddress.toLowerCase(), saver.address.toLowerCase());
   await saver.enroll();
   assert.ok(await session.call(world.world.reg, "isVerified", [saver.address]), "enrolled as an identity");
   assert.equal(await session.call(world.world.buck, "balanceOf", [saver.address]), 0n);
@@ -127,6 +133,7 @@ test("the savings world runs days, frames them for the page, and serves the page
   ]);
   assert.ok(mint.ok && approve.ok, `${mint.reason} ${approve.reason}`);
   assert.ok(deposit.ok, `the deposit: ${deposit.reason}`);
+  assert.equal(await session.call(world.world.usdc, "balanceOf", [householdAddress]), householdCash);
   assert.equal(session.mismatches.length, 0);
 });
 

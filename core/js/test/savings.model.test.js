@@ -33,7 +33,7 @@ test("household basket positions keep BUCK basis, share mark and fractional ROI"
       basket_mark: "12500000", basket_roi: .25 },
     { member: "0/debtor/2", role: "debtor", basket_at_risk: 0, basket_mark: null, basket_roi: null }] });
   assert.equal(r.households.basket_at_risk, 10); assert.equal(r.households.basket_mtm, 12.5);
-  assert.deepEqual(r.positions[0], { member: "0/saver/1", role: "saver", atRisk: 10, mark: 12.5, roi: .25 });
+  assert.deepEqual(r.positions[0], { member: "0/saver/1", label: "0/saver/1", role: "saver", atRisk: 10, mark: 12.5, roi: .25 });
   assert.equal(r.positions[1].roi, null); assert.equal(r.positions[1].mark, null);
 });
 

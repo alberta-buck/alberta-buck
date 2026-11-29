@@ -123,7 +123,7 @@ export function row(f) {
       "basket_at_risk", "basket_mtm",
       "invested_usd", "issued_invest", "pending_usd", "unwound", "external_interest", "hypo_interest",
       "external_paid", "hypo_paid", "arrears", "hypo_arrears"].map((key) => [key, bk(hh[key])])) } : null,
-    positions: (f.household_positions ?? []).map((a) => ({ member: a.member, role: a.role,
+    positions: (f.household_positions ?? []).map((a) => ({ member: a.member, label: a.label ?? a.member, role: a.role,
       atRisk: bk(a.basket_at_risk), mark: bk(a.basket_mark), roi: a.basket_roi ?? null })),
   };
 }

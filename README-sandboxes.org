@@ -144,14 +144,17 @@ Open =http://<host-LAN-IP>:8985/?tab=savings&sim=local= from the other
 machine. =SANDBOX_LOCAL_HOST= inherits =SANDBOX_HOST=, which defaults to
 =127.0.0.1=.
 
-Under =World settings=, choose =Farm land mortgage=, =Home mortgage= or
-=Your household= in =Borrower scenario=, select your price tape and click
-=New world=. The farm starts with a USD 3 million mortgage at 5.5%, USD 4 million of land
+The opening counts and arrival rates in =World settings= determine the
+population of automated debtors, savers, and investors. =Population only=
+uses those settings by themselves. Choose =Farm land mortgage=,
+=Home mortgage=, or =Custom household= under =Additional simulated household=
+to add one more agent when you click =New world=. The farm
+starts with a USD 3 million mortgage at 5.5%, USD 4 million of land
 and USD 500,000 annual income. The home starts with a USD 600,000 mortgage
 at 5%, USD 800,000 of collateral and USD 160,000 annual income. Each preset
 adds one borrower to the chosen population and schedules its first payment
-on day 1. Use =Configure your household= to set property value, remaining
-mortgage and APR, annual income, opening USD savings, living expenses,
+on day 1. Use =Set up a custom household= to enter property value, remaining
+mortgage and APR, annual income, opening household cash, living expenses,
 and annual insurance. The profiles use fixed income and collateral
 value. Commodity prices affect the markets for exchanging and buying
 back BUCK. The local Savings defaults use zero closing fees and assume
@@ -163,9 +166,12 @@ to see its debt and net worth against its conventional mortgage. The
 charts on the left summarize the whole household population. Expand
 =Financial statements= in the same card to see
 the balance sheet, income and expenses, the USD mortgage reconciliation,
-and cash flows from arrival. Opening savings in a profile fund the
-simulated agent. The separate =Your savings= wallet holds any deposits
-you place yourself. Use the same seed, borrower and population settings
+and cash flows from arrival. The custom household appears in that picker
+alongside the other agents and its opening cash is part of its own
+balance sheet. =Your savings wallet= is the account you control to make
+and redeem basket deposits in the same economy. Its balances and receipts
+belong to that wallet, outside the automated household population.
+Use the same seed, borrower and population settings
 when comparing price tapes.
 
 Save creates a basket receipt using simulated dollars. Inspect its BUCK

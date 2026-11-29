@@ -399,7 +399,7 @@ export class SavingsWorld {
       if (m.lastError) errors += 1;
       for (const [k, field] of Object.entries(MONEY)) out[k] += big(r[field]);
       if (big(r.basketAtRisk) || r.receipts) {
-        positions.push({ member: m.member, role: m.p.role, basket_at_risk: String(big(r.basketAtRisk)),
+        positions.push({ member: m.member, label: this.householdLabel(m), role: m.p.role, basket_at_risk: String(big(r.basketAtRisk)),
                          basket_mark: String(big(r.basketMark)), basket_roi: r.basketRoi ?? null });
       }
     }
@@ -410,15 +410,18 @@ export class SavingsWorld {
     return { households: aggregate, household_positions: positions };
   }
 
+  householdLabel(agent) {
+    return agent === this.pop.featured ? SAVINGS_BORROWERS[this.borrower].label : agent.member;
+  }
+
   /** Offer a roster and the selected agent's statement plus chart points after the last received close. */
   householdView(member, after = -1) {
     if (!Number.isSafeInteger(after) || after < -1) throw new Error("Invalid household statement day");
     const roster = this.pop.members.filter((agent) => agent.ledger.length);
     const selected = roster.find((agent) => agent.member === member) ?? this.pop.featured ?? roster[0];
-    const featured = this.pop.featured;
     return { day: this.day - 1, roster: roster.map((agent) => ({
       member: agent.member, role: agent.p.role, exited: agent.exited,
-      label: agent === featured ? SAVINGS_BORROWERS[this.borrower].label : agent.member,
+      label: this.householdLabel(agent),
     })), selected: selected?.ledger.length ? {
       member: selected.member, arrived: selected.arrive_day,
       profile: {

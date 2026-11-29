@@ -45,13 +45,19 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings`);
-  await page.getByRole("button", { name: "Configure your household" }).click({ timeout: WORLD_MS });
-  assert.equal(await page.getByLabel("borrower scenario").inputValue(), "custom");
+  const financeCard = page.locator("#household-finances");
+  await financeCard.getByText(/add a custom household to the next world/).waitFor();
+  await page.getByRole("heading", { name: "Your savings wallet", exact: true }).waitFor();
+  await page.getByText(/This wallet has its own balances and receipts/).waitFor();
+  await page.getByRole("button", { name: "Set up a custom household" }).click({ timeout: WORLD_MS });
+  assert.equal(await page.getByLabel("Additional simulated household").inputValue(), "custom");
+  assert.equal(await page.evaluate(() => globalThis.savings.sets["scenario.borrower"]), undefined,
+    "editing an opening profile leaves the current world alone");
   await page.getByLabel("Property value (USD)").fill("900000");
   await page.getByLabel("Opening mortgage (USD)").fill("450000");
   await page.getByLabel("Mortgage APR (%)").fill("4.5");
   await page.getByLabel("Annual income (USD)").fill("180000");
-  await page.getByLabel("Opening savings (USD)").fill("35000");
+  await page.getByLabel("Opening household cash (USD)").fill("35000");
   await page.getByLabel("Living expenses (% of income)").fill("40");
   await page.getByLabel("Annual insurance (% of property)").fill("0.65");
   await page.getByLabel("ticks per day", { exact: true }).selectOption("1");
@@ -60,10 +66,11 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   await page.getByLabel("Opening investors", { exact: true }).selectOption("0");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "New world", exact: true }).click();
-  await page.getByRole("heading", { name: "Your household", exact: true }).waitFor({ timeout: WORLD_MS });
-  await page.getByRole("link", { name: "View financial statements" }).click();
+  await financeCard.getByRole("heading", { name: "Custom household", exact: true }).waitFor({ timeout: WORLD_MS });
+  await financeCard.getByText(/Custom household joins the population at the start of this world/).waitFor();
+  assert.equal(await financeCard.getByRole("link", { name: "View financial statements" }).count(), 0);
+  await financeCard.getByText("Financial statements", { exact: true }).click();
   await page.getByText("USD mortgage reconciliation", { exact: true }).waitFor();
-  const financeCard = page.locator("#household-finances");
   assert.equal(await financeCard.evaluate((card) => card.nextElementSibling.firstElementChild.textContent),
     "The basket: its credit, and what its wheel did");
   const population = page.getByRole("region", { name: "Households: refinancing and investing" });
@@ -107,7 +114,7 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   assert.notEqual(await page.evaluate(() => globalThis.savings.books.selected.statement.buck.opening_cash), book.opening_cash);
   assert.notDeepEqual(await paths(), initialPaths);
   await picker.selectOption("0/debtor/featured");
-  await page.getByRole("heading", { name: "Your household", exact: true }).waitFor({ timeout: DAY_MS });
+  await financeCard.getByRole("heading", { name: "Custom household", exact: true }).waitFor({ timeout: DAY_MS });
   assert.deepEqual(errors, []);
 });
 
@@ -240,7 +247,7 @@ test("the Savings tab runs its world in the tab: watch, save, pause and step, sh
     const oldReference = await page.evaluate(() => globalThis.savings.rows[0].ref);
     await page.getByText("World settings", { exact: true }).click();
     await page.getByLabel("ticks per day", { exact: true }).selectOption("2");
-    await page.getByLabel("borrower scenario").selectOption("farm");
+    await page.getByLabel("Additional simulated household").selectOption("farm");
     await page.getByLabel("prices", { exact: true }).selectOption("sine");
     await page.getByLabel("LABR period (days)", { exact: true }).fill("9");
     await page.getByLabel("Annual USD inflation (%)", { exact: true }).fill("4");
