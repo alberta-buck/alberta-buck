@@ -1588,22 +1588,26 @@ deterministic Morpho Blue-compatible contract suite under
 
 *** 3. Implementation & verification plan
 
-- [ ] *Phase 1 — Lending primitives (=src/lending/=)*:
-  - Implement =IMiniMorpho.sol=, =KinkIrm.sol=,
+- [X] *Phase 1 — Lending primitives (=src/lending/=)*:
+  - Implemented =IMiniMorpho.sol=, =KinkIrm.sol=,
     =TwapOracleAdapter.sol=, and =MiniMorpho.sol=.
-  - Add Foundry unit/fuzz tests (=test/lending/MiniMorpho.t.sol=)
-    covering accrual, kink rates, utilization limits, liquidation,
-    bad-debt socialization, and EIP-170 size checks.
-- [ ] *Phase 2 — Basket integration (=src/basket/=)*:
-  - Add =ILendingSleeve.sol=, =IBasketLendingView.sol=, and
-    =MorphoLendingSleeve.sol=.
-  - Update =BuckBasketEquityStorage.sol=, =BasketExitFacet.sol=, and
-    =BasketUpkeepFacet.sol= (or deploy a swappable lending-basket
-    facet pair) to support idle + lending + capped-AMM inventory and
-    buffer-first / proportional-fallback exits.
-  - Add Foundry tests (=test/basket/BuckBasketLending.t.sol=)
-    verifying drop-in compatibility with =IBuckBasketPosition= and
-    =IBasketUpkeep=.
+  - Added Foundry unit tests (=test/lending/MiniMorpho.t.sol=, 5/5
+    passing) covering accrual, kink rates, utilization limits,
+    liquidation, bad-debt socialization, and EIP-170 size checks.
+- [X] *Phase 2 — Basket integration (=src/basket/=)*:
+  - [X] Added =ILendingSleeve.sol=, =IBasketLendingView.sol=, and
+    =MorphoLendingSleeve.sol= with Foundry tests
+    (=test/basket/MorphoLendingSleeve.t.sol=, 2/2 passing).
+  - [X] Updated =BuckBasketEquityStorage.sol=, =BuckBasketEquity.sol=,
+    =BasketExitFacet.sol=, and =BasketUpkeepFacet.sol= (plus updated
+    =scripts/storage-layout.json=) to support idle + lending +
+    capped-AMM (~5% of core for external price-forcing arb, TWAP
+    oracles, and BUCK_K), =IBasketLendingView=, and proportional
+    lending unwind on exit.
+  - [X] Added end-to-end Foundry test
+    (=test/basket/BuckBasketLending.t.sol=, passing) verifying drop-in
+    compatibility with =IBuckBasketPosition= and =IBasketUpkeep=
+    through real Uniswap V3 pools and =MiniMorpho=.
 - [ ] *Phase 3 — Python / pyrevm / webevm parity*:
   - Wire =MiniMorpho= deployment and a synthetic borrower/liquidator
     agent into =alberta_buck/sim/deploy.py= and =economy.py= behind a

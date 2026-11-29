@@ -4,6 +4,9 @@ pragma solidity ^0.8.20;
 import {BuckBasketEquityStorage} from "./BuckBasketEquityStorage.sol";
 import {IBuckNetView} from "../IBuckNetView.sol";
 import {BasketMarketOps} from "./BasketMarketOps.sol";
+import {ILendingSleeve} from "./ILendingSleeve.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {BasketRebalanceMath} from "./BasketRebalanceMath.sol";
 import {BasketCreditSetup} from "./BasketCreditSetup.sol";
 import {IBuckBasketVenue} from "./IBuckBasketVenue.sol";
@@ -100,7 +103,11 @@ contract BasketUpkeepFacet is BasketCreditSetup {
 
     function wheelDue(uint8 kind, uint256 i) public view returns (bool) {
         if (kind == 0) return block.timestamp / 1 days > lastDay;
-        if (kind == 1) return i < constituents.length && liquidityOf[i] > 0 && block.timestamp / 1 days > lastSyncDay[i];
+        if (kind == 1) {
+            if (i >= constituents.length || block.timestamp / 1 days <= lastSyncDay[i]) return false;
+            if (liquidityOf[i] > 0) return true;
+            return lendingSleeve != address(0) && ILendingSleeve(lendingSleeve).sharesOf(constituents[i].token) > 0;
+        }
         if (kind != 2 || block.timestamp < uint256(lastResponseAt) + response.interval) return false;
         if (pairPolicy.signals().isDue() || _parityDue()) return true;
         Snap memory s = _snap();
@@ -135,12 +142,19 @@ contract BasketUpkeepFacet is BasketCreditSetup {
         if (netAccounting) controller.compute();
         if (kind == 0) return _daily();
         if (kind == 1) {
-            if (i >= constituents.length || liquidityOf[i] == 0 || block.timestamp / 1 days <= lastSyncDay[i]) return 0;
+            address sleeve = lendingSleeve;
+            bool hasLent = sleeve != address(0) && i < constituents.length
+                && ILendingSleeve(sleeve).sharesOf(constituents[i].token) > 0;
+            if (i >= constituents.length || (liquidityOf[i] == 0 && !hasLent) || block.timestamp / 1 days <= lastSyncDay[i]) return 0;
             lastSyncDay[i] = uint64(block.timestamp / 1 days);
+            if (hasLent) ILendingSleeve(sleeve).accrue(constituents[i].token);
             IBuckNetView cash = IBuckNetView(address(buck));
             uint256 beforeCash = netAccounting ? cash.netBalanceOf(address(this)) : 0;
-            (uint256 t, uint256 b) = _v().positionSync(i);
-            idleToken[i] += t;
+            uint256 t; uint256 b;
+            if (liquidityOf[i] > 0) {
+                (t, b) = _v().positionSync(i);
+                idleToken[i] += t;
+            }
             Snap memory sn = _snap();
             if (t != 0 || b != 0) {
                 uint256 received = netAccounting ? sn.cash - beforeCash : b;
@@ -215,16 +229,64 @@ contract BasketUpkeepFacet is BasketCreditSetup {
     /// than the room is paired in a few passes.
     function _placeAll(Snap memory s) private returns (uint256 moved) {
         uint256 grain = _grainS(s);
+        address sleeve = lendingSleeve;
+        uint16 ammCapBp = lending.ammCapBp;
         for (uint256 i; i < s.m.length; ++i) {
             if (s.m[i].depth == 0) continue;
             for (uint256 pass; pass < 4; ++pass) {
-                uint256 budget = PM.min(_tokenValue(s, i), _spendable());
+                uint256 tokVal = _tokenValue(s, i);
+                if (sleeve != address(0)) {
+                    uint256 scale = 10 ** constituents[i].decimals;
+                    (uint256 lent,,) = ILendingSleeve(sleeve).totalAssets(constituents[i].token);
+                    uint256 ammVal = s.m[i].posTwap / 2;
+                    uint256 totalVal = tokVal + ammVal + Math.mulDiv(lent, s.m[i].pTwap, scale);
+                    uint256 maxAmmVal = totalVal * ammCapBp / 10000;
+                    if (ammVal >= maxAmmVal) break;
+                    tokVal = PM.min(tokVal, maxAmmVal - ammVal);
+                }
+                uint256 budget = PM.min(tokVal, _spendable());
                 if (budget <= grain) break;
                 uint256 placed = _buy(i, budget, true);
                 if (placed == 0) break;
-                _markS(_snap());
+                s = _snap();
+                _markS(s);
                 emit Responded(4, NONE, i, 0, placed);
                 moved += placed;
+            }
+        }
+    }
+
+    function _rebalanceLending(Snap memory s) private returns (uint256 moved) {
+        address sleeve = lendingSleeve;
+        if (sleeve == address(0)) return 0;
+        LendingParams memory lp = lending;
+        for (uint256 i; i < s.m.length; ++i) {
+            address tok = constituents[i].token;
+            if (ILendingSleeve(sleeve).marketIdOf(tok) == bytes32(0)) continue;
+            (uint256 lent, uint256 liquid,) = ILendingSleeve(sleeve).totalAssets(tok);
+            uint256 idle = idleToken[i];
+            uint256 ammUnits = s.m[i].pTwap > 0
+                ? Math.mulDiv(s.m[i].posTwap / 2, 10 ** constituents[i].decimals, s.m[i].pTwap)
+                : 0;
+            uint256 total = idle + lent + ammUnits;
+            if (total == 0) continue;
+            uint256 targetIdle = total * lp.idleFloorBp / 10000;
+            uint256 maxLent = total * lp.lendCapBp / 10000;
+            if (idle < targetIdle && liquid > 0) {
+                uint256 pull = PM.min(targetIdle - idle, liquid);
+                if (pull > 0) {
+                    uint256 got = ILendingSleeve(sleeve).withdraw(tok, pull, address(this));
+                    idleToken[i] += got;
+                    moved += got;
+                }
+            } else if (idle > targetIdle && lent < maxLent) {
+                uint256 push = PM.min(idle - targetIdle, maxLent - lent);
+                if (push > 0) {
+                    SafeERC20.forceApprove(IERC20(tok), sleeve, push);
+                    ILendingSleeve(sleeve).supply(tok, push);
+                    idleToken[i] -= push;
+                    moved += push;
+                }
             }
         }
     }
@@ -406,6 +468,8 @@ contract BasketUpkeepFacet is BasketCreditSetup {
         int24[] memory beforeTicks = _spotTicks();
         uint256 moved = _placeAll(s);
         if (moved > 0) { s = _snap(); _markS(s); }
+        uint256 lentMoved = _rebalanceLending(s);
+        if (lentMoved > 0) { s = _snap(); _markS(s); }
         Book memory b = _book(s);
         Plan memory p = _plan(s, b);
         _afterPlan(s, b, p);

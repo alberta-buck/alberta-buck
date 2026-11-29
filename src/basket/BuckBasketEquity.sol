@@ -11,6 +11,8 @@ import {IUniswapV3Factory, IBuckMintBurn} from "./BuckBasketStorage.sol";
 import {BuckBasketEquityStorage, IMarkedCredit, IBuckNetAccount, IBasketCreditFund} from "./BuckBasketEquityStorage.sol";
 import {IBasketUpkeep} from "./IBasketUpkeep.sol";
 import {IBuckBasketPosition} from "./IBuckBasketPosition.sol";
+import {IBasketLendingView} from "./IBasketLendingView.sol";
+import {ILendingSleeve} from "./ILendingSleeve.sol";
 import {IBasketArb} from "./IBasketArb.sol";
 import {IBuckFlashBorrower} from "../IBuckFlashBorrower.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -161,6 +163,16 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
     function setVenue(address v) external onlyGov {
         venue = IBuckBasketVenue(v);
         emit VenueSet(v);
+    }
+
+    event LendingSleeveSet(address indexed sleeve, LendingParams params);
+
+    function setLendingSleeve(address sleeve, LendingParams calldata p) external onlyGov {
+        require(uint256(p.lendCapBp) + uint256(p.idleFloorBp) + uint256(p.ammCapBp) <= 10000, "lending caps");
+        lendingSleeve = sleeve;
+        lending = p;
+        emit LendingSleeveSet(sleeve, p);
+        _markS(_snap());
     }
 
     function setEquityWheel(address w) external onlyGov { equityWheel = w; }
@@ -677,6 +689,57 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
 
     function _weights(bool includeIdle) private view returns (uint256[] memory) {
         return BasketJubileeMath.weights(constituents, liquidityOf, idleToken, includeIdle);
+    }
+
+    // --- IBasketLendingView ----------------------------------------------------- //
+
+    function lendingMarket(uint256 i)
+        external view returns (address sleeve, bytes32 marketId, uint16 lendCapBp, uint16 idleFloorBp, uint16 ammCapBp)
+    {
+        sleeve = lendingSleeve;
+        marketId = sleeve == address(0) ? bytes32(0) : ILendingSleeve(sleeve).marketIdOf(constituents[i].token);
+        LendingParams memory lp = lending;
+        return (sleeve, marketId, lp.lendCapBp, lp.idleFloorBp, lp.ammCapBp);
+    }
+
+    function constituentInventory(uint256 i)
+        external view returns (uint256 idle, uint256 lentPrincipal, uint256 lentRecoverable, uint256 ammUnits)
+    {
+        idle = idleToken[i];
+        address sleeve = lendingSleeve;
+        if (sleeve != address(0)) {
+            (lentPrincipal,, lentRecoverable) = ILendingSleeve(sleeve).totalAssets(constituents[i].token);
+        }
+        IBuckBasketVenue.Marks memory m = _marks(i);
+        if (m.pTwap > 0) {
+            ammUnits = Math.mulDiv(m.posTwap / 2, 10 ** constituents[i].decimals, m.pTwap);
+        }
+    }
+
+    function creditBuffer()
+        external view returns (uint256 buckCash, uint256 targetBuffer, uint256 debt, uint256 creditCap)
+    {
+        Snap memory s = _snap();
+        buckCash = s.spend;
+        targetBuffer = _targetS(s);
+        debt = s.lien;
+        creditCap = address(credit) == address(0) ? 0 : Math.mulDiv(credit.markOf(creditId), s.k, 1e18);
+    }
+
+    function redemptionCapacity()
+        external view returns (uint256 cashAvailable, uint256 idleTokenValue, uint256 lentLockedValue)
+    {
+        Snap memory s = _snap();
+        cashAvailable = s.spend;
+        address sleeve = lendingSleeve;
+        for (uint256 i = 0; i < s.m.length; i++) {
+            uint256 scale = 10 ** constituents[i].decimals;
+            idleTokenValue += idleToken[i] * s.m[i].pLow / scale;
+            if (sleeve != address(0)) {
+                (uint256 tot, uint256 liq,) = ILendingSleeve(sleeve).totalAssets(constituents[i].token);
+                if (tot > liq) lentLockedValue += (tot - liq) * s.m[i].pLow / scale;
+            }
+        }
     }
 
     // --- Dispatch: the components facet, else the venue ------------------------- //

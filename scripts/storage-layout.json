@@ -314,6 +314,27 @@
    "offset": 2,
    "type": "bool",
    "bytes": 1
+  },
+  {
+   "label": "_withdrawalBasis",
+   "slot": 34,
+   "offset": 0,
+   "type": "mapping(uint256 => struct BuckBasketEquityStorage.BasisCheckpoint)",
+   "bytes": 32
+  },
+  {
+   "label": "lendingSleeve",
+   "slot": 35,
+   "offset": 0,
+   "type": "address",
+   "bytes": 20
+  },
+  {
+   "label": "lending",
+   "slot": 36,
+   "offset": 0,
+   "type": "struct BuckBasketEquityStorage.LendingParams",
+   "bytes": 32
   }
  ],
  "BasketDesk": [

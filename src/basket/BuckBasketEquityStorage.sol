@@ -8,6 +8,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {BasketJubileeMath} from "./BasketJubileeMath.sol";
 import {BasketMarketOps} from "./BasketMarketOps.sol";
+import {ILendingSleeve} from "./ILendingSleeve.sol";
 
 interface IBuckKSource {
     function currentBuckK() external view returns (uint256);   // 1e18
@@ -188,6 +189,15 @@ abstract contract BuckBasketEquityStorage is BuckBasketStorage {
     }
     mapping(uint256 => BasisCheckpoint) internal _withdrawalBasis;
 
+    // --- Optional lending sleeve (append-only) ------------------------------- //
+    struct LendingParams {
+        uint16 lendCapBp;    // max fraction of constituent TOKEN units lent (e.g. 1500 = 15%)
+        uint16 idleFloorBp;  // min fraction kept idle in wallet (e.g. 6000 = 60%)
+        uint16 ammCapBp;     // max fraction kept in AMM pool (e.g. 500 = 5%)
+    }
+    address public lendingSleeve;
+    LendingParams public lending;
+
     /// @notice The basket's share of a receipt's gain over its decayed basis.
     uint256 public constant LAMBDA_BP = 2500;
 
@@ -287,13 +297,19 @@ abstract contract BuckBasketEquityStorage is BuckBasketStorage {
         _account(s);
     }
 
-    /// @notice Every position (fair value) and the wallet's TOKEN at `mark`.
+    /// @notice Every position (fair value), the wallet's TOKEN, and any recoverable
+    ///         lending-sleeve TOKEN at `mark`.
     function _grossS(Snap memory s, uint8 mark) internal view returns (uint256 g) {
+        address sleeve = lendingSleeve;
         for (uint256 i = 0; i < s.m.length; i++) {
             IBuckBasketVenue.Marks memory m = s.m[i];
             uint256 p = mark == MARK_HIGH ? m.pHigh : mark == MARK_LOW ? m.pLow : m.pTwap;
             g += mark == MARK_HIGH ? m.posHigh : mark == MARK_LOW ? m.posLow : m.posTwap;
             uint256 tok = idleToken[i];
+            if (sleeve != address(0)) {
+                (,, uint256 rec) = ILendingSleeve(sleeve).totalAssets(constituents[i].token);
+                tok += rec;
+            }
             if (tok > 0) g += tok * p / (10 ** constituents[i].decimals);
         }
     }

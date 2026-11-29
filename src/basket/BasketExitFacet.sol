@@ -4,6 +4,7 @@ pragma solidity ^0.8.20;
 import {BuckBasketEquityStorage} from "./BuckBasketEquityStorage.sol";
 import {BasketJubileeMath} from "./BasketJubileeMath.sol";
 import {BasketMarketOps} from "./BasketMarketOps.sol";
+import {ILendingSleeve} from "./ILendingSleeve.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 /// @notice Redemption execution for the equity shell. The shell deploys this
@@ -76,6 +77,20 @@ contract BasketExitFacet is BuckBasketEquityStorage {
         internal returns (uint256 pay, uint256 left)
     {
         uint256 S = totalShares;
+        address sleeve = lendingSleeve;
+        if (sleeve != address(0)) {
+            for (uint256 i = 0; i < constituents.length; i++) {
+                address tok = constituents[i].token;
+                uint256 sh = ILendingSleeve(sleeve).sharesOf(tok);
+                if (sh == 0) continue;
+                (uint256 tot, uint256 liq,) = ILendingSleeve(sleeve).totalAssets(tok);
+                uint256 target = Math.mulDiv(tot, fWad, 1e18);
+                uint256 pull = target < liq ? target : liq;
+                if (pull > 0) {
+                    idleToken[i] += ILendingSleeve(sleeve).withdraw(tok, pull, address(this));
+                }
+            }
+        }
         (int256 residue, uint256 flow) = BasketMarketOps.exitAssets(idleToken, liquidityOf, address(buck),
             netAccounting, fWad, sn.buckEq * int256(fWad) / 1e18, to, inKind, constituents.length);
         if (residue > 0) {
