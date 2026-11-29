@@ -597,7 +597,17 @@ shortfall. The statement shows the remaining difference in BUCK and
 commodity activity. On day 61 it was about USD 693 ahead, with USD 345,701
 paid at refinance and USD 2,129 less interest accrued. Both books
 reconciled through all 62 closes. These figures describe one borrower,
-price history and tick configuration.
+price history and tick configuration. The daily statements are in
+[[file:../../build/sim/household-accounts-farm.jsonl][the farm replay]].
+
+The [[file:../../build/sim/household-accounts-parity.json][30-close paired replay]] reconciled cash, accrued mortgage
+interest, payments, and net worth for all 180 household close records.
+The 90 conventional statements matched exactly in both runtimes.
+The first LABR deposit basis still differed by 30.846092 BUCK and the
+first BUCK household principal difference was at close 5, about 12,264
+BUCK. The run directories are under =build/sim/household-accounts=.
+Chromium verified the statement in the dashboard's Agents detail and
+in the local Savings farm card.
 
 * Continuation on datasim, November 26 UTC
 
