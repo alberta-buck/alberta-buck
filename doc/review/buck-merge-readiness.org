@@ -1285,6 +1285,35 @@ default history results with a fresh output directory.
 python -m alberta_buck.sim.basket_overlay build/sim/basket-core-overlay/replay
 #+end_src
 
+** TODO Test a protected quantity core with a patient TOKEN/BUCK overlay
+
+Start with the full reference quantity of each TOKEN for the equity
+allocated to the core. Count the TOKEN actually withdrawable from pools,
+and leave enough out of active ranges to meet a per-TOKEN tracking band.
+A rising TOKEN drains that side of an active pool, so leaving the LP open
+preserves the possibility of recovery while the core still needs an
+inventory buffer. Retain the existing no-restore and restore policies as
+controls.
+
+Extend =basket_overlay= with a capped BuckCredit allocation. Trigger only
+below a band around a causal long-run USD trend and after the existing
+price-turn signal. Compare buying and holding the extra TOKEN, adding a
+small LP position and holding its original range through the recovery,
+and buying the extra TOKEN and putting it in a one-sided sell range
+toward the trend. Use the same initial exposure and credit limits for
+each arm. Retire credit from recovered BUCK. Record the inventory gap,
+net credit cost after relief, fees and arb, and returns versus both the
+fixed core and the matched TOKEN-hold control. Test prolonged divergence
+and redemption bursts on the same frozen five- and ten-year tapes.
+
+Redemptions should include the holder's fraction of current net equity,
+including LP divergence and credit. Compare the existing cash-first path
+against a proportional in-kind or sale-and-delever path. Test net asset
+value, core units and remaining overlay debt per share across the exit,
+with slippage and exit charges attributed to the redeemed shares. The
+existing Solidity path marks LP equity before a cash payout and already
+supports proportional asset withdrawal when paid in kind.
+
 * TOKEN-denominated lending against BUCK collateral
 
 The analytical Python runner =alberta_buck.sim.basket_lending= reuses the
