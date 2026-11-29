@@ -1285,34 +1285,69 @@ default history results with a fresh output directory.
 python -m alberta_buck.sim.basket_overlay build/sim/basket-core-overlay/replay
 #+end_src
 
-** TODO Test a protected quantity core with a patient TOKEN/BUCK overlay
+** DONE Test a protected quantity core with a patient TOKEN/BUCK overlay
 
-Start with the full reference quantity of each TOKEN for the equity
-allocated to the core. Count the TOKEN actually withdrawable from pools,
-and leave enough out of active ranges to meet a per-TOKEN tracking band.
-A rising TOKEN drains that side of an active pool, so leaving the LP open
-preserves the possibility of recovery while the core still needs an
-inventory buffer. Retain the existing no-restore and restore policies as
-controls.
+Extended =alberta_buck.sim.basket_overlay= (=--patient-overlay=) to test
+a protected quantity core alongside a separately credit-funded,
+mean-reversion overlay on the frozen five- and ten-year tapes plus
+deterministic recovery, persistent-divergence, and redemption cases.
 
-Extend =basket_overlay= with a capped BuckCredit allocation. Trigger only
-below a band around a causal long-run USD trend and after the existing
-price-turn signal. Compare buying and holding the extra TOKEN, adding a
-small LP position and holding its original range through the recovery,
-and buying the extra TOKEN and putting it in a one-sided sell range
-toward the trend. Use the same initial exposure and credit limits for
-each arm. Retire credit from recovered BUCK. Record the inventory gap,
-net credit cost after relief, fees and arb, and returns versus both the
-fixed core and the matched TOKEN-hold control. Test prolonged divergence
-and redemption bursts on the same frozen five- and ten-year tapes.
+- *Protected core capacity*: Keeping 100% of core units in direct pools
+  drove PAXG 30.25% below target on the ten-year tape (3,461 days
+  outside +/-2%). Scaling active core liquidity down linearly reduces
+  the deficit: even at 10% active core, PAXG still reached -3.03%
+  (229 days outside +/-2% on the ten-year tape) while earning only
+  1,684 BUCK in fees over ten years (-0.00% net vs core). Staying
+  strictly inside a +/-2% per-TOKEN band on the ten-year tape requires
+  keeping over 93% of the core idle.
+- *Patient credit-funded overlay*: Using a 25% equity credit cap
+  (5% per TOKEN), triggered when a TOKEN is at least 8% below its
+  causal 90-day USD EWMA and its 7-day decline slows or turns, all
+  strategies exited 10/10 entries on the five-year tape and 13/13 on
+  the ten-year tape and retired their credit from recovered BUCK.
+  However, *neither LP variant beat its matched financed-hold control*:
 
-Redemptions should include the holder's fraction of current net equity,
-including LP divergence and credit. Compare the existing cash-first path
-against a proportional in-kind or sale-and-delever path. Test net asset
-value, core units and remaining overlay debt per share across the exit,
-with slippage and exit charges attributed to the redeemed shares. The
-existing Solidity path marks LP equity before a cash payout and already
-supports proportional asset withdrawal when paid in kind.
+| Tape | Net rate | Strategy | Return vs core | vs Matched hold | Drawdown | Fin cost | Fees | Exec cost |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| 1827d | 0.0% | overlay-hold-100 | +3.69% | - | -0.64% | 0 | 0 | 1,037 |
+| 1827d | 0.0% | overlay-sell-range | +2.28% | -1.41% | -0.47% | 0 | 5,113 | 658 |
+| 1827d | 0.0% | overlay-hold-50 | +1.84% | - | -0.32% | 0 | 0 | 519 |
+| 1827d | 0.0% | overlay-lp | +1.33% | -0.51% | -0.26% | 0 | 4,455 | 335 |
+| 3653d | 0.0% | overlay-hold-100 | +4.80% | - | -0.59% | 0 | 0 | 1,349 |
+| 3653d | 0.0% | overlay-sell-range | +2.96% | -1.84% | -0.51% | 0 | 6,316 | 834 |
+| 3653d | 0.0% | overlay-hold-50 | +2.40% | - | -0.30% | 0 | 0 | 674 |
+| 3653d | 0.0% | overlay-lp | +1.70% | -0.70% | -0.29% | 0 | 5,406 | 428 |
+| 3653d | 2.0% | overlay-hold-100 | +4.40% | - | -0.59% | 3,963 | 0 | 1,349 |
+| 3653d | 2.0% | overlay-sell-range | +2.56% | -1.84% | -0.51% | 3,963 | 6,316 | 834 |
+| 3653d | 2.0% | overlay-hold-50 | +2.20% | - | -0.30% | 1,982 | 0 | 674 |
+| 3653d | 2.0% | overlay-lp | +1.30% | -0.90% | -0.31% | 3,963 | 5,406 | 428 |
+
+  The one-sided sell range sells TOKEN gradually into the recovery,
+  capping upside relative to holding the same initial TOKEN exposure
+  (-1.41% on 5y, -1.84% on 10y); 30 bp fees do not offset the foregone
+  recovery gain. The two-sided LP suffers the same capped upside on
+  recovery and accumulates more falling TOKEN during persistent
+  divergence (-0.31% vs matched hold in the deterministic divergence
+  case), while carrying twice the credit debt of =overlay-hold-50=.
+- *Redemption bursts*: Applying 25% redemptions on days 2400 and 3000
+  of the ten-year tape showed that proportional release (with debt
+  retirement and exit costs borne by the exiting shares) kept remaining
+  holders' NAV/share, debt/share, and core TOKEN units/share invariant
+  (0.0000% shift). Cash-first redemption left remaining holders with
+  +1.67% higher debt/share, 7.56%–9.51% core unit/share shifts, and
+  ~3.2 bp NAV/share shifts.
+- *Assumptions and conclusion*: Daily bridged closes exclude intraday
+  mean-reverting noise (uninformed taker flow) and gas; only arbitrage
+  against daily closes is counted. Under these daily tapes, neither LP
+  variant earns enough over the matched financed hold to justify its
+  extra inventory and redemption complexity. Keep the core idle (or
+  strictly capped below ~6% active) for quantity integrity, and prefer
+  proportional deleveraging on exit if any credit-funded overlay is
+  used.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_overlay build/sim/basket-core-overlay/patient-overlay --patient-overlay
+#+end_src
 
 * TOKEN-denominated lending against BUCK collateral
 
@@ -1366,3 +1401,214 @@ redemption waits, and native holdings by TOKEN.
 #+begin_src sh
 python -m alberta_buck.sim.basket_lending build/sim/basket-lending/replay
 #+end_src
+
+* Combined basket facility: protected lending core, BuckCredit buffer, and capped AMM sleeve
+
+AMM pools alone cannot preserve fixed commodity TOKEN backing while
+generating net ROI on daily tapes: rising TOKENs are sold away and LP
+fees do not offset the foregone upside or divergence loss. Isolated
+TOKEN-denominated lending markets (Morpho Blue / Aave style) preserve
+fixed unit claims while earning native TOKEN interest.
+
+** Architecture outline
+
+1. *Protected Core (Idle + Isolated Lending)*:
+   - Depositor equity holds the target reference quantities of LABR,
+     CNST, FOOD, NRGC, and PAXG.
+   - Maintain a hard idle floor (e.g., 60–75% per TOKEN) for instant
+     availability; supply up to a capped fraction (e.g., 15–25%) to
+     isolated TOKEN lending markets backed by BUCK collateral.
+2. *BuckCredit + Jubilee Relief (Liquidity & Redemption Buffer)*:
+   - Draw BuckCredit-issued BUCK against basket equity, capturing
+     Jubilee relief to offset BUCK demurrage (modeled via net credit
+     rate = annual cost - relief rate).
+   - Use the BUCK buffer to pay routine BUCK redemptions immediately
+     and optionally pair a strictly ring-fenced AMM sleeve (0–5% of
+     core) for on-chain TOKEN/BUCK liquidity.
+3. *Work Wheel Control Loop*:
+   - Harvests lending interest and AMM fees, tops up idle buffers,
+     and keeps lending caps and AMM exposure on target.
+   - On small redemptions: pays from the BUCK buffer first, then
+     gradually unwinds lending (as loans mature) and/or trims the AMM
+     sleeve to repay BuckCredit and restore target ratios.
+   - On large/stress redemptions (or when buffer + idle is exhausted):
+     falls back to proportional release of idle/AMM/lending claims and
+     proportional BuckCredit retirement so remaining holders' NAV/share,
+     debt/share, and core units/share stay protected.
+
+** Implementation task list
+
+- [X] Add =alberta_buck/sim/basket_facility.py= combining:
+  - Protected core (idle + Morpho-style isolated TOKEN lending from
+    =basket_lending=),
+  - BuckCredit-issued BUCK buffer with net financing cost (demurrage
+    net of Jubilee relief),
+  - Optional ring-fenced AMM sleeve (0% vs 5% of core),
+  - Work Wheel daily maintenance (fee/interest harvest, credit
+    repayment, target restoration) and redemption handler (buffer-first
+    with proportional fallback vs pure proportional).
+- [X] Add focused unit tests in =alberta_buck/test/test_basket_facility.py=
+  covering:
+  - Lending + idle core unit preservation,
+  - BuckCredit + Jubilee relief accounting,
+  - Work Wheel redemption unwind (small buffer-funded exit vs large
+    stress burst with proportional fallback),
+  - Capped AMM sleeve quantity-error bound.
+- [X] Run the combined simulation on the frozen 5-year (1,827d) and
+  10-year (3,653d) tapes across base, thin-demand, and stress-gap
+  scenarios, and write CSVs, =inputs.json=, and =summary.md=.
+- [X] Record findings and reproducible commands in this document and
+  mark completed tasks.
+
+** Findings (combined facility)
+
+With Jubilee relief offsetting the 2% annual BuckCredit cost (0% net
+financing rate), a 15% BuckCredit cap / 5% target BUCK buffer, and a
+60% idle TOKEN floor:
+
+- *Lending preserves core backing and drives ROI*: On the 10-year tape
+  (seed 41404), =lend-15-wheel= earned +23.09% (+1.63% under thin
+  demand, +22.10% under stress-gap with a 60% PAXG jump and 78%
+  redemption shock) with 0.00% core TOKEN quantity deficit.
+- *Ring-fenced 5% AMM sleeve stays inside the quantity band*: Adding a
+  5% AMM sleeve (=lend-15-amm-5-wheel=) kept the worst per-TOKEN
+  deficit to -0.22% (-0.41% under thin demand) across 10 years, while
+  adding 842 BUCK in AMM fees and preserving +23.08% (+1.62% thin
+  demand, +22.09% stress-gap) share return.
+- *Work Wheel buffer-first + proportional fallback*: Routine biweekly
+  exits (130 on 5y, 261 on 10y) cleared immediately from the BUCK
+  buffer and were repaid by the Work Wheel from surplus idle TOKENs.
+  Under the 78% =stress-gap= burst, the facility automatically fell
+  back to proportional release (1 fallback), keeping remaining holders'
+  NAV/share, debt/share, and core units/share protected.
+- *Key assumptions*: Lending returns depend on synthetic borrow demand
+  and utilization curves from =basket_lending.py=; real-world ROI
+  requires organic commodity-TOKEN borrow demand. Full Jubilee relief
+  assumes 2% relief covers 2% demurrage; any positive net credit rate
+  scales linearly with the 5% target BUCK buffer.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_facility build/sim/basket-facility/replay
+pytest alberta_buck/test/test_basket_facility.py
+#+end_src
+
+** Solidity design & implementation plan (drop-in replacement)
+
+To swap the combined lending-core + BuckCredit-buffer + capped-AMM
+facility in for the existing AMM-backed =BuckBasketEquity= without
+breaking households, the Work Wheel, or the dashboard, keep the
+existing receipt NFT (=BuckBasketReceipt=), BuckCredit/Jubilee
+accounting, and facet delegation pattern, while introducing a
+pluggable lending sleeve.
+
+*** 1. Recommended basket interface revisions
+
+- =IBuckBasketPosition= (keep binary-compatible for callers):
+  - Keep =deposit=, =increasePosition=, =redeemShares=, =redeemInKind=,
+    and =withdrawalBasis= unchanged so household agents, routers, and
+    the Savings UI work without modification.
+  - Add an optional view =redemptionCapacity() external view returns (uint256 cashAvailable, uint256 idleTokenValue, uint256 lentLockedValue)=
+    so callers and the UI can distinguish instant BUCK-buffer exits
+    from proportional in-kind / delever fallbacks.
+  - Clarify =redeemShares= semantics: when the BUCK buffer + available
+    BuckCredit headroom covers the exit, pay cash-first and let the
+    Work Wheel unwind lending/AMM asynchronously; when the exit exceeds
+    the buffer/credit cap, fall back to proportional release of idle
+    TOKEN, AMM liquidity, and transferable lending shares (or
+    redeemable claims) with proportional BuckCredit retirement.
+- =IBasketView= (add lending visibility without breaking existing readers):
+  - Keep existing =constituents(i)= tuple intact so =PairSignals=,
+    =PairRebalancePolicy=, and existing observers continue to compile.
+  - Add a companion interface =IBasketLendingView= (or extend
+    =IBasketView= in a v2 ABI):
+    - =lendingMarket(uint256 i) external view returns (address venue, bytes32 marketId, uint16 lendCapBp, uint16 idleFloorBp, uint16 ammCapBp)=
+    - =constituentInventory(uint256 i) external view returns (uint256 idle, uint256 lentPrincipal, uint256 lentRecoverable, uint256 ammUnits)=
+    - =creditBuffer() external view returns (uint256 buckCash, uint256 targetBuffer, uint256 debt, uint256 creditCap)=
+- =IBasketUpkeep= (keep =wheelDue= / =wheelStep= dispatch):
+  - Reuse =Daily= (kind 0), =Sync(i)= (kind 1), and =Respond= (kind 2).
+  - Map =Sync(i)= to accrue/harvest lending interest and AMM fees for
+    constituent =i=.
+  - Map =Respond= to: (1) repay excess BuckCredit above =targetBuffer=
+    from surplus idle TOKENs (respecting =idleFloorBp=), (2) top up
+    =buckCash= to =targetBuffer= within =creditCap=, (3) supply/withdraw
+    lending positions to stay within =lendCapBp= and =idleFloorBp=,
+    and (4) keep the optional AMM sleeve within =ammCapBp=.
+- New =ILendingSleeve= adapter interface (isolates Morpho/Aave specifics):
+  - =supply(address token, uint256 amount) external returns (uint256 shares)=
+  - =withdraw(address token, uint256 amount, address to) external returns (uint256 received)=
+  - =withdrawShares(address token, uint256 shares, address to) external returns (uint256 received)=
+  - =totalAssets(address token) external view returns (uint256 total, uint256 liquid, uint256 recoverable)=
+  - =accrue(address token) external=
+
+*** 2. Solidity contracts required for pyrevm and webevm testing
+
+Because the test suite and interactive Savings workbench must execute
+identically under *Foundry*, *pyrevm*, and *webevm* (no mainnet forks,
+no FFI, Cancun EVM target, strict EIP-170 bytecode limits), do *not*
+depend on full production Morpho/Aave governance or proxy stacks in
+the local simulation world. Instead, implement a minimal,
+deterministic Morpho Blue-compatible contract suite under
+=src/lending/=:
+
+1. =src/lending/IMiniMorpho.sol= — Minimal isolated-market interface
+   matching Morpho Blue's core primitives (=MarketParams=,
+   =createMarket=, =supply=, =withdraw=, =supplyCollateral=,
+   =borrow=, =repay=, =liquidate=, =accrueInterest=, =market=,
+   =position=).
+2. =src/lending/KinkIrm.sol= — Deterministic utilization-kink interest
+   rate model matching =basket_lending.borrow_rate= (2% base + 8% * u
+   + 50% * max(0, u - 80%)), pure fixed-point math, zero external deps.
+3. =src/lending/TwapOracleAdapter.sol= — Reads the existing
+   Uniswap V3 / =PairSignals= TWAP (or deterministic mock oracle in
+   unit tests) to return =loanToken= per =collateralToken= price
+   scaled to =1e36= (Morpho convention).
+4. =src/lending/MiniMorpho.sol= — Compact (~8–10 KB bytecode)
+   singleton isolated lending market supporting:
+   - Per-market =loanToken= (commodity TOKEN), =collateralToken=
+     (BUCK), =oracle=, =irm=, and =lltv= (e.g., 80%).
+   - Continuous interest accrual on =block.timestamp=, share-based
+     lender accounting (=totalSupplyAssets= / =totalSupplyShares=),
+     and borrower debt shares.
+   - Permissionless liquidation with configurable liquidation bonus
+     and bad-debt socialization (recording realized bad debt when
+     collateral is exhausted).
+   - Pure Solidity 0.8.x, no assembly tricks or precompiles beyond
+     standard Cancun opcodes, so bytecode runs identically in Foundry,
+     =pyrevm=, and =webevm=.
+5. =src/basket/MorphoLendingSleeve.sol= — Implements =ILendingSleeve=
+   for =MiniMorpho= (and is ABI-compatible with mainnet Morpho Blue
+   via a thin wrapper).
+6. =src/basket/BuckBasketLending.sol= (or a new upkeep/exit facet pair
+   for =BuckBasketEquity=):
+   - Integrates =ILendingSleeve= into =_gross=, =_equity=,
+     =BasketExitFacet=, and =BasketUpkeepFacet=.
+   - Marks lent assets conservatively (=min(owed, recoverable)= when
+     utilization or delinquency flags are active) and enforces
+     =idleFloorBp=, =lendCapBp=, and =ammCapBp=.
+
+*** 3. Implementation & verification plan
+
+- [ ] *Phase 1 — Lending primitives (=src/lending/=)*:
+  - Implement =IMiniMorpho.sol=, =KinkIrm.sol=,
+    =TwapOracleAdapter.sol=, and =MiniMorpho.sol=.
+  - Add Foundry unit/fuzz tests (=test/lending/MiniMorpho.t.sol=)
+    covering accrual, kink rates, utilization limits, liquidation,
+    bad-debt socialization, and EIP-170 size checks.
+- [ ] *Phase 2 — Basket integration (=src/basket/=)*:
+  - Add =ILendingSleeve.sol=, =IBasketLendingView.sol=, and
+    =MorphoLendingSleeve.sol=.
+  - Update =BuckBasketEquityStorage.sol=, =BasketExitFacet.sol=, and
+    =BasketUpkeepFacet.sol= (or deploy a swappable lending-basket
+    facet pair) to support idle + lending + capped-AMM inventory and
+    buffer-first / proportional-fallback exits.
+  - Add Foundry tests (=test/basket/BuckBasketLending.t.sol=)
+    verifying drop-in compatibility with =IBuckBasketPosition= and
+    =IBasketUpkeep=.
+- [ ] *Phase 3 — Python / pyrevm / webevm parity*:
+  - Wire =MiniMorpho= deployment and a synthetic borrower/liquidator
+    agent into =alberta_buck/sim/deploy.py= and =economy.py= behind a
+    scenario toggle (=basket.lending_enabled=).
+  - Run 30-day matched ledger parity between =pyrevm= and =webevm=
+    (and compare against =basket_facility.py= analytical bounds).
+  - Update the Savings dashboard to surface =constituentInventory=
+    (idle / lent / AMM) and =creditBuffer= alongside existing metrics.
