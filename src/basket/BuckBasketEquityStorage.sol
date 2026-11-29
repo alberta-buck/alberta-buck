@@ -8,7 +8,6 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {BasketJubileeMath} from "./BasketJubileeMath.sol";
 import {BasketMarketOps} from "./BasketMarketOps.sol";
-import {ILendingSleeve} from "./ILendingSleeve.sol";
 
 interface IBuckKSource {
     function currentBuckK() external view returns (uint256);   // 1e18
@@ -216,6 +215,20 @@ abstract contract BuckBasketEquityStorage is BuckBasketStorage {
     error NonzeroBasketPremium();
     error CreditShortfallIncreased();
 
+    function _withdrawalBasisScaled(uint256 id, uint256 nominal) internal view returns (uint256) {
+        if (nominal == 0) return 0;
+        BasisCheckpoint memory checkpoint = _withdrawalBasis[id];
+        // Older receipts have one recorded date for their remaining principal.
+        if (checkpoint.timestamp == 0) {
+            return BasketJubileeMath.decayBasis(nominal * BASIS_SCALE, block.timestamp - deposits[id].depositTime);
+        }
+        return BasketJubileeMath.decayBasis(checkpoint.amount, block.timestamp - checkpoint.timestamp);
+    }
+
+    function _writeBasis(uint256 id, uint256 amount) internal {
+        _withdrawalBasis[id] = BasisCheckpoint(uint192(amount), uint64(block.timestamp));
+    }
+
     // --- Buck and the credit --------------------------------------------------- //
 
     function _bk() internal view returns (IBuckHolder) {
@@ -243,9 +256,9 @@ abstract contract BuckBasketEquityStorage is BuckBasketStorage {
 
     // --- Valuation ----------------------------------------------------------- //
 
-    uint8 internal constant MARK_TWAP = 0;
-    uint8 internal constant MARK_HIGH = 1;
-    uint8 internal constant MARK_LOW  = 2;
+    uint8 internal constant MARK_TWAP = BasketJubileeMath.MARK_TWAP;
+    uint8 internal constant MARK_HIGH = BasketJubileeMath.MARK_HIGH;
+    uint8 internal constant MARK_LOW = BasketJubileeMath.MARK_LOW;
 
     /// @notice One read of every pool's marks, K, and the basket's account at
     ///         Buck: everything a verb or a wheel step values is computed from
@@ -299,19 +312,8 @@ abstract contract BuckBasketEquityStorage is BuckBasketStorage {
 
     /// @notice Every position (fair value), the wallet's TOKEN, and any recoverable
     ///         lending-sleeve TOKEN at `mark`.
-    function _grossS(Snap memory s, uint8 mark) internal view returns (uint256 g) {
-        address sleeve = lendingSleeve;
-        for (uint256 i = 0; i < s.m.length; i++) {
-            IBuckBasketVenue.Marks memory m = s.m[i];
-            uint256 p = mark == MARK_HIGH ? m.pHigh : mark == MARK_LOW ? m.pLow : m.pTwap;
-            g += mark == MARK_HIGH ? m.posHigh : mark == MARK_LOW ? m.posLow : m.posTwap;
-            uint256 tok = idleToken[i];
-            if (sleeve != address(0)) {
-                (,, uint256 rec) = ILendingSleeve(sleeve).totalAssets(constituents[i].token);
-                tok += rec;
-            }
-            if (tok > 0) g += tok * p / (10 ** constituents[i].decimals);
-        }
+    function _grossS(Snap memory s, uint8 mark) internal view returns (uint256) {
+        return BasketJubileeMath.gross(constituents, idleToken, lendingSleeve, s.m, mark);
     }
 
     /// @notice The gross plus equity's BUCK (negative: the lien, net of relief).
@@ -391,16 +393,8 @@ abstract contract BuckBasketEquityStorage is BuckBasketStorage {
         shortfall = _shortfallS(s);
         funded = Math.min(desired, fresh ? _issuableS(s) : _liquidityS(s));
         if (funded != 0 && address(credit) != address(0)) {
-            (uint256 face, uint256 active, uint32 rate) = credit.creditInfo(creditId);
-            if (rate != 0) revert NonzeroBasketPremium();
-            uint256 coverage = face - active;
             uint256 draw = !fresh && funded > s.spend ? funded - s.spend : 0;
-            (uint256 principal, uint256 age) = credit.issuanceOf(creditId);
-            // A matured lien needs release; existing cash does not renew it.
-            if (draw == 0 && principal != 0 && age == principal * (50 * (365 days + 6 hours))) coverage = 0;
-            if (draw != 0 || coverage != 0) {
-                IBuckNetAccount(address(buck)).issue(creditId, coverage, draw, 0, address(0));
-            }
+            BasketJubileeMath.activateAndDraw(address(buck), address(credit), creditId, draw);
             if (fresh || draw != 0) creditLive = true;
         }
         if (!fresh) funded = Math.min(funded, _cashAvailable());

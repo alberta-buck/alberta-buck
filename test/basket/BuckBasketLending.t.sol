@@ -4,6 +4,7 @@ pragma solidity ^0.8.20;
 import {JubileeEquityFixture} from "./JubileeEquityIntegration.t.sol";
 import {IBasketUpkeep} from "../../src/basket/IBasketUpkeep.sol";
 import {BuckBasketEquityStorage} from "../../src/basket/BuckBasketEquityStorage.sol";
+import {BasketMarketOps} from "../../src/basket/BasketMarketOps.sol";
 import {MorphoLendingSleeve} from "../../src/basket/MorphoLendingSleeve.sol";
 import {IMiniMorpho, IMiniOracle} from "../../src/lending/IMiniMorpho.sol";
 import {KinkIrm} from "../../src/lending/KinkIrm.sol";
@@ -91,12 +92,19 @@ contract BuckBasketLendingTest is JubileeEquityFixture {
         (, uint256 lentAfter,,) = basket.constituentInventory(0);
         assertGt(lentAfter, lentPrincipal, "lending interest not accrued");
 
+        // An exit that needs the locked lending slice must leave the holder's shares intact.
+        (uint128 shares,) = basket.holdings(receipt);
+        vm.expectRevert(BasketMarketOps.LendingExitIlliquid.selector);
+        vm.prank(ALICE);
+        basket.redeemInKind(receipt, shares);
+        (uint128 stillHeld,) = basket.holdings(receipt);
+        assertEq(stillHeld, shares);
+
         // Borrower repays so full liquidity is available, then Alice redeems in kind.
         asset.approve(address(morpho), type(uint256).max);
         IMiniMorpho.Position memory bp = morpho.position(morpho.id(mp), address(this));
         morpho.repay(mp, 0, bp.borrowShares, address(this));
 
-        (uint128 shares,) = basket.holdings(receipt);
         vm.prank(ALICE);
         (uint256 remaining,, uint256 retired, uint256 sharesLeft) =
             basket.redeemInKind(receipt, shares);

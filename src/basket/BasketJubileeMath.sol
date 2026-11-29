@@ -5,6 +5,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IBuckNetView} from "../IBuckNetView.sol";
 import {BuckBasketStorage} from "./BuckBasketStorage.sol";
 import {IBuckBasketVenue} from "./IBuckBasketVenue.sol";
+import {ILendingSleeve} from "./ILendingSleeve.sol";
 import {PortfolioMath} from "./PortfolioMath.sol";
 import {BuckTypes} from "../BuckTypes.sol";
 import {CarryRatio} from "../lib/CarryRatio.sol";
@@ -61,6 +62,9 @@ interface IJubileeBasketSnapshot {
 library BasketJubileeMath {
     uint256 internal constant Q = 1e36;
     uint256 internal constant BP = 10_000;
+    uint8 internal constant MARK_TWAP = 0;
+    uint8 internal constant MARK_HIGH = 1;
+    uint8 internal constant MARK_LOW = 2;
 
     struct Inputs {
         uint256 assets;
@@ -79,6 +83,43 @@ library BasketJubileeMath {
 
     function decayBasis(uint256 amount, uint256 elapsed) public pure returns (uint256) {
         return NetDemurrageMath.decay(amount, elapsed);
+    }
+
+    function gross(BuckBasketStorage.Constituent[] storage assets, mapping(uint256 => uint256) storage idle,
+        address sleeve, IBuckBasketVenue.Marks[] memory marks, uint8 mark) public view returns (uint256 g)
+    {
+        for (uint256 i; i < marks.length; ++i) {
+            IBuckBasketVenue.Marks memory m = marks[i];
+            uint256 p = mark == MARK_HIGH ? m.pHigh : mark == MARK_LOW ? m.pLow : m.pTwap;
+            g += mark == MARK_HIGH ? m.posHigh : mark == MARK_LOW ? m.posLow : m.posTwap;
+            uint256 tok = idle[i];
+            if (sleeve != address(0)) {
+                (,, uint256 recoverable) = ILendingSleeve(sleeve).totalAssets(assets[i].token);
+                tok += recoverable;
+            }
+            if (tok > 0) g += tok * p / (10 ** assets[i].decimals);
+        }
+    }
+
+    function inventory(BuckBasketStorage.Constituent storage asset, address sleeve,
+        IBuckBasketVenue.Marks memory m) public view returns (uint256 total, uint256 recoverable, uint256 ammUnits)
+    {
+        if (sleeve != address(0)) (total,, recoverable) = ILendingSleeve(sleeve).totalAssets(asset.token);
+        if (m.pTwap > 0) ammUnits = Math.mulDiv(m.posTwap / 2, 10 ** asset.decimals, m.pTwap);
+    }
+
+    function redemptionInventory(BuckBasketStorage.Constituent[] storage assets,
+        mapping(uint256 => uint256) storage idle, address sleeve, IBuckBasketVenue.Marks[] memory marks)
+        public view returns (uint256 idleValue, uint256 lentLockedValue)
+    {
+        for (uint256 i; i < marks.length; ++i) {
+            uint256 scale = 10 ** assets[i].decimals;
+            idleValue += idle[i] * marks[i].pLow / scale;
+            if (sleeve != address(0)) {
+                (uint256 total, uint256 liquid,) = ILendingSleeve(sleeve).totalAssets(assets[i].token);
+                if (total > liquid) lentLockedValue += (total - liquid) * marks[i].pLow / scale;
+            }
+        }
     }
 
     function weights(BuckBasketStorage.Constituent[] storage assets,
@@ -132,6 +173,18 @@ library BasketJubileeMath {
             (uint256 face, uint256 active,) = IJubileeFacilitySnapshot(facility).creditInfo(id);
             IJubileeCashSnapshot(buck).issue(id, face - active, paid - spend, 0, address(0));
         }
+    }
+
+    /// @notice Activate free backing before a basket purchase and issue its exact cash shortfall.
+    /// A matured facility can still spend its cash without renewing the lien.
+    function activateAndDraw(address buck, address facility, uint256 id, uint256 draw) public {
+        IJubileeFacilitySnapshot credit = IJubileeFacilitySnapshot(facility);
+        (uint256 face, uint256 active, uint32 rate) = credit.creditInfo(id);
+        if (rate != 0) revert NonzeroBasketPremium();
+        uint256 coverage = face - active;
+        (uint256 principal, uint256 age) = credit.issuanceOf(id);
+        if (draw == 0 && principal != 0 && age == principal * (50 * (365 days + 6 hours))) coverage = 0;
+        if (draw != 0 || coverage != 0) IJubileeCashSnapshot(buck).issue(id, coverage, draw, 0, address(0));
     }
 
     /// @notice One cash/principal/claim read for the existing basket shell and

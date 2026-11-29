@@ -4,12 +4,57 @@ pragma solidity ^0.8.20;
 import {BuckBasketEquityStorage} from "./BuckBasketEquityStorage.sol";
 import {BasketJubileeMath} from "./BasketJubileeMath.sol";
 import {BasketMarketOps} from "./BasketMarketOps.sol";
-import {ILendingSleeve} from "./ILendingSleeve.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 /// @notice Redemption execution for the equity shell. The shell deploys this
 /// immutable facet and delegates only while it holds the position lock.
 contract BasketExitFacet is BuckBasketEquityStorage {
+    /// @notice Settle a holder's exit and retire the corresponding receipt shares and basis.
+    /// The shell has authenticated the owner and will reconcile credit after releasing its lock.
+    function exitPosition(uint256 id, uint256 shares, uint256 minBuck, bool inKind, Snap memory sn,
+        uint256 openingShortfall)
+        external returns (uint256 paid, uint256 retired, uint256 remaining, uint256 remainingBp, uint256 fee)
+    {
+        if (!_positionEntered) revert NotSelf();
+        Holding storage h = holdings[id];
+        uint256 equity = _equityS(sn, MARK_TWAP);
+        uint256 supply = totalShares;
+        uint256 decayed = _withdrawalBasisScaled(id, h.basis);
+        uint256 basis = Math.mulDiv(decayed, shares, h.shares) / BASIS_SCALE;
+        uint256 worth = Math.mulDiv(shares, equity, supply);
+        uint256 cut = worth > basis ? Math.mulDiv((worth - basis) * LAMBDA_BP / 10000, supply, equity) : 0;
+        uint256 out = shares - cut;
+        uint256 left;
+        (paid, left) = _exitShares(out, sn, msg.sender, inKind, openingShortfall);
+        uint256 paidShares = out - left;
+        // Charge the gain fee only on the settled fraction of a clipped exit.
+        cut = Math.mulDiv(cut, paidShares, out);
+        treasuryShares += cut;
+        retired = paidShares + cut;
+        remainingBp = _retire(id, h, retired, decayed);
+        if (paid < minBuck) revert MinOut();
+        return (paid, retired, h.shares, remainingBp, Math.mulDiv(cut, equity, supply));
+    }
+
+    /// @dev Retire paid and treasury shares and consume their proportional bases.
+    function _retire(uint256 id, Holding storage h, uint256 gone, uint256 decayed)
+        internal returns (uint256 remainingBp)
+    {
+        uint256 priorShares = h.shares;
+        h.shares -= uint128(gone);
+        h.basis -= uint128(Math.mulDiv(h.basis, gone, priorShares));
+        Deposit storage d = deposits[id];
+        d.buckPrincipal = h.basis;
+        d.tokenPrincipal -= d.tokenPrincipal * gone / priorShares;
+        remainingBp = h.shares == 0 ? 0 : uint256(h.shares) * 10000 / (uint256(h.shares) + gone);
+        if (h.shares == 0) {
+            delete _withdrawalBasis[id];
+            receipt.burn(id);
+        } else {
+            _writeBasis(id, decayed - Math.mulDiv(decayed, gone, priorShares));
+        }
+    }
+
     /// @dev Retire `out` shares, paying `to`.  In BUCK from cash when the
     ///      account can spend it and still fund the principal the exit may
     ///      have to retire (at most K x the payment); else from its share of
@@ -21,6 +66,12 @@ contract BasketExitFacet is BuckBasketEquityStorage {
         external returns (uint256 pay, uint256 left)
     {
         if (!_positionEntered) revert NotSelf();
+        return _exitShares(out, sn, to, inKind, openingShortfall);
+    }
+
+    function _exitShares(uint256 out, Snap memory sn, address to, bool inKind, uint256 openingShortfall)
+        private returns (uint256 pay, uint256 left)
+    {
         uint256 S = totalShares;
         uint256 fWad = (out - out * eq.exitFeeBp / 10000) * 1e18 / S;
         uint256 eLow = _equityS(sn, MARK_LOW);
@@ -77,22 +128,8 @@ contract BasketExitFacet is BuckBasketEquityStorage {
         internal returns (uint256 pay, uint256 left)
     {
         uint256 S = totalShares;
-        address sleeve = lendingSleeve;
-        if (sleeve != address(0)) {
-            for (uint256 i = 0; i < constituents.length; i++) {
-                address tok = constituents[i].token;
-                uint256 sh = ILendingSleeve(sleeve).sharesOf(tok);
-                if (sh == 0) continue;
-                (uint256 tot, uint256 liq,) = ILendingSleeve(sleeve).totalAssets(tok);
-                uint256 target = Math.mulDiv(tot, fWad, 1e18);
-                uint256 pull = target < liq ? target : liq;
-                if (pull > 0) {
-                    idleToken[i] += ILendingSleeve(sleeve).withdraw(tok, pull, address(this));
-                }
-            }
-        }
         (int256 residue, uint256 flow) = BasketMarketOps.exitAssets(idleToken, liquidityOf, address(buck),
-            netAccounting, fWad, sn.buckEq * int256(fWad) / 1e18, to, inKind, constituents.length);
+            netAccounting, fWad, sn.buckEq * int256(fWad) / 1e18, to, inKind, constituents.length, lendingSleeve);
         if (residue > 0) {
             uint256 spend = _cashAvailable();
             if (portfolioLimits && netAccounting && netMark && !inKind) {

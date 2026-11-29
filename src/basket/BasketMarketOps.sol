@@ -12,6 +12,7 @@ import {IBuckBasketVenue} from "./IBuckBasketVenue.sol";
 import {IBuckFlash} from "../IBuckFlashBorrower.sol";
 import {IBasketArb} from "./IBasketArb.sol";
 import {IBasketUpkeep} from "./IBasketUpkeep.sol";
+import {ILendingSleeve} from "./ILendingSleeve.sol";
 
 interface IMarketCash is IBuckNetView {
     function approvedCarryingIssuer(address account) external view returns (bool);
@@ -101,6 +102,7 @@ library BasketMarketOps {
     error IntermediateInventory();
     error NetCashUnavailable();
     error Underwater();                 // the same selector as the shell's
+    error LendingExitIlliquid();
 
     event PaidInKind(address indexed to, address indexed token, uint256 amount);
 
@@ -188,7 +190,7 @@ library BasketMarketOps {
     ///      reduced; the shell pays the residue, retires shares and books the flow.
     function exitAssets(mapping(uint256 => uint256) storage idle, mapping(uint256 => uint128) storage liq,
                         address token, bool net, uint256 fWad, int256 buckEqShare, address to, bool inKind,
-                        uint256 n)
+                        uint256 n, address lendingSleeve)
         external returns (int256 residue, uint256 flow)
     {
         uint256[] memory toks = new uint256[](n);
@@ -204,6 +206,13 @@ library BasketMarketOps {
             units[i] = 10 ** dec;
             uint256 tok = idle[i] * fWad / 1e18;
             idle[i] -= tok;
+            if (lendingSleeve != address(0)) {
+                ILendingSleeve sleeve = ILendingSleeve(lendingSleeve);
+                (uint256 lent, uint256 liquid,) = sleeve.totalAssets(tokens[i]);
+                uint256 slice = Math.mulDiv(lent, fWad, 1e18);
+                if (slice > liquid) revert LendingExitIlliquid();
+                if (slice > 0) tok += sleeve.withdraw(tokens[i], slice, address(this));
+            }
             // casting to 'uint128' is safe because fWad <= 1e18, so l <= liq[i]
             // forge-lint: disable-next-line(unsafe-typecast)
             uint128 l = uint128(uint256(liq[i]) * fWad / 1e18);

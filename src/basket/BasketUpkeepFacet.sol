@@ -5,8 +5,6 @@ import {BuckBasketEquityStorage} from "./BuckBasketEquityStorage.sol";
 import {IBuckNetView} from "../IBuckNetView.sol";
 import {BasketMarketOps} from "./BasketMarketOps.sol";
 import {ILendingSleeve} from "./ILendingSleeve.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {BasketRebalanceMath} from "./BasketRebalanceMath.sol";
 import {BasketCreditSetup} from "./BasketCreditSetup.sol";
 import {IBuckBasketVenue} from "./IBuckBasketVenue.sol";
@@ -14,7 +12,6 @@ import {IBasketUpkeep} from "./IBasketUpkeep.sol";
 import {IBasketReference} from "./IBasketReference.sol";
 import {IRebalancePolicy} from "./IRebalancePolicy.sol";
 import {PortfolioMath as PM} from "./PortfolioMath.sol";
-import {IUniswapV3Pool} from "@uniswap/v3-core/contracts/interfaces/IUniswapV3Pool.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 /// @notice The basket's upkeep facet: Daily, Sync(i) and Respond, for a shell
@@ -206,22 +203,7 @@ contract BasketUpkeepFacet is BasketCreditSetup {
     /// the tilt, shared out over the book and held within the lean cap. Only
     /// one price against another matters: a move in the BUCK itself cancels.
     function _targets(Snap memory s, uint256 total) internal view returns (uint256[] memory target) {
-        uint256 n = s.m.length;
-        uint256 tilt = response.tiltBp;
-        if (tilt == 0) {
-            target = new uint256[](n);
-            for (uint256 i; i < n; ++i) target[i] = total * constituents[i].targetWeightBp / 10000;
-            return target;
-        }
-        uint256[] memory weights = new uint256[](n);
-        uint256[] memory prices = new uint256[](n);
-        uint256[] memory anchors = new uint256[](n);
-        for (uint256 i; i < n; ++i) {
-            prices[i] = s.m[i].pTwap;
-            anchors[i] = referencePrice[i] == 0 ? constituents[i].initialPriceInBuck : referencePrice[i];
-            weights[i] = constituents[i].targetWeightBp;
-        }
-        return BasketRebalanceMath.rebalanceTargets(weights, prices, anchors, total, tilt, response.leanCapBp);
+        return BasketRebalanceMath.targets(constituents, referencePrice, s.m, total, response.tiltBp, response.leanCapBp);
     }
 
     /// @dev Pair every waiting TOKEN with issued BUCKs. The BUCKs are still
@@ -236,13 +218,7 @@ contract BasketUpkeepFacet is BasketCreditSetup {
             for (uint256 pass; pass < 4; ++pass) {
                 uint256 tokVal = _tokenValue(s, i);
                 if (sleeve != address(0)) {
-                    uint256 scale = 10 ** constituents[i].decimals;
-                    (uint256 lent,,) = ILendingSleeve(sleeve).totalAssets(constituents[i].token);
-                    uint256 ammVal = s.m[i].posTwap / 2;
-                    uint256 totalVal = tokVal + ammVal + Math.mulDiv(lent, s.m[i].pTwap, scale);
-                    uint256 maxAmmVal = totalVal * ammCapBp / 10000;
-                    if (ammVal >= maxAmmVal) break;
-                    tokVal = PM.min(tokVal, maxAmmVal - ammVal);
+                    tokVal = BasketRebalanceMath.placementValue(sleeve, constituents[i], s.m[i], tokVal, ammCapBp);
                 }
                 uint256 budget = PM.min(tokVal, _spendable());
                 if (budget <= grain) break;
@@ -256,52 +232,11 @@ contract BasketUpkeepFacet is BasketCreditSetup {
         }
     }
 
-    function _rebalanceLending(Snap memory s) private returns (uint256 moved) {
-        address sleeve = lendingSleeve;
-        if (sleeve == address(0)) return 0;
-        LendingParams memory lp = lending;
-        for (uint256 i; i < s.m.length; ++i) {
-            address tok = constituents[i].token;
-            if (ILendingSleeve(sleeve).marketIdOf(tok) == bytes32(0)) continue;
-            (uint256 lent, uint256 liquid,) = ILendingSleeve(sleeve).totalAssets(tok);
-            uint256 idle = idleToken[i];
-            uint256 ammUnits = s.m[i].pTwap > 0
-                ? Math.mulDiv(s.m[i].posTwap / 2, 10 ** constituents[i].decimals, s.m[i].pTwap)
-                : 0;
-            uint256 total = idle + lent + ammUnits;
-            if (total == 0) continue;
-            uint256 targetIdle = total * lp.idleFloorBp / 10000;
-            uint256 maxLent = total * lp.lendCapBp / 10000;
-            if (idle < targetIdle && liquid > 0) {
-                uint256 pull = PM.min(targetIdle - idle, liquid);
-                if (pull > 0) {
-                    uint256 got = ILendingSleeve(sleeve).withdraw(tok, pull, address(this));
-                    idleToken[i] += got;
-                    moved += got;
-                }
-            } else if (idle > targetIdle && lent < maxLent) {
-                uint256 push = PM.min(idle - targetIdle, maxLent - lent);
-                if (push > 0) {
-                    SafeERC20.forceApprove(IERC20(tok), sleeve, push);
-                    ILendingSleeve(sleeve).supply(tok, push);
-                    idleToken[i] -= push;
-                    moved += push;
-                }
-            }
-        }
-    }
-
     /// @dev The book the equity asks for, and where each constituent stands in it.
     function _book(Snap memory s) internal view returns (Book memory b) {
-        uint256 n = s.m.length;
-        b.token = new uint256[](n);
         uint256 held;
         uint256 token;
-        for (uint256 i; i < n; ++i) {
-            held += s.m[i].posTwap / 2;
-            b.token[i] = s.m[i].posTwap / 2 + _tokenValue(s, i);
-            token += b.token[i];
-        }
+        (b.token, token, held) = BasketRebalanceMath.bookValues(constituents, idleToken, s.m);
         // Size intervention risk from actual cash/debt. The unpaid LP claim
         // affects receipt prices, not the ceiling or collateral for new debt.
         b.issued = netAccounting ? int256(s.lien) - int256(s.cash) - int256(held)
@@ -331,9 +266,7 @@ contract BasketUpkeepFacet is BasketCreditSetup {
     /// against each of the others, weighed by their declared weights. Sold,
     /// it is the pair's seller; bought, its buyer.
     function _rate(uint256 i, bool sold, uint256 n, uint256 excursion) internal view virtual returns (uint256) {
-        uint256[] memory weights = new uint256[](n);
-        for (uint256 j; j < n; ++j) weights[j] = constituents[j].targetWeightBp;
-        return pairPolicy.allocationRate(i, sold, excursion, weights);
+        return BasketRebalanceMath.allocationRate(constituents, pairPolicy, i, sold, n, excursion);
     }
 
     function _pairShare(uint256 i, uint256 rate) internal view virtual returns (uint256) {
@@ -445,17 +378,6 @@ contract BasketUpkeepFacet is BasketCreditSetup {
         }
     }
 
-    function _spotTicks() private view returns (int24[] memory ticks) {
-        ticks = new int24[](constituents.length);
-        for (uint256 i; i < ticks.length; ++i) (, ticks[i],,,,,) = IUniswapV3Pool(constituents[i].pool).slot0();
-    }
-
-    function _record(int24[] memory beforeTicks) private {
-        int24[] memory afterTicks = _spotTicks();
-        for (uint256 i; i < beforeTicks.length; ++i)
-            if (beforeTicks[i] != afterTicks[i]) pairPolicy.recordImpact(i, beforeTicks[i], afterTicks[i]);
-    }
-
     function _respond() internal virtual returns (uint256) {
         require(netMark, "net mark");
         pairPolicy.observe();
@@ -465,11 +387,12 @@ contract BasketUpkeepFacet is BasketCreditSetup {
         Snap memory s = _snap();
         bool stale = _staleMark(s);
         _markS(s);
-        int24[] memory beforeTicks = _spotTicks();
+        int24[] memory beforeTicks = BasketRebalanceMath.spotTicks(constituents);
         uint256 moved = _placeAll(s);
         if (moved > 0) { s = _snap(); _markS(s); }
-        uint256 lentMoved = _rebalanceLending(s);
-        if (lentMoved > 0) { s = _snap(); _markS(s); }
+        bool lentMoved = lendingSleeve != address(0) && BasketRebalanceMath.adjustLending(
+            lendingSleeve, lending.idleFloorBp, lending.lendCapBp, constituents, idleToken, s.m);
+        if (lentMoved) { s = _snap(); _markS(s); }
         Book memory b = _book(s);
         Plan memory p = _plan(s, b);
         _afterPlan(s, b, p);
@@ -477,8 +400,8 @@ contract BasketUpkeepFacet is BasketCreditSetup {
         pairPolicy.recordGaps(p.gaps);
         pairPolicy.recordRates(p.rates);
         uint256 traded = _execute(s, p, b.grain);
-        if (traded > 0) _record(beforeTicks);
-        if (moved + traded == 0) {
+        if (traded > 0) BasketRebalanceMath.recordImpact(constituents, pairPolicy, beforeTicks);
+        if (moved + traded == 0 && !lentMoved) {
             moved = _refresh(s);
             if (moved == 0) {
                 if (!stale) return 0;
