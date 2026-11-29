@@ -4,6 +4,7 @@
 
 import { TimeChart } from "./chart.js";
 import { format, windowFrames } from "./series.js";
+import { renderHouseholdStatement } from "./household-statement.js";
 
 const RAW = 1e6;
 const h = (tag, attrs = {}, ...children) => {
@@ -24,7 +25,9 @@ export const COLUMNS = [
   { key: "stage", label: "Stage", value: (r) => r.stage ?? "", text: true },
   { key: "age", label: "Age", value: (r) => (r.age === undefined || r.age === null ? null : Math.floor(r.age)), unit: "count" },
   { key: "day", label: "Day", value: (r) => r.day, unit: "count" },
-  { key: "vs", label: "Net worth vs counterfactual", value: (r) => (r.nw === undefined || r.hypo === undefined ? null : money(r.nw - r.hypo)), unit: "usd" },
+  { key: "vs", label: "Net worth vs counterfactual", value: (r) => r.statement?.schema === 1
+    ? money(BigInt(r.statement.buck.net_worth) - BigInt(r.statement.mortgage.net_worth))
+    : r.nw === undefined || r.hypo === undefined ? null : money(r.nw - r.hypo), unit: "usd" },
   { key: "nw_buck", label: "Worth in net BUCK", value: (r) => money(r.nw_buck), unit: "buck" },
   { key: "drawn", label: "Drawn", value: (r) => money(r.drawn), unit: "buck" },
   { key: "basket", label: "Basket", value: (r) => money(r.basket), unit: "buck" },
@@ -38,10 +41,10 @@ export const COLUMNS = [
 export const MEMBER = [
   {
     id: "m-nw", title: "Net worth and its counterfactual", unit: "usd", kind: "line",
-    note: "Its net worth in dollars, and what it would be had it never used BUCK (the same income, mortgage and choices in dollars).",
+    note: "Net worth in USD for the BUCK household and a conventional household with the same starting mortgage and income. Older records show financial net worth excluding unsold property.",
     series: [
-      { key: "nw", label: "Net worth", value: (r) => money(r.nw) },
-      { key: "hypo", label: "Counterfactual", value: (r) => money(r.hypo) },
+      { key: "nw", label: "BUCK household", value: (r) => money(r.statement?.buck?.net_worth ?? r.nw) },
+      { key: "hypo", label: "Conventional mortgage", value: (r) => money(r.statement?.mortgage?.net_worth ?? r.hypo) },
     ],
   },
   {
@@ -155,7 +158,9 @@ export class AgentsTab {
       head.append(h("button", { type: "button", class: "ghost", on: { click: () => this.panel.openFor(member) } }, "Change its settings"));
     }
     const grid = h("div", { class: "charts" });
-    this.drill.replaceChildren(head, grid, this.timeline(events));
+    const books = h("section", { class: "card" }, h("h3", {}, "Financial statements"),
+      renderHouseholdStatement(lines.at(-1)?.statement));
+    this.drill.replaceChildren(head, books, grid, this.timeline(events));
     this.drill.hidden = false;
     const shown = windowFrames(lines, this.range ?? "all");
     for (const spec of MEMBER) {

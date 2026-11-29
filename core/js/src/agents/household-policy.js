@@ -56,7 +56,7 @@ export const POPULATION = {
   k_ref: .75, k_pace: true,
   // The lifecycle: members aged by stage (young families, middle-aged, initial retirees with savings),
   // young families arriving at young_rate a year per member, a new debtor's mortgage capped at
-  // mortgage_supply_share of the BUCK supply (at least mortgage_floor_k). Read by the Python worlds.
+  // mortgage_supply_share of the BUCK supply (at least mortgage_floor_k).
   lifecycle: false, young_age: [25, 40], middle_age: [40, 64], retired_age: [65, 85], initial_retirees: 0,
   retiree_cash_k: [100, 500], young_rate: 0, mortgage_supply_share: 0, mortgage_floor_k: 10,
 };

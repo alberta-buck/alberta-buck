@@ -1203,11 +1203,11 @@ def test_calendar_dates_refinance_receipts_and_keeps_its_paydays(household_world
         if fault == "lost" and len(sends) == 1:
             raise TransactionReceiptPending(_txhex(receipt["transactionHash"]))
         return receipt
-    def dated(*args):
+    def dated(*args, **kwargs):
         dates.append(True)
         if fault == "date-unavailable" and len(dates) == 1:
             raise RuntimeError("receipt block temporarily unavailable")
-        return record(*args)
+        return record(*args, **kwargs)
     monkeypatch.setattr(d.net_settlement_ops, "execute", bank)
     monkeypatch.setattr(m, "record_mortgage", dated)
     a.start_net_refinance(d, plan, 0, ctr)
@@ -1234,6 +1234,34 @@ def test_calendar_dates_refinance_receipts_and_keeps_its_paydays(household_world
     assert a.external_paid == b["mortgage_limit"] + a.payment and len(sends) == 4
     assert a.switch_paid == b["switch_cost"] and a.refis == 1
     assert not m.active and m.income_due == 0
+
+
+def test_retirement_income_and_fund_transfer_reconcile_both_statements(household_world):
+    d, _, make = household_world
+    a = make(78, CreditHouseholdAgent, settings=CALENDAR["settings"] | {
+        "age": 64.9, "usd_fund_share": .4, "pension_frac": .2, "cash_k": 0,
+    })
+    cal, ctr = a.calendar_machine, {}
+    for day in (0, 30, 60, 61):
+        if day:
+            d.anvil.warp_to(cal.epoch + day * 86400)
+        assert a.advance_net_calendar(d, day, ctr) is False
+        if day == 61:
+            assert a.advance_net_drawdown(d, day, ctr)
+    mark = a.octl_state(d)
+    report = mark["statement"]
+    assert not report["provisional"]
+    for side in ("buck", "mortgage"):
+        book = {key: int(value) for key, value in report[side].items()}
+        assert book["other_cash"] == 0
+        assert book["wages"] == 20_000 * RAW and book["pension"] == 4_000 * RAW
+        assert book["fund_draw"] > 0 and book["fund_return"] > 0
+        assert book["mortgage"] == book["opening_mortgage"] + book["interest"] - book["normal_bank_paid"]
+        assert book["net_worth"] == (
+            book["opening_worth"] + book["wages"] + book["pension"] + book["fund_return"]
+            - book["living"] - book["insurance"] - book["interest"]
+        )
+        assert book["net_worth"] == mark["nw" if side == "buck" else "hypo"] + a._face0
 
 
 def _surplus_saver(d, make, index):

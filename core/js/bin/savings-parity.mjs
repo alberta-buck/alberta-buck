@@ -107,7 +107,10 @@ for (let i = 0; i < days; i++) {
       principal: ledger ? String(ledger.drawn) : null, basis: ledger ? String(ledger.basket) : null,
     }];
   }));
-  rows.push({ day: f.day, reference: f.refUsd, households,
+  const conventional_mortgages = Object.fromEntries(world.pop.members
+    .filter((member) => member.ledger.at(-1)?.statement)
+    .map((member) => [member.member, member.ledger.at(-1).statement.mortgage]));
+  rows.push({ day: f.day, reference: f.refUsd, households, conventional_mortgages,
     money: { k: f.buckK, basket_value: f.basketVal, supply: f.supply,
       share_price: f.sv.sp, basket_lien: f.sv.L } });
   if (record) {
@@ -118,6 +121,8 @@ for (let i = 0; i < days; i++) {
         drawn: ledger.drawn, limit: ledger.limit, basket: ledger.basket, basket_mark: ledger.basketMark,
         cash: ledger.banked, mortgage: ledger.mortgageOwing, nw: ledger.nw, nw_buck: ledger.nwBuck,
         hypo: ledger.hypo, held_buck: ledger.held, action: ledger.action, error: member.lastError,
+        age: ledger.age, stage: ledger.stage, usd_fund: ledger.usdFund, usd_fund_paid: ledger.usdFundPaid,
+        statement: ledger.statement,
         exited: member.exited, active: !member.exited, relief_unavailable: ledger.reliefUnavailable });
       const cursor = cursors.get(member.member) ?? 0;
       const pending = member.householdEventsSince(cursor);

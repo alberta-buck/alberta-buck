@@ -10,6 +10,7 @@ from web3 import Web3
 
 from buck_core import mark_net_basket_positions
 from buck_core.net_world import Q
+from alberta_buck.sim.household_statement import statement
 
 
 def deployment_manifest(d):
@@ -213,7 +214,11 @@ def household_mark(d, agent):
     # Match JS BigInt's signed division (truncate toward zero) once, after
     # combining full-precision BUCK values. A negative book is valid data.
     numerator, denominator = bid if scaled >= 0 else ask
-    valued = _tdiv(scaled * numerator, Q * denominator)
+
+    def value(amount):
+        return _tdiv(amount * numerator, Q * denominator)
+
+    valued = value(scaled)
     arrears = agent.living_arrears + agent.premium_arrears
     # Its external USD fund (the lifecycle) is dollars it owns, off chain (owner, 2026-11-20).
     usd = sum(cash.values()) + pending + getattr(agent, "usd_fund", 0) - agent.mortgage - arrears
@@ -221,6 +226,13 @@ def household_mark(d, agent):
     # selling BUCK at the bid.
     numerator, denominator = ask if usd >= 0 else bid
     worth_buck = _tdiv(scaled, Q) + _tdiv(usd * denominator, numerator)
+    buck = dict(held=value(sum(bucks.values())), basket=value(position.mark * Q),
+                premium=value(book.premium_net_scaled), relief=None if book.relief_scaled is None else value(relief),
+                buck_debt=value(book.state.issued * Q))
+    buck["buck_rounding"] = valued - (buck["held"] + buck["basket"] + buck["premium"]
+                                     + (buck["relief"] or 0) - buck["buck_debt"])
+    finances = statement(agent, sum(cash.values()), pending, buck, dict(
+        relief_unavailable=book.relief_scaled is None, relief_limited=book.exceeds_liquidity_limit))
     return {"mark_block": block, "cash": cash[owner], "aux_cash": sum(cash.values()) - cash[owner],
             "held_buck": bucks[owner] // Q, "savings_held": bucks.get(receipt_owner, 0) // Q if savings else 0,
             "wallet_buck": bucks[wallet.address] // Q if wallet else 0,
@@ -235,4 +247,4 @@ def household_mark(d, agent):
             "basket": position.basis, "basket_in": position.basis, "basket_at_risk": position.basis,
             "basket_shares": str(sum(p.shares for p in position.positions)),
             "basket_mark": position.mark, "basket_receipts": len(position.positions), "basket_roi": position.roi,
-            "pending_usd": pending, "nw": usd + valued, "nw_buck": worth_buck}
+            "pending_usd": pending, "nw": usd + valued, "nw_buck": worth_buck, "statement": finances}

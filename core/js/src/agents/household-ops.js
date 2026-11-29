@@ -5,6 +5,7 @@ import { MINT_MAX } from "../buckworld.js";
 import { markNetBasketPositions } from "../basket.js";
 import { openTrading } from "../market.js";
 import { netHouseholdRepaymentOps } from "./net-repayment.js";
+import { householdStatement } from "./household-statement.js";
 
 const E6 = 1_000_000n, E18 = 10n ** 18n;
 const min = (...xs) => xs.reduce((a, b) => a < b ? a : b);
@@ -222,14 +223,23 @@ export function installHouseholdOps(world) {
     const receiptOwner = agent.savings?.address ?? owner;
     const positions = await markNetBasketPositions(s, basket, buck, receiptOwner, agent.receipts, { blockNumber });
     const cashTotal = cashValues.reduce((sum, v) => sum + v, 0n);
-    const scaled = buckValues.reduce((sum, v) => sum + v, 0n) + positions.mark * Q + book.premiumNetScaled
+    const heldScaled = buckValues.reduce((sum, v) => sum + v, 0n);
+    const scaled = heldScaled + positions.mark * Q + book.premiumNetScaled
       - book.state.issued * Q + relief;
     // Owner, 2026-11-15: worth what retiring it now fetches. The BUCK (cash, receipts, premium,
     // relief) first retires the BUCK debt at par; a surplus sells at the bid, a shortfall is bought
     // at the ask. BigInt division truncates toward zero, as Python's _tdiv.
     const [num, den] = scaled >= 0n ? bid : ask;
-    const usd = cashTotal + pending - agent.mortgage - agent.livingArrears - agent.premiumArrears;
+    const value = (amount) => amount * num / (Q * den);
+    const usd = cashTotal + pending + (agent.usdFund ?? 0n) - agent.mortgage - agent.livingArrears - agent.premiumArrears;
     const [n2, d2] = usd >= 0n ? ask : bid;
+    const components = { held: value(heldScaled), basket: value(positions.mark * Q), premium: value(book.premiumNetScaled),
+      relief: book.reliefScaled === null ? null : value(relief), buck_debt: value(book.state.issued * Q) };
+    components.buck_rounding = value(scaled)
+      - (components.held + components.basket + components.premium + (components.relief ?? 0n) - components.buck_debt);
+    const statement = householdStatement(agent, cashTotal, pending, components, {
+      relief_unavailable: book.reliefScaled === null, relief_limited: book.exceedsLiquidityLimit,
+    });
     return { blockNumber, cash: cashValues[0], auxCash: cashTotal - cashValues[0],
       held: buckValues[0] / Q, savedBucks: agent.savings ? buckValues[1] / Q : 0n,
       wallet: agent.wallet ? buckValues.at(-1) / Q : 0n,
@@ -240,7 +250,7 @@ export function installHouseholdOps(world) {
       reliefLiquidityLimited: book.exceedsLiquidityLimit, availableReliefScaled: book.availableReliefScaled,
       basketBasis: positions.basis, basketMark: positions.mark, basketRoi: positions.roi,
       basketShares: positions.positions.reduce((sum, p) => sum + p.shares, 0n), basketReceipts: positions.positions.length,
-      pending, nw: usd + scaled * num / (Q * den), nwBuck: scaled / Q + usd * d2 / n2 };
+      pending, nw: usd + value(scaled), nwBuck: scaled / Q + usd * d2 / n2, statement };
   };
   // The investor deposits the BUCKs it holds. When the basket's price guard refuses, it offers half,
   // up to four times; what is still refused stays for the next decision.

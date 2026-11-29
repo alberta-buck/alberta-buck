@@ -552,6 +552,53 @@ skips. Chromium selected the farm and cycle presets, verified that its first
 mortgage payment reduced principal and drew the borrower chart. The focused
 Savings model, link, household policy and calendar suites passed all 89 tests.
 
+* Household mortgage accounting and statements, November 29
+
+Python and WebEVM use daily integer interest on the external USD mortgage,
+including any capitalized interest. The scheduled payment now uses the
+effective 30-day rate implied by that same debt clock. The modeled term is
+300 payments at 30-day intervals, with a possible shorter initial period
+depending on the arrival day and payday. The conventional buyer receives
+opening cash, wages or pension, services living costs and insurance, and
+makes the scheduled mortgage payment up to available cash. Surplus stays in
+USD cash or the configured external fund. Property value is fixed and the
+baseline follows the same scheduled property sale.
+
+WebEVM now runs the same lifecycle branches as Python for pensions, USD fund
+saving and growth, retirement drawdowns, and the population's age profiles.
+The conventional household funds its own cash shortage at payday from its
+own USD fund. A BUCK-side fund draw into USDC settles against its mint
+receipt. A basket drawdown's BUCK redemption and sale are counted from
+confirmed receipts. The two runtimes capture their household marks after
+the day's market ticks. Cast ordering and opening market differences remain
+tracked in the paired replay section.
+
+The dashboard's Agents detail and the WebEVM Savings farm and home cards
+share a balance sheet, cumulative change in net worth, USD mortgage
+reconciliation, and cumulative cash-flow statement. The statement includes
+property on both sides until sale, full BUCK principal translated using the
+net position's bid or ask, separately marked Jubilee relief and premium
+refund, basket and wallet balances, and outstanding expenses. Cash
+payments to the lender reduce liabilities. Accrued mortgage interest,
+closing fees and prepayment penalties are expenses. New canonical run
+records carry these fields. The dashboard can still show the financial
+net-worth charts from older records.
+
+An independent annuity and daily bank oracle for a USD 3 million loan at
+5.5% gives a payment of USD 18,309.08. After 1,826 days it has USD
+2,686,066.30 outstanding and USD 784,611.14 accrued interest. Both
+implementations match those figures and clear the loan at installment 300.
+In the one-tick WebEVM farm replay on the historical tape, day 30 showed
+about USD 239,135 paid at refinance. The BUCK principal still outstanding
+marked at USD 365,354, offset partially by the refundable premium and
+wallet and basket holdings. USD 5,962 in closing costs and penalties and
+USD 565 in interest savings explain most of the USD 5,306 early net-worth
+shortfall. The statement shows the remaining difference in BUCK and
+commodity activity. On day 61 it was about USD 693 ahead, with USD 345,701
+paid at refinance and USD 2,129 less interest accrued. Both books
+reconciled through all 62 closes. These figures describe one borrower,
+price history and tick configuration.
+
 * Continuation on datasim, November 26 UTC
 
 - The one-day replay completed on the flake's toolchain. The reference

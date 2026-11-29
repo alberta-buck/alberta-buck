@@ -174,3 +174,34 @@ test("automatic debtors stage closing, resume cash and serialize calendar/receip
   assert.equal(a.netDispatching, false);
   t.diagnostic("wage recovery precedes new credit; unknown bank outcome blocks the next payday send");
 });
+
+test("retirement income and fund transfers reconcile both statements", async () => {
+  const s = await nodeWebevmSession(PINNED_CLOCK);
+  const world = await buildEquilibriumWorld(s, artifact, { identity, wheelArb: false, targetBuck: 1_000_000n * RAW,
+    urArtifact: JSON.parse(readFileSync(new URL("../../../alberta_buck/sim/artifacts/UniversalRouter.json", import.meta.url))),
+  });
+  const { flow } = JSON.parse(readFileSync(new URL("../../../test/fixtures/household-calendar.json", import.meta.url)));
+  const a = new CreditHouseholdAgent({ account: { address: "0x0000000000000000000000000000000000abf078" },
+    settings: { ...flow.settings, age: 64.9, usd_fund_share: .4, pension_frac: .2, cash_k: 0, pay_day: 0 } });
+  await a.setup(world);
+  const cal = a.calendarMachine, ctr = {};
+  for (const day of [0, 30, 60, 61]) {
+    if (day) await advanceTime(world, cal.epoch + BigInt(day * DAY) - (await s.client.getBlock()).timestamp);
+    assert.equal(await cal.advance(world, day, ctr), false);
+    if (day === 61) assert.equal(await a.advanceNetDrawdown(world, day, ctr), true);
+  }
+  await a.record(world, 61);
+  const mark = a.ledger.at(-1), report = mark.statement;
+  assert.equal(report.provisional, false);
+  for (const side of ["buck", "mortgage"]) {
+    const book = Object.fromEntries(Object.entries(report[side]).map(([k, v]) => [k, BigInt(v)]));
+    assert.equal(book.other_cash, 0n);
+    assert.equal(book.wages, 20_000n * RAW);
+    assert.equal(book.pension, 4_000n * RAW);
+    assert.ok(book.fund_draw > 0n && book.fund_return > 0n);
+    assert.equal(book.mortgage, book.opening_mortgage + book.interest - book.normal_bank_paid);
+    assert.equal(book.net_worth, book.opening_worth + book.wages + book.pension + book.fund_return
+      - book.living - book.insurance - book.interest);
+    assert.equal(book.net_worth, (side === "buck" ? mark.nw : mark.hypo) + a.face);
+  }
+});

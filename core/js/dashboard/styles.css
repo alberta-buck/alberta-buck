@@ -216,6 +216,12 @@ th[aria-sort="ascending"] button.sort::after { content: " \2191"; }
 th[aria-sort="descending"] button.sort::after { content: " \2193"; }
 .drill { margin-top: 14px; }
 .drill > .card-head { margin-bottom: 8px; }
+.financial-statement-table { overflow-x: auto; margin: 12px 0; }
+.financial-statement-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.financial-statement-table caption { font-weight: 600; text-align: left; margin-bottom: 6px; }
+.financial-statement-table th, .financial-statement-table td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+.financial-statement-table th:first-child { text-align: left; }
+.financial-statement-table tbody tr:last-child { font-weight: 700; }
 .drill .events { margin-top: 12px; }
 .drill .events td { text-align: left; }
 .drill .events td.detail { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--text-secondary); max-width: 640px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

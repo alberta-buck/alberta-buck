@@ -11,7 +11,7 @@ from alberta_buck.sim.gauge import active_reserves, buck_usd6
 from alberta_buck.sim.net_household import (ExitPlan, HouseholdRefinance, SurplusPlan, WalletPlan, _basket_ops, _exportable,
                                             assess_investment, assess_investor, assess_refinance, assess_remainder,
                                             assess_surplus, assess_wallet, observe_refinance_forecasts)
-from alberta_buck.sim.household_calendar import HouseholdCalendar
+from alberta_buck.sim.household_calendar import HouseholdCalendar, mortgage_payment
 from buck_core import ReductionPlan, TransactionReceiptPending, TransactionReverted, observe_net_market
 from buck_core.session import _txhex, custom_error_name
 
@@ -60,9 +60,7 @@ class CreditHouseholdAgent(_HouseholdAccounts):
         self.income_annual      = (int(p["invest_income_k"] * 1000 * PARITY) if self.investor
                                    else int(self._face0 * p["income_frac"]))
         self.apr                = p["apr"]
-        rate                    = self.apr / 12
-        self.payment            = (int(self.mortgage * rate / (1 - (1 + rate) ** -300))
-                                   if rate else self.mortgage // 300)
+        self.payment            = mortgage_payment(self.mortgage, self.apr)
         self.premium_rate       = p["premium_bp"]
         self.cash_buffer        = 0 if self.investor else int(p["buffer_k"] * 1000 * PARITY)
         self._exit_day          = self.arrive_day + int(365 * p["hold_years"]) if self.investor else None
@@ -140,6 +138,7 @@ class CreditHouseholdAgent(_HouseholdAccounts):
         self.external_paid      = 0
         self.hypo_paid          = 0
         self.trade_loss         = 0
+        self.market_purchases   = self.market_sales = 0
         self.unwound            = 0
         self.unwind_loss        = 0
         self._basket_in         = 0
@@ -332,6 +331,7 @@ class CreditHouseholdAgent(_HouseholdAccounts):
                     self._net_repayment_reserve = None
                     self._net_repayment_target = None
             self.trade_loss    += purchase.paid - purchase.received
+            self.market_purchases += purchase.paid
             return purchase.received
         before                  = d.buck.functions.signedBalanceOf(self.proxy.address).call()
         cash                    = d.chain.balance_of(d.usdc, self.proxy.address)
@@ -564,16 +564,6 @@ class CreditHouseholdAgent(_HouseholdAccounts):
         finally:
             self._net_dispatching = False
 
-    def _fund_out(self, amount, *, to_cash):
-        """Take `amount` out of the external fund, and the same out of the counterfactual's (as far as it
-        holds): into its dollars when the household's dollars receive it, else spent alike."""
-        self.usd_fund          -= amount
-        self.usd_fund_paid     += amount
-        mirror                  = min(amount, self.hypo_fund)
-        self.hypo_fund         -= mirror
-        if to_cash:
-            self.hypo_cash     += mirror
-
     def _drawdown_step(self, d, day, ctr):
         """One step of a retired investor's monthly income (household_policy.drawdown_share).
 
@@ -586,7 +576,13 @@ class CreditHouseholdAgent(_HouseholdAccounts):
             return self._drawdown_sell(d, day, ctr)
         share                   = policy.drawdown_share(self.p, self.arrive_day, day)
         paid                    = int(self.usd_fund * share)
-        self._fund_out(paid, to_cash=False)             # an investor's fund income is spent off chain
+        shadow_paid             = int(self.hypo_fund * share)
+        self.usd_fund          -= paid
+        self.hypo_fund         -= shadow_paid
+        self.usd_fund_paid     += paid
+        self.calendar_machine.hypo_fund_paid += shadow_paid
+        self.calendar_machine.fund_distributed += paid
+        self.calendar_machine.hypo_fund_distributed += shadow_paid
         self._next_drawdown     = day + policy.MONTH_DAYS
         self.last_action        = "drawdown"
         return self._drawdown_redeem(d, day, ctr, share, dict(reason="drawdown", share=share, fund_paid=paid))
@@ -605,11 +601,8 @@ class CreditHouseholdAgent(_HouseholdAccounts):
                 return False
             if quote["paid"] < PARITY:
                 continue
-            before              = d.buck.functions.balanceOf(self.address).call()
             m.start_exit(d, ExitPlan("redeem", position_id=rid, shares=amount,
                                      minimum_buck=quote["paid"] * 9950 // 10_000), day, ctr, context=context)
-            # What the redemption actually paid is the income to sell (0 if it is not settled).
-            self._drawdown_to_sell = max(0, d.buck.functions.balanceOf(self.address).call() - before)
             ctr["hhDrawdowns"]  = ctr.get("hhDrawdowns", 0) + 1
             self.last_action    = "drawdown"                # the exit step names itself; this is income
             return True
@@ -631,7 +624,6 @@ class CreditHouseholdAgent(_HouseholdAccounts):
             return False
         m.start_exit(d, ExitPlan("sell", sell_buck=bite, minimum_usdc=minimum), day, ctr,
                      context=dict(reason="drawdown"))
-        self._drawdown_to_sell -= bite
         self._exit_trade_day    = day
         self.last_action        = "drawdown-sell"
         return True
@@ -660,7 +652,8 @@ class CreditHouseholdAgent(_HouseholdAccounts):
         self._next_drawdown     = day + policy.MONTH_DAYS
         wages                   = self.income_annual // 12
         bills                   = (wages * int(self.p["living_frac"] * 10**9) // 10**9
-                                   + (0 if self._sold else self._face0 * self.premium_rate // 10_000 // 12) + self.payment)
+                                   + self._external_premium_due(d, 0 if self._sold else self._face0 * self.premium_rate // 10_000 // 12)
+                                   + min(self.payment, self.mortgage))
         pension                 = wages * int(self.p["pension_frac"] * 10**9) // 10**9
         cash                    = d.usdc.functions.balanceOf(self.address).call()
         need                    = self.living_arrears + self.premium_arrears + bills - pension - cash
@@ -685,8 +678,10 @@ class CreditHouseholdAgent(_HouseholdAccounts):
         take                    = min(self.usd_fund, need - from_basket)
         from_basket             = min(worth, need - take)
         if take > 0:
-            d.chain.send(d.usdc.functions.mint(self.address, take))     # the fund pays out, off chain to on
-            self._fund_out(take, to_cash=True)
+            cal                 = self.calendar_machine
+            cal.schedule_fund_draw(day, take)
+            if cal.advance(d, day, ctr):
+                return True
             self.last_action    = "drawdown-fund"
         if from_basket < PARITY:
             return take > 0
@@ -945,7 +940,9 @@ class CreditHouseholdAgent(_HouseholdAccounts):
                     return pace("sell-tokens")
                 self._swap_via_simlp(d, d.pool_usdc[i], token, min(amount, max(1, _impact_cap(rt, self.max_impact_bp))),
                                      self.address)
-                self.withdrawn_usd += d.chain.balance_of(d.usdc, self.address) - cash
+                proceeds = d.chain.balance_of(d.usdc, self.address) - cash
+                self.withdrawn_usd += proceeds
+                self.market_sales += proceeds
                 return self._exit_sent(day, market=True)
         self.exited, self.exit_stage, self.last_action = True, "complete", "exit"
         key                 = "invExits" if self.investor else "hhDivested"
@@ -1275,6 +1272,7 @@ class CreditHouseholdAgent(_HouseholdAccounts):
         purchase                = d.net_market_ops.purchase_from_receipt(
             self.proxy.address, d.pool_ub, self.proxy.address, receipt, expected_hash=tx_hash)
         self.trade_loss        += purchase.paid - purchase.received
+        self.market_purchases  += purchase.paid
         self._net_trade_uncertain = False
         self._net_pending_buy_hash = None
         if not purchase.received:

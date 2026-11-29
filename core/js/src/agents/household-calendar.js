@@ -3,9 +3,10 @@
 // movements and Buck/Jubilee accounting remain the existing SDK's concern.
 import { parseEventLogs, zeroAddress } from "viem";
 import { TransactionReceiptPending, TransactionReverted } from "../session.js";
-import { firstPayday } from "./household-policy.js";
+import { firstPayday, fundGrowth, MONTH_DAYS, stage } from "./household-policy.js";
 const MAX = (1n << 256n) - 1n, DENOMINATOR = 365n * 1_000_000_000n;
 const DAY = 86400n, BANK = "0x000000000000000000000000000000000000dEaD";
+const MORTGAGE_INSTALLMENTS = 300n;
 const PHASES = ["income", "living", "insurance", "mortgage"];
 const min = (...xs) => xs.reduce((a, b) => a < b ? a : b);
 const money = (v) => {
@@ -14,6 +15,17 @@ const money = (v) => {
 const dayValue = (v) => {
   if (!Number.isSafeInteger(v) || v < 0) throw new Error("invalid external mortgage day");
 };
+
+export function mortgagePayment(principal, apr) {
+  const rate = BigInt(Math.trunc(apr * 1e9));
+  if (!principal || !rate) return (principal + MORTGAGE_INSTALLMENTS - 1n) / MORTGAGE_INSTALLMENTS;
+  const scale = 10n ** 36n, daily = scale + rate * scale / DENOMINATOR;
+  let period = scale, term = scale;
+  for (let i = 0; i < MONTH_DAYS; i++) period = period * daily / scale;
+  for (let i = 0n; i < MORTGAGE_INSTALLMENTS; i++) term = term * period / scale;
+  const divisor = scale * (term - scale);
+  return (principal * (period - scale) * term + divisor - 1n) / divisor;
+}
 
 /** Fixed-rate debt and dated, caller-authenticated principal payments.
  * No transaction is sent here. Late receipt insertion replays the mark;
@@ -88,6 +100,10 @@ export class MortgageBook {
 export class HouseholdCalendar {
   constructor(agent) {
     this.agent = agent; this.bound = false; this.queue = []; this.flow = null; this.incomeDue = 0n;
+    for (const k of ["opening", "actualOpening", "pensionDue", "pensionPaid", "wagesDue", "wagesPaid",
+      "fundContributions", "fundReturn", "hypoFundReturn", "hypoFundPaid", "fundDistributed",
+      "hypoFundDistributed", "fundReserved", "refinanced"]) this[k] = 0n;
+    this.shadowSold = false;
   }
   get active() { return this.bound && this.queue.length > 0; }
   status() {
@@ -125,6 +141,7 @@ export class HouseholdCalendar {
     this.day = day; this.nextPay = firstPayday(day, a.p.pay_day);
     const opening = BigInt(Math.trunc(a.p[a.investor ? "invest_cash_k" : "cash_k"] * 1000 * 1e6));
     money(opening);
+    this.opening = opening;
     this.queue.push({ kind: "opening", day, income: opening }); this.incomeDue += opening; a.hypoCash += opening;
     this.bound = true;
   }
@@ -143,19 +160,52 @@ export class HouseholdCalendar {
     // Validate both clocks before changing any of this payday's counters.
     this.actual.grow(this.actual.state, day); this.shadow.grow(this.shadow.state, day);
     if (day === this.nextPay) {
-      const income = a.incomeAnnual / 12n;
-      const living = a.investor ? 0n : income * BigInt(Math.trunc(a.p.living_frac * 1e9)) / 1_000_000_000n;
-      const full = a.sold ? 0n : a.face * BigInt(a.p.premium_bp) / 10_000n / 12n;
+      const wages = a.incomeAnnual / 12n;
+      let income = wages, fund = 0n, pension = false, actualGrowth, shadowGrowth;
+      const fraction = (value) => BigInt(Math.trunc(value * 1e9));
+      const ppb = 1_000_000_000n;
+      const living = a.investor ? 0n : wages * fraction(a.p.living_frac) / ppb;
+      const fullPremium = a.face * BigInt(a.p.premium_bp) / 10_000n / 12n;
+      const full = a.sold ? 0n : fullPremium;
       const premium = await a.externalPremiumDue(world, full);
+      if (a.lifecycle) {
+        const growth = fundGrowth(a.p.usd_fund_return, MONTH_DAYS);
+        actualGrowth = this.fundReserved + BigInt(Math.trunc(Number(a.usdFund - this.fundReserved) * growth));
+        shadowGrowth = BigInt(Math.trunc(Number(a.hypoFund) * growth));
+        const working = stage(a.p, a.arrive_day, day) === "working";
+        if (working) {
+          const surplus = a.investor ? wages : wages - living - full - a.payment;
+          fund = (surplus > 0n ? surplus : 0n) * fraction(a.p.usd_fund_share) / ppb;
+          income = wages - fund;
+        } else {
+          pension = !a.investor;
+          income = pension ? wages * fraction(a.p.pension_frac) / ppb : 0n;
+        }
+        money(actualGrowth + fund); money(shadowGrowth + fund);
+      }
       for (const amount of [income, living, full, premium]) money(amount);
-      this.queue.push({ kind: "month", day, income }); this.incomeDue += income;
+      if (a.lifecycle) {
+        this.fundReturn += actualGrowth - a.usdFund; this.hypoFundReturn += shadowGrowth - a.hypoFund;
+        a.usdFund = actualGrowth + fund; a.hypoFund = shadowGrowth + fund; this.fundContributions += fund;
+      }
+      if (pension) this.pensionDue += income;
+      else this.wagesDue += income;
+      this.queue.push({ kind: "month", day, income, pension }); this.incomeDue += income;
       a.livingArrears += living; a.premiumArrears += premium;
       a.hypoCash += income; a.hypoLivingArrears += living;
+      a.hypoPremiumArrears += this.shadowSold ? 0n : fullPremium;
+      this.shadow.advance(day);
+      const installment = min(a.payment, this.shadow.state.balance);
+      if (pension) {
+        const need = a.hypoLivingArrears + a.hypoPremiumArrears + installment - a.hypoCash;
+        const take = min(a.hypoFund, need > 0n ? need : 0n);
+        a.hypoFund -= take; a.hypoCash += take; this.hypoFundPaid += take;
+      }
       let paid = min(a.hypoCash, a.hypoLivingArrears);
       a.hypoCash -= paid; a.hypoLivingArrears -= paid; a.hypoLiving += paid;
-      a.hypoPremiumArrears += full; paid = min(a.hypoCash, a.hypoPremiumArrears);
+      paid = min(a.hypoCash, a.hypoPremiumArrears);
       a.hypoCash -= paid; a.hypoPremiumArrears -= paid; a.hypoPremium += paid;
-      this.shadow.advance(day); paid = min(a.hypoCash, a.payment, this.shadow.state.balance);
+      paid = min(a.hypoCash, installment);
       if (paid) { this.shadow.recordPayment(`shadow:${day}`, day, paid); a.hypoCash -= paid; }
       this.nextPay += 30;
     }
@@ -173,10 +223,22 @@ export class HouseholdCalendar {
       throw new Error("asset sale needs a prepared calendar and an unsold insured asset");
     }
     money(a.face);
-    this.queue.push({ kind: "sale", day, income: a.face }); this.incomeDue += a.face; a.hypoCash += a.face;
+    this.queue.push({ kind: "sale", day, income: a.face }); this.incomeDue += a.face;
+    this.shadowSold = true; a.hypoCash += a.face;
+    for (const [arrears, expense] of [["hypoLivingArrears", "hypoLiving"], ["hypoPremiumArrears", "hypoPremium"]]) {
+      const paid = min(a.hypoCash, a[arrears]);
+      a.hypoCash -= paid; a[arrears] -= paid; a[expense] += paid;
+    }
     const paid = min(a.hypoCash, this.shadow.state.balance);
     if (paid) { this.shadow.recordPayment(`shadow-sale:${day}`, day, paid); a.hypoCash -= paid; }
     this.sync();
+  }
+  scheduleFundDraw(day, amount) {
+    if (!this.bound || this.day !== day || amount <= 0n || amount > this.agent.usdFund - this.fundReserved) {
+      throw new Error("external fund withdrawal exceeds available savings");
+    }
+    this.fundReserved += amount;
+    this.queue.push({ kind: "fund", day, income: amount });
   }
   /** Queue payment of arrears and the whole remaining mortgage from dollars now held. */
   scheduleSettlement(world, day) {
@@ -187,10 +249,12 @@ export class HouseholdCalendar {
     this.queue.push({ kind: "settle", day, income: 0n });
     return true;
   }
-  async recordMortgage(world, receipt, amount) {
+  async recordMortgage(world, receipt, amount, refinance = false) {
     const stamp = (await world.session.client.getBlock({ blockNumber: receipt.blockNumber })).timestamp;
+    if (stamp < this.epoch) throw new Error("external mortgage payment predates the household calendar");
     const day = Number((stamp - this.epoch) / DAY);
     const changed = this.actual.recordPayment(receipt.transactionHash, day, amount);
+    if (changed && refinance) this.refinanced += amount;
     this.sync();
     return { changed, day };
   }
@@ -221,7 +285,7 @@ export class HouseholdCalendar {
     return world.netSettlementOps.paymentFromReceipt(owner, BANK, f.amount, receipt, f.hash).receipt;
   }
   nextPhase(f, phase) {
-    return f.period.kind === "opening" || phase === "mortgage" ? "complete"
+    return ["opening", "fund"].includes(f.period.kind) || phase === "mortgage" ? "complete"
       : PHASES[PHASES.indexOf(phase) + 1];
   }
   async apply(world, day, receipt) {
@@ -229,10 +293,16 @@ export class HouseholdCalendar {
     let effective = null;
     if (phase === "mortgage") effective = (await this.recordMortgage(world, receipt, amount)).day;
     else if (phase === "income") {
-      this.incomeDue -= amount;
-      if (f.period.kind === "opening") a.started = true;
-      else if (f.period.kind === "sale") a.sold = true; // proceeds, not wages: the asset and its premium are gone
-      else a.incomeTotal += amount;
+      const { kind, pension } = f.period;
+      if (kind !== "fund") this.incomeDue -= amount;
+      if (kind === "opening") { this.actualOpening = amount; a.started = true; }
+      else if (kind === "sale") a.sold = true;
+      else if (kind === "fund") { this.fundReserved -= amount; a.usdFund -= amount; a.usdFundPaid += amount; }
+      else {
+        a.incomeTotal += amount;
+        if (pension) this.pensionPaid += amount;
+        else this.wagesPaid += amount;
+      }
     } else if (phase === "living") { a.livingArrears -= amount; a.livingPaid += amount; }
     else { a.premiumArrears -= amount; a.extPremium += amount; }
     f.phase = this.nextPhase(f, phase); f.hash = null; f.status = "running";

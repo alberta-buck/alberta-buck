@@ -297,13 +297,13 @@ def test_a_retired_saver_lives_on_its_pension_and_draws_down_the_rest(household_
     _surplus_day(d, a, 32)
     fund, shares0 = a.usd_fund, a._receipt_book[a._basket_receipts[0]][1]
     hypo_fund, hypo_cash = a.hypo_fund, a.hypo_cash
-    assert hypo_fund == fund, "the counterfactual saved the same in its own fund"
+    actual_bills = wages // 2 + a._external_premium_due(d, a._face0 * a.premium_rate // 10_000 // 12)
     assert a.advance_net_drawdown(d, 32, ctr) is True and a.last_action == "drawdown", a.last_error
     context = [e for e in a.refinance_machine.events if e.get("kind") == "exit" and e["status"] == "planned"][-1]["context"]
     need, from_basket = int(context["need_usdc"]), int(context["basket_usdc"])
     assert 0 < a.usd_fund_paid < fund and a.usd_fund == fund - a.usd_fund_paid, "both pay their share"
-    assert a.hypo_fund == a.usd_fund and a.hypo_cash == hypo_cash + a.usd_fund_paid, \
-        "the counterfactual's fund paid the same into its dollars"
+    assert (a.hypo_fund, a.hypo_cash) == (hypo_fund, hypo_cash), \
+        "only the BUCK household encountered the cash shortfall"
     assert a.usd_fund_paid + from_basket == need, "together they cover the shortfall"
     assert a._receipt_book[a._basket_receipts[0]][1] < shares0 and a._drawdown_to_sell > 0
     # The redemption is no market trade: the same day sells what it paid, the day's one market bite.
@@ -316,7 +316,7 @@ def test_a_retired_saver_lives_on_its_pension_and_draws_down_the_rest(household_
             break
     assert a._drawdown_to_sell == 0 and a.withdrawn_usd > 0
     held = d.usdc.functions.balanceOf(a.address).call()
-    assert held >= bills - wages // 5, "next month's bills are covered beyond the pension"
+    assert held >= actual_bills - wages // 5, "next month's external bills are covered beyond the pension"
     assert not d.chain.mismatches
 
 

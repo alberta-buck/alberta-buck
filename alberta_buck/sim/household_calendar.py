@@ -15,7 +15,24 @@ from web3.logs import DISCARD
 MAX = 2**256 - 1
 DAY_RATE_DENOMINATOR = 365 * 10**9
 DAY_SECONDS = 86400
+MORTGAGE_INSTALLMENTS = 300
 ZERO = "0x0000000000000000000000000000000000000000"
+
+
+def mortgage_payment(principal, apr):
+    """Level payment for 300 installments at the bank book's 30-day rate."""
+    rate = int(apr * 10**9)
+    if not principal or not rate:
+        return (principal + MORTGAGE_INSTALLMENTS - 1) // MORTGAGE_INSTALLMENTS
+    scale = 10**36
+    daily = scale + rate * scale // DAY_RATE_DENOMINATOR
+    period, term = scale, scale
+    for _ in range(policy.MONTH_DAYS):
+        period = period * daily // scale
+    for _ in range(MORTGAGE_INSTALLMENTS):
+        term = term * period // scale
+    divisor = scale * (term - scale)
+    return (principal * (period - scale) * term + divisor - 1) // divisor
 
 
 def _money(value):
@@ -132,6 +149,13 @@ class HouseholdCalendar:
         self.agent, self.bound = agent, False
         self.queue, self.flow = [], None
         self.income_due = 0
+        self.opening = self.actual_opening = 0
+        self.pension_due = self.pension_paid = self.wages_due = self.wages_paid = 0
+        self.fund_contributions = self.fund_return = self.hypo_fund_return = 0
+        self.hypo_fund_paid = self.fund_distributed = self.hypo_fund_distributed = 0
+        self.fund_reserved = 0
+        self.shadow_sold = False
+        self.refinanced = 0
 
     @property
     def active(self):
@@ -174,6 +198,7 @@ class HouseholdCalendar:
         self.day, self.next_pay = day, first_payday(day, a.p["pay_day"])
         opening = int(a.p["invest_cash_k" if a.investor else "cash_k"] * 1000 * 10**6)
         _money(opening)
+        self.opening = opening
         self.queue.append(dict(kind="opening", day=day, income=opening))
         self.income_due += opening
         a.hypo_cash += opening
@@ -197,8 +222,10 @@ class HouseholdCalendar:
         self.shadow._grow(self.shadow.state, day)
         if day == self.next_pay:
             wages = a.income_annual // 12
-            income = wages
+            income, fund, pension = wages, 0, False
             living = 0 if a.investor else wages * int(a.p["living_frac"] * 10**9) // 10**9
+            full = 0 if a._sold else a._face0 * a.premium_rate // 10_000 // 12
+            premium = a._external_premium_due(d, full)
             if getattr(a, "lifecycle", False):
                 # The lifecycle: the external fund grows a month. An investor (whose wages here are its
                 # saving) saves usd_fund_share of them in the fund while it works and nothing once
@@ -206,42 +233,57 @@ class HouseholdCalendar:
                 # bills in the fund while it works; retired, it earns pension_frac of its wages while its
                 # living costs stay, and draws its savings down for the rest (advance_net_drawdown).
                 growth = policy.fund_growth(a.p["usd_fund_return"], 30)
-                a.usd_fund = int(a.usd_fund * growth)
-                a.hypo_fund = int(a.hypo_fund * growth)          # the counterfactual's fund, alike
+                actual_growth = self.fund_reserved + int((a.usd_fund - self.fund_reserved) * growth)
+                shadow_growth = int(a.hypo_fund * growth)
                 share = int(a.p["usd_fund_share"] * 10**9)
                 working = policy.stage(a.p, a.arrive_day, day) == "working"
                 if a.investor:
                     fund = wages * share // 10**9 if working else 0
                     income = wages - fund if working else 0
                 elif working:
-                    bills = living + (0 if a._sold else a._face0 * a.premium_rate // 10_000 // 12) + a.payment
+                    bills = living + full + a.payment
                     fund = max(0, wages - bills) * share // 10**9
                     income = wages - fund
                 else:
                     fund, income = 0, wages * int(a.p["pension_frac"] * 10**9) // 10**9
-                a.usd_fund += fund
-                a.hypo_fund += fund
-            full = 0 if a._sold else a._face0 * a.premium_rate // 10_000 // 12
-            premium = a._external_premium_due(d, full)  # read before committing this period
+                    pension = True
+                _money(actual_growth + fund)
+                _money(shadow_growth + fund)
             for amount in (income, living, full, premium):
                 _money(amount)
-            self.queue.append(dict(kind="month", day=day, income=income))
+            if getattr(a, "lifecycle", False):
+                self.fund_return += actual_growth - a.usd_fund
+                self.hypo_fund_return += shadow_growth - a.hypo_fund
+                a.usd_fund, a.hypo_fund = actual_growth + fund, shadow_growth + fund
+                self.fund_contributions += fund
+            if pension:
+                self.pension_due += income
+            else:
+                self.wages_due += income
+            self.queue.append(dict(kind="month", day=day, income=income, pension=pension))
             self.income_due += income
             a.living_arrears += living
             a.premium_arrears += premium
             a.hypo_cash += income
             a.hypo_living_arrears += living
+            a.hypo_premium_arrears += 0 if self.shadow_sold else a._face0 * a.premium_rate // 10_000 // 12
+            self.shadow.advance(day)
+            installment = min(a.payment, self.shadow.state.balance)
+            if pension:
+                take = min(a.hypo_fund, max(0, a.hypo_living_arrears + a.hypo_premium_arrears
+                                           + installment - a.hypo_cash))
+                a.hypo_fund -= take
+                a.hypo_cash += take
+                self.hypo_fund_paid += take
             paid = min(a.hypo_cash, a.hypo_living_arrears)
             a.hypo_cash -= paid
             a.hypo_living_arrears -= paid
             a.hypo_living += paid
-            a.hypo_premium_arrears += full
             paid = min(a.hypo_cash, a.hypo_premium_arrears)
             a.hypo_cash -= paid
             a.hypo_premium_arrears -= paid
             a.hypo_premium += paid
-            self.shadow.advance(day)
-            paid = min(a.hypo_cash, a.payment, self.shadow.state.balance)
+            paid = min(a.hypo_cash, installment)
             if paid:
                 self.shadow.record_payment(f"shadow:{day}", day, paid)
                 a.hypo_cash -= paid
@@ -267,12 +309,25 @@ class HouseholdCalendar:
         _money(a._face0)
         self.queue.append(dict(kind="sale", day=day, income=a._face0))
         self.income_due += a._face0
+        self.shadow_sold = True
         a.hypo_cash += a._face0
+        for arrears, expense in (("hypo_living_arrears", "hypo_living"), ("hypo_premium_arrears", "hypo_premium")):
+            paid = min(a.hypo_cash, getattr(a, arrears))
+            a.hypo_cash -= paid
+            setattr(a, arrears, getattr(a, arrears) - paid)
+            setattr(a, expense, getattr(a, expense) + paid)
         paid = min(a.hypo_cash, self.shadow.state.balance)
         if paid:
             self.shadow.record_payment(f"shadow-sale:{day}", day, paid)
             a.hypo_cash -= paid
         self._sync()
+
+    def schedule_fund_draw(self, day, amount):
+        """Transfer external savings into the wallet after the mint is confirmed."""
+        if not self.bound or self.day != day or not 0 < amount <= self.agent.usd_fund - self.fund_reserved:
+            raise ValueError("external fund withdrawal exceeds available savings")
+        self.fund_reserved += amount
+        self.queue.append(dict(kind="fund", day=day, income=amount))
 
     def schedule_settlement(self, d, day):
         """Queue payment of arrears and the whole remaining mortgage from dollars now held."""
@@ -287,15 +342,17 @@ class HouseholdCalendar:
         return True
 
     def _after(self, kind, phase):
-        if kind == "opening" or phase == "mortgage":
+        if kind in ("opening", "fund") or phase == "mortgage":
             return "complete"
         return self.PHASES[self.PHASES.index(phase) + 1]
 
-    def record_mortgage(self, d, receipt, amount):
+    def record_mortgage(self, d, receipt, amount, *, refinance=False):
         """Apply actual debt reduction on the receipt's effective model day."""
         stamp = d.w3.eth.get_block(receipt["blockNumber"])["timestamp"]
         day = (stamp - self.epoch) // DAY_SECONDS
         changed = self.actual.record_payment(_txhex(receipt["transactionHash"]), day, amount)
+        if changed and refinance:
+            self.refinanced += amount
         self._sync()
         return changed, day
 
@@ -334,13 +391,24 @@ class HouseholdCalendar:
         if phase == "mortgage":
             _, effective = self.record_mortgage(d, receipt, amount)  # required before financial commit
         elif phase == "income":
-            self.income_due -= amount
-            if f["period"]["kind"] == "opening":
+            kind = f["period"]["kind"]
+            if kind != "fund":
+                self.income_due -= amount
+            if kind == "opening":
+                self.actual_opening = amount
                 a._started = a._growth_arrived = True
-            elif f["period"]["kind"] == "sale":
+            elif kind == "sale":
                 a._sold = True  # proceeds, not wages: the asset and its external premium are gone
+            elif kind == "fund":
+                self.fund_reserved -= amount
+                a.usd_fund -= amount
+                a.usd_fund_paid += amount
             else:
                 a.income_total += amount
+                if f["period"]["pension"]:
+                    self.pension_paid += amount
+                else:
+                    self.wages_paid += amount
         elif phase == "living":
             a.living_arrears -= amount
             a.living_paid += amount

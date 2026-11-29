@@ -5,9 +5,23 @@ from pathlib import Path
 
 import pytest
 
-from alberta_buck.sim.household_calendar import MortgageBook
+from alberta_buck.sim.household_calendar import MortgageBook, mortgage_payment
 
 VECTORS = json.loads((Path(__file__).resolve().parents[2] / "test/fixtures/household-calendar.json").read_text())
+
+
+def test_farm_mortgage_five_years_and_full_term():
+    case = VECTORS["amortization"]
+    principal, rate = int(case["principal"]), int(case["apr_ppb"])
+    payment = mortgage_payment(principal, rate / 10**9)
+    assert payment == int(case["payment"])
+    assert mortgage_payment(301, 0) == 2
+    book = MortgageBook(principal, rate)
+    for day in range(30, 9001, 30):
+        book.advance(day)
+        book.record_payment(f"month:{day:05d}", day, min(payment, book.state.balance))
+    for mark in case["marks"]:
+        assert asdict(book.at(mark["day"])) == {k: int(v) for k, v in mark.items()}
 
 
 @pytest.mark.parametrize("case", VECTORS["cases"], ids=lambda c: c["name"])

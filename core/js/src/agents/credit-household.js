@@ -1,12 +1,12 @@
 // The same household as alberta_buck/sim/credit_households.py. No independent income agent is needed.
 import { profile, uniform, issuance, surplusAction, discountedBuyback, usdcOut, investorAction, population,
   arrivalState, arrivalsStep, divestDay, discount, paydown, premium, saving, moneyTarget, externalPremiumDue, firstPayday,
-  ROLES } from "./household-policy.js";
+  ageOn, stage, drawdownShare, MONTH_DAYS, YEAR_DAYS, ROLES } from "./household-policy.js";
 import { TransactionReceiptPending, TransactionReverted } from "../session.js";
 import { HouseholdRefinance, assessRefinance, assessRemainder, assessSurplus, assessWallet, observeRefinanceForecasts,
   assessInvestment, assessInvestor, exportable, basketOps } from "./net-household.js";
 import { observeNetMarket, netPurchaseCost, netPurchaseExpected, netSaleExpected } from "../net-market-quote.js";
-import { HouseholdCalendar } from "./household-calendar.js";
+import { HouseholdCalendar, mortgagePayment } from "./household-calendar.js";
 
 const E6 = 1_000_000n;
 const ACT_TURNS = 6;      // known progress a day; an unknown outcome stops at once
@@ -24,13 +24,19 @@ export class CreditHouseholdAgent {
     this.investor = p.role === "investor";
     this.face = this.investor ? 0n : units(p.home_k * 1000);
     this.mortgage = p.role === "debtor" ? BigInt(Math.trunc(Number(this.face) * p.ltv)) : 0n;
+    this.mortgage0 = this.mortgage;
     this.hypoMortgage = this.mortgage;
     this.incomeAnnual = this.investor ? units(p.invest_income_k * 1000)
       : BigInt(Math.trunc(Number(this.face) * p.income_frac));
-    const rate = p.apr / 12;
-    this.payment = rate ? BigInt(Math.trunc(Number(this.mortgage) * rate / (1 - (1 + rate) ** -300))) : this.mortgage / 300n;
+    this.payment = mortgagePayment(this.mortgage, p.apr);
     this.buffer = this.investor ? 0n : units(p.buffer_k * 1000);
     this.exitDay = this.investor ? arrive_day + Math.trunc(365 * p.hold_years) : null;
+    this.lifecycle = p.age > 0;
+    if (this.lifecycle && this.investor) {
+      this.exitDay = arrive_day + Math.max(0, Math.trunc(YEAR_DAYS * (p.retire_age + p.drawdown_years - p.age)));
+    }
+    this.nextDrawdown = null; this.drawdownToSell = 0n;
+    this.usdFund = this.usdFundPaid = this.hypoFund = 0n;
     this.divestDay = this.investor ? null : divestDay(seed, member, arrive_day, p.divest_rate);
     this.walletBought = 0n;     // BUCKs bought for the working balance
     this.sold = false;          // the insured asset has been sold
@@ -68,7 +74,7 @@ export class CreditHouseholdAgent {
     for (const k of ["hypoCash", "usdc", "premiumPaid", "extPremium", "hypoPremium", "switchPaid", "penaltyPaid",
       "externalInterest", "hypoInterest", "incomeTotal", "livingPaid", "hypoLiving", "tradeLoss", "unwound",
       "basketPrincipal", "shares", "investedUsd", "issuedInvest", "livingArrears", "hypoLivingArrears",
-      "premiumArrears", "hypoPremiumArrears", "externalPaid", "hypoPaid"]) this[k] = 0n;
+      "premiumArrears", "hypoPremiumArrears", "externalPaid", "hypoPaid", "marketPurchases", "marketSales"]) this[k] = 0n;
     this.receipts = [];
     this.ledger = [];
     this.lastAction = "waiting";
@@ -444,6 +450,94 @@ export class CreditHouseholdAgent {
   }
 
   async assessNetInvestor(world, day) { return assessInvestor(this, world, day); }
+
+  drawdownPending(day) {
+    return this.lifecycle && stage(this.p, this.arrive_day, day) === "retired"
+      && (this.drawdownToSell > 0n || this.nextDrawdown === null || day >= this.nextDrawdown);
+  }
+
+  async drawdownRedeem(world, day, ctr, share, context) {
+    const m = this.refinanceMachine, owner = world.holderAddress(this.account);
+    for (const id of this.receipts) {
+      const shares = this.book.get(id).shares, amount = min(shares, max(1n, BigInt(Math.trunc(Number(shares) * share))));
+      let quote;
+      try { quote = await basketOps(world).previewRedemption(owner, id, amount); }
+      catch (err) {
+        await m.event(world, day, "waiting", { kind: "drawdown", phase: "redeem", reason: String(err).slice(0, 200) });
+        return false;
+      }
+      if (quote.paid < E6) continue;
+      await m.startExit(world, { step: "redeem", position_id: id, shares: amount,
+        minimum_buck: quote.paid * 9950n / 10_000n }, day, ctr, { context });
+      ctr.hhDrawdowns = (ctr.hhDrawdowns ?? 0) + 1;
+      this.lastAction = "drawdown";
+      return true;
+    }
+    return false;
+  }
+
+  async drawdownSell(world, day, ctr) {
+    if (this.exitTradeDay === day) return false;
+    const owner = world.holderAddress(this.account), blockNumber = (await world.session.client.getBlock()).number;
+    const s = world.session;
+    const market = await observeNetMarket(s, world.buck, world.usdc, world.poolUB, world.fees.ub, { blockNumber });
+    const held = await s.client.readContract({ ...world.buck, functionName: "balanceOf", args: [owner], blockNumber });
+    const cap = market.reserve_buck * BigInt(Math.trunc(this.p.max_impact_bp * 50)) / 1_000_000n;
+    const bite = min(exportable(held, 0n), cap, this.drawdownToSell);
+    const minimum = netSaleExpected(market, bite) * 9950n / 10_000n;
+    if (bite < E6 || minimum < E6) { this.drawdownToSell = 0n; return false; }
+    await this.refinanceMachine.startExit(world, { step: "sell", sell_buck: bite, minimum_usdc: minimum },
+      day, ctr, { context: { reason: "drawdown" } });
+    this.exitTradeDay = day; this.lastAction = "drawdown-sell";
+    return true;
+  }
+
+  async investorDrawdown(world, day, ctr) {
+    if (this.drawdownToSell > 0n) return this.drawdownSell(world, day, ctr);
+    const share = drawdownShare(this.p, this.arrive_day, day), cal = this.calendarMachine;
+    const paid = BigInt(Math.trunc(Number(this.usdFund) * share));
+    const shadowPaid = BigInt(Math.trunc(Number(this.hypoFund) * share));
+    this.usdFund -= paid; this.hypoFund -= shadowPaid; this.usdFundPaid += paid;
+    cal.hypoFundPaid += shadowPaid; cal.fundDistributed += paid; cal.hypoFundDistributed += shadowPaid;
+    this.nextDrawdown = day + MONTH_DAYS; this.lastAction = "drawdown";
+    return this.drawdownRedeem(world, day, ctr, share, { reason: "drawdown", share, fund_paid: paid });
+  }
+
+  async advanceNetDrawdown(world, day, ctr) {
+    if (this.investor || !this.drawdownPending(day)) return false;
+    if (this.drawdownToSell > 0n) return this.drawdownSell(world, day, ctr);
+    if (this.nextDrawdown === null && day < this.nextPay - MONTH_DAYS + 1) return false;
+    this.nextDrawdown = day + MONTH_DAYS;
+    const wages = this.incomeAnnual / 12n, ppb = 1_000_000_000n;
+    const fraction = (v) => BigInt(Math.trunc(v * 1e9));
+    const premium = await this.externalPremiumDue(world, this.sold ? 0n : this.face * BigInt(this.p.premium_bp) / 10_000n / 12n);
+    const bills = wages * fraction(this.p.living_frac) / ppb + premium + min(this.payment, this.mortgage);
+    const pension = wages * fraction(this.p.pension_frac) / ppb;
+    const cash = await world.households.cash(this.account);
+    const need = this.livingArrears + this.premiumArrears + bills - pension - cash;
+    if (need <= 0n) return false;
+    const market = await observeNetMarket(world.session, world.buck, world.usdc, world.poolUB, world.fees.ub);
+    const id = this.receipts[0], owner = world.holderAddress(this.account);
+    let worth = 0n;
+    if (id !== undefined) {
+      const quote = await basketOps(world).previewRedemption(owner, id, this.book.get(id).shares).catch(() => null);
+      if (quote?.paid) worth = netSaleExpected(market, quote.paid);
+    }
+    const available = this.usdFund + worth;
+    if (available <= 0n) return false;
+    const take = min(this.usdFund, need - min(worth, need * worth / available));
+    const fromBasket = min(worth, need - take);
+    if (take > 0n) {
+      const cal = this.calendarMachine;
+      cal.scheduleFundDraw(day, take);
+      if (await cal.advance(world, day)) return true;
+      this.lastAction = "drawdown-fund";
+    }
+    if (fromBasket < E6) return take > 0n;
+    const share = Math.min(1, Number(fromBasket) * 1.02 / Number(worth));
+    return await this.drawdownRedeem(world, day, ctr, share,
+      { reason: "drawdown", need_usdc: need, fund_paid: take, basket_usdc: fromBasket }) || take > 0n;
+  }
   // Same owner dispatcher: a cash investor's decision on its keyed cadence; its horizon belongs to
   // advanceNetExit. A known refused deposit is retried alone.
   async advanceNetInvestor(world, day, ctr = {}) {
@@ -459,6 +553,8 @@ export class CreditHouseholdAgent {
       if (await this.recoverPendingOperations(world, day, { continueAfterCalendar: true })) return true;
       const m = this.refinanceMachine;
       if (this.exitDue(day)) return false;
+      if (this.drawdownPending(day)) return this.investorDrawdown(world, day, ctr);
+      if (this.lifecycle && stage(this.p, this.arrive_day, day) !== "working" && !m.surplusDue) return false;
       if (this.netSurplusDay === day || day < this.nextDecision && !m.surplusDue) return false;
       this.netSurplusDay = day;
       if (day >= this.nextDecision) {
@@ -649,7 +745,8 @@ export class CreditHouseholdAgent {
       if (waited || traded) return pace("sell-tokens");
       await world.households.swap(this.account, token.poolUsdc, token.erc20, world.usdc,
         min(amount, max(1n, world.households.impactCap(rt, this.p.max_impact_bp))), owner, "household:exit-token");
-      this.withdrawnUsd += await s.call(world.usdc, "balanceOf", [owner]) - cash;
+      const proceeds = await s.call(world.usdc, "balanceOf", [owner]) - cash;
+      this.withdrawnUsd += proceeds; this.marketSales += proceeds;
       return this.exitSent(day, true);
     }
     this.exited = true; this.exitStage = "complete"; this.lastAction = "exit";
@@ -789,6 +886,7 @@ export class CreditHouseholdAgent {
       else if (err instanceof TransactionReceiptPending) this.netPendingBuyHash = err.transactionHash;
       throw err;
     }
+    this.marketPurchases += r.spent;
     this.netTradeUncertain = false;
     if (!r.got) { this.netRepaymentReserve = null; this.netRepaymentTarget = null; }
     return r;
@@ -860,6 +958,7 @@ export class CreditHouseholdAgent {
       return 0n;
     }
     this.tradeLoss += r.spent - r.got;
+    this.marketPurchases += r.spent;
     this.netTradeUncertain = false; this.netPendingBuyHash = null;
     if (!r.got) { this.netRepaymentReserve = null; this.netRepaymentTarget = null; }
     this.lastError = ""; this.lastAction = "buy-reconciled";
@@ -1245,7 +1344,8 @@ export class CreditHouseholdAgent {
     this.usdc = s.cash;
     this.ledger.push({ day, drawn: s.drawn, limit: s.limit, jub: s.jub === null ? null : min(s.jub, s.drawn),
       mortgageOwing: this.mortgage, hypoOwing: this.hypoMortgage, banked: s.cash, hypoBanked: this.hypoCash,
-      nw: s.nw, hypo: this.hypoCash - this.hypoMortgage - this.hypoLivingArrears - this.hypoPremiumArrears,
+      nw: s.nw, hypo: this.hypoCash + (net ? this.hypoFund : 0n) - this.hypoMortgage
+        - this.hypoLivingArrears - this.hypoPremiumArrears,
       arrears: this.livingArrears + this.premiumArrears, hypoArrears: this.hypoLivingArrears + this.hypoPremiumArrears,
       externalPaid: this.externalPaid, hypoPaid: this.hypoPaid, issuedInvest: this.issuedInvest,
       insuranceAge: s.insuranceAge,
@@ -1257,7 +1357,9 @@ export class CreditHouseholdAgent {
         premiumNet: s.premiumNet, reliefScaled: s.reliefScaled, reliefUnavailable: s.reliefUnavailable,
         availableReliefScaled: s.availableReliefScaled,
         reliefLiquidityLimited: s.reliefLiquidityLimited, basketShares: s.basketShares,
-        machine: this.refinanceMachine.status(), calendar: this.calendarMachine.status() } : {}),
+        machine: this.refinanceMachine.status(), calendar: this.calendarMachine.status(), statement: s.statement,
+        ...(this.lifecycle ? { age: ageOn(this.p, this.arrive_day, day), stage: stage(this.p, this.arrive_day, day),
+          usdFund: this.usdFund, usdFundPaid: this.usdFundPaid } : {}) } : {}),
       pending: s.pending, premiumPaid: this.premiumPaid, extPremium: this.extPremium, hypoPremium: this.hypoPremium,
       switchPaid: this.switchPaid, penaltyPaid: this.penaltyPaid, refinanceClosed: this.refinanceClosed,
       tradeLoss: this.tradeLoss, unwound: this.unwound,
@@ -1297,7 +1399,7 @@ export class CreditHouseholdAgent {
     await cal.prepare(world, day);                   // bind on arrival; accrue; schedule a payday's bills
     if (!cal.active && !m.active && !m.settlementDue && !m.surplusDue && this.netRepaymentTarget === null
         && this.netRepaymentReserve === null && !this.netTradeUncertain && !this.netCancelUncertain
-        && this.netPendingToken === null && !this.netRepaymentInterrupted && !this.exitDue(day)
+        && this.netPendingToken === null && !this.netRepaymentInterrupted && !this.exitDue(day) && !this.drawdownPending(day)
         && day < Math.min(this.nextDecision, this.nextSurplus, this.nextWallet)) return;
     try {
       await this.ensureTrading(world);
@@ -1306,6 +1408,7 @@ export class CreditHouseholdAgent {
         return;
       }
       const steps = this.investor ? [(w, dd, c) => this.advanceNetInvestor(w, dd, c)] : [
+        ...(this.lifecycle ? [(w, dd, c) => this.advanceNetDrawdown(w, dd, c)] : []),
         ...(m.surplusDue ? [(w, dd, c) => this.advanceNetSurplus(w, dd, c)] : []),
         this.p.role === "debtor" && (this.mortgage || m.settlementDue)
           ? (w, dd, c) => this.advanceNetRefinancing(w, dd, c) : (w, dd, c) => this.advanceNetInvestment(w, dd, c),
@@ -1332,10 +1435,9 @@ export class CreditHouseholdAgent {
     if (tick || day < this.arrive_day || this.exited) return;
     if (world.accounting === "net") {
       // A recovered or uncertain outcome consumes the day, before anything is read or recorded (as before).
-      if (await this.recoverPendingOperations(world, day)) return;
       const ctr = this.refinanceMachine.counters ??= {};
       await this.actNet(world, day, ctr);
-      await this.record(world, day);
+      if (!world.householdCloseMarks) await this.record(world, day);
       return;
     }
     if (await this.recoverPendingOperations(world, day)) return;
@@ -1393,9 +1495,18 @@ export class HouseholdPopulationAgent {
     this.opened = false;
   }
   async setup(world) { this.world = world; }
-  async arrive(world, role, k, day, settings = this.settings) {
+  async arrive(world, role, k, day, settings = this.settings, lifeStage = role === "debtor" ? "young" : "middle") {
     if (this.members.length >= this.pop.max_members) throw new Error("household arrivals exceed max_members; raise the bound or lower the rates");
     const member = `${this.name}/${role}/${k}`;
+    const pop = this.pop;
+    if (pop.lifecycle) {
+      settings = { ...settings, age: pop[`${lifeStage}_age`] };
+      if (lifeStage === "retired") Object.assign(settings, { invest_cash_k: pop.retiree_cash_k, invest_income_k: 0 });
+    }
+    if (role === "debtor" && pop.mortgage_supply_share > 0) {
+      const supply = await world.session.call(world.buck, "totalIssued");
+      settings = { ...settings, mortgage_cap_k: Math.max(pop.mortgage_floor_k, pop.mortgage_supply_share * Number(supply) / 1e9) };
+    }
     const agent = new ROLE_CLASSES[role]({ account: this.makeAccount(member), seed: this.seed, member,
       arrive_day: day, settings });
     await agent.setup(world);
@@ -1410,6 +1521,7 @@ export class HouseholdPopulationAgent {
           { ...this.settings, ...this.openingDebtor, role: "debtor" });
       }
       for (const role of ROLES) for (let k = 0; k < this.pop[`initial_${role}s`]; k++) await this.arrive(world, role, k, day);
+      for (let k = 0; k < this.pop.initial_retirees; k++) await this.arrive(world, "investor", `r${k}`, day, this.settings, "retired");
     }
     // An unreadable price leaves the average where it was; an unreadable K leaves the issuers' pace at
     // its reference (credit_households.HouseholdPopulationAgent.day_start).
@@ -1418,7 +1530,9 @@ export class HouseholdPopulationAgent {
       try { bvib = Number(await world.bvib()) / 1e18; } catch { bvib = null; }
     }
     try { kNow = Number(await world.K()) / 1e18; } catch { kNow = null; }
-    for (const [role, k] of arrivalsStep(this.state, this.seed, this.name, day, this.days, bvib, kNow, this.pop)) {
+    const pop = this.pop.young_rate ? { ...this.pop, debtor_rate: this.pop.debtor_rate
+      + this.pop.young_rate * this.members.filter((a) => a.started && !a.exited).length } : this.pop;
+    for (const [role, k] of arrivalsStep(this.state, this.seed, this.name, day, this.days, bvib, kNow, pop)) {
       await this.arrive(world, role, this.pop[`initial_${role}s`] + k, day);
     }
   }

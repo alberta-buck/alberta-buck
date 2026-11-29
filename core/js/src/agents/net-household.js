@@ -758,10 +758,12 @@ export class HouseholdRefinance {
     if (p.action === "buy") {
       if (r.paid <= 0n || r.paid > p.spend_usdc || r.received < p.minimum_net) throw new Error("wallet purchase differs from bounds");
       a.walletBought += r.received;
+      a.marketPurchases += r.paid;
       amounts = { usdc: r.paid, net_buck_scaled: r.receivedScaled, nominal_buck: r.nominalReceived };
     } else {
       if (r.paid <= 0n || r.paid > p.sell_buck || r.received < p.minimum_usdc) throw new Error("wallet sale differs from bounds");
       a.walletSold += r.paid;
+      a.marketSales += r.received;
       amounts = { buck: r.paid, nominal_buck: r.nominalPaid, usdc: r.received };
     }
     // Dollars against BUCK at one-for-one, the households' existing trade-cost convention.
@@ -830,6 +832,7 @@ export class HouseholdRefinance {
     if (phase === "buy") {
       if (r.paid <= 0n || r.paid > p.spend_usdc || r.received < p.minimum_net) throw new Error("surplus purchase differs from bounds");
       a.tradeLoss += r.paid - r.received;
+      a.marketPurchases += r.paid;
       if (["save", "hold"].includes(p.action)) a.investedUsd += r.paid;
       f.acquired = r.received;
       amounts = { usdc: r.paid, net_buck_scaled: r.receivedScaled, nominal_buck: r.nominalReceived };
@@ -918,7 +921,8 @@ export class HouseholdRefinance {
       throw new Error("invalid household exit bounds");
     }
     this.decisions++; this.counters = ctr;
-    this.flow = { kind: "exit", plan: p, phase: p.step, status: "running", hash: null, terms: null, revision: 0 };
+    this.flow = { kind: "exit", plan: p, phase: p.step, status: "running", hash: null, terms: null, revision: 0,
+      drawdown: context.reason === "drawdown" };
     await this.event(world, day, "planned", { plan: p, context: wire(context), market: await this.market(world), basket: await this.basket(world) });
     return this.advance(world, day, ctr);
   }
@@ -945,10 +949,13 @@ export class HouseholdRefinance {
       if (r.sharesRemaining) a.book.set(id, { principal: r.basisRemaining, shares: r.sharesRemaining });
       else { a.book.delete(id); a.receipts = a.receipts.filter((v) => v !== id); }
       ctr.hhRedeemed = (ctr.hhRedeemed ?? 0) + 1;
+      if (f.drawdown) a.drawdownToSell += r.paid;
       amounts = { buck: r.paid, token_id: id, shares_retired: r.sharesRetired, in_kind: r.inKind };
     } else if (p.step === "sell") {
       if (r.paid <= 0n || r.paid > p.sell_buck || r.received < p.minimum_usdc) throw new Error("exit sale differs from bounds");
       a.tradeLoss += r.paid - r.received; a.withdrawnUsd += r.received;
+      a.marketSales += r.received;
+      if (f.drawdown) a.drawdownToSell = a.drawdownToSell > r.paid ? a.drawdownToSell - r.paid : 0n;
       amounts = { buck: r.paid, nominal_buck: r.nominalPaid, usdc: r.received };
     } else {
       a.releasedCoverage += r.coverage; a.releasedRefund += r.refund;
@@ -1030,6 +1037,7 @@ export class HouseholdRefinance {
         throw new Error("household reserve purchase does not match bounds");
       }
       a.tradeLoss += r.paid - r.received;
+      a.marketPurchases += r.paid;
       amounts = { usdc: r.paid, net_buck_scaled: r.receivedScaled, nominal_buck: r.nominalReceived };
       f.phase = "issue";
     } else if (phase === "issue") {
@@ -1149,18 +1157,20 @@ export class HouseholdRefinance {
         throw new Error("household reserve purchase does not match bounds");
       }
       a.tradeLoss += result.paid - result.received;
+      a.marketPurchases += result.paid;
       amounts = { usdc: result.paid, net_buck_scaled: result.receivedScaled, nominal_buck: result.nominalReceived };
     } else if (phase === "issue") {
       a.premiumPaid += result.premium; a.joined = true;
       amounts = { principal: result.principal, premium: result.premium, spendable: result.spendable };
     } else if (phase === "export") {
       a.tradeLoss += result.paid - result.received;
+      a.marketSales += result.received;
       ctr.rtrBuckSold = (ctr.rtrBuckSold ?? 0n) + result.paid / RAW;
       amounts = { buck: result.paid, nominal_buck: result.nominalPaid, usdc: result.received };
     } else {
       const t = f.terms;
       if (result.amount !== t.amount || a.mortgage < t.principal) throw new Error("household bank allocation changed");
-      if (a.calendarMachine.bound && t.principal) await a.calendarMachine.recordMortgage(world, receipt, t.principal);
+      if (a.calendarMachine.bound && t.principal) await a.calendarMachine.recordMortgage(world, receipt, t.principal, true);
       else if (t.principal) { a.mortgage -= t.principal; a.externalPaid += t.principal; }
       a.switchPaid += t.switch; a.penaltyPaid += t.penalty;
       if ((f.origin ?? f.plan).candidate) a.refinanceClosed = true;

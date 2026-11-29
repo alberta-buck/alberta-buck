@@ -1,10 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MortgageBook } from "../src/agents/household-calendar.js";
+import { MortgageBook, mortgagePayment } from "../src/agents/household-calendar.js";
 import { DayClock } from "../src/scenarios/eqworld.js";
 
 const vectors = JSON.parse(readFileSync(new URL("../../../test/fixtures/household-calendar.json", import.meta.url)));
+test("farm mortgage amortizes through year five and the full term", () => {
+  const c = vectors.amortization, principal = BigInt(c.principal), rate = BigInt(c.apr_ppb);
+  const payment = mortgagePayment(principal, Number(rate) / 1e9), book = new MortgageBook(principal, rate);
+  assert.equal(payment, BigInt(c.payment));
+  assert.equal(mortgagePayment(301n, 0), 2n);
+  for (let day = 30; day <= 9000; day += 30) {
+    book.advance(day);
+    const amount = book.state.balance < payment ? book.state.balance : payment;
+    book.recordPayment(`month:${day}`, day, amount);
+  }
+  for (const { day, balance, interest, paid } of c.marks) {
+    assert.deepEqual(book.at(day), { day, balance: BigInt(balance), interest: BigInt(interest), paid: BigInt(paid) });
+  }
+});
+
 for (const c of vectors.cases) test(`dated mortgage: ${c.name}`, () => {
   const book = new MortgageBook(BigInt(c.principal), BigInt(c.apr_ppb), c.start_day);
   for (const step of c.steps) {

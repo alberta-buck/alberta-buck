@@ -14,6 +14,7 @@ import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
 import { SAVINGS_BORROWERS } from "../../../src/scenarios/savings-presets.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
+import { renderHouseholdStatement } from "../../../dashboard/src/household-statement.js";
 import { MAX_DEVIATION_BP, Saver } from "../savings/wallet.js";
 import { annualizedSavings, channels, chooseIndex, compact, dateOf, deviationBp, equityWorth, newSid, prices,
          row, serverBase, tokenFor, usd } from "../savings/model.js";
@@ -213,12 +214,14 @@ export function mountSavings(ctx) {
       + "closed positions and realized gains are not included."));
   const borrowerTitle = h("h3", {});
   const borrowerDetails = h("div", {});
+  const borrowerBooks = h("div", {});
   const borrowerChart = lineChart({ title: "Debt remaining (USD)", fmt: dollars, series: [
     { label: "Mortgage", color: S1 }, { label: "Mortgage + BUCK at spot", color: S2 },
     { label: "Conventional mortgage", color: S4, dash: true },
   ] });
   const borrowerCard = h("div", { class: "card", hidden: true }, borrowerTitle, borrowerDetails,
-    borrowerChart.el, h("p", { class: "hint" }, "Income and collateral value are fixed in this model. Commodity prices move the markets used for refinancing and BUCK paydown."));
+    borrowerChart.el, h("p", { class: "hint" }, "The preset starts with fixed income and collateral value. Commodity prices move the markets used for refinancing and BUCK paydown."),
+    h("details", {}, h("summary", {}, "Financial statements"), borrowerBooks));
   const forecastBox = h("div", { class: "card", hidden: true });
   const rebalancesBox = h("div", { class: "card", hidden: true });
   // How a saving works on the world's basket (the equity basket; the pro-rata one is retired).
@@ -823,9 +826,16 @@ export function mountSavings(ctx) {
       h("dt", {}, "Paid to the mortgage lender"), h("dd", {}, usd(b.paid))),
     b.error ? h("p", { class: "hint" }, b.error) : null,
     b.stale ? h("p", { class: "hint" }, "BUCK principal is from the last household mark.") : null);
+    fill(borrowerBooks, renderHouseholdStatement(b.statement));
     borrowerChart.update(rows.map((r) => r.day), [
       rows.map((r) => r.borrower?.mortgage ?? null),
-      rows.map((r) => r.borrower && !r.borrower.stale && r.bu ? r.borrower.mortgage + r.borrower.buckPrincipal * r.bu : null),
+      rows.map((r) => {
+        const borrower = r.borrower;
+        if (!borrower || borrower.stale) return null;
+        const debt = borrower.statement?.buck?.buck_debt;
+        return debt === undefined ? r.bu ? borrower.mortgage + borrower.buckPrincipal * r.bu : null
+          : borrower.mortgage + Number(debt) / 1e6;
+      }),
       rows.map((r) => r.borrower?.baseline ?? null),
     ]);
   }

@@ -3,6 +3,16 @@
   "money": "raw decimal strings",
   "apr": "parts per billion",
   "interest": "floor daily, APR / 365; payment after daily interest",
+  "amortization": {
+    "about": "Independent Decimal annuity at the effective 30-day rate, then a daily integer lender oracle",
+    "principal": "3000000000000",
+    "apr_ppb": "55000000",
+    "payment": "18309080691",
+    "marks": [
+      {"day": 1826, "balance": "2686066297284", "interest": "784611138744", "paid": "1098544841460"},
+      {"day": 9000, "balance": "0", "interest": "2492724197383", "paid": "5492724197383"}
+    ]
+  },
   "paydays": {
     "about": "[arrival day, pay day of the 30-day month, first payday]: strictly after arrival, then every 30 days",
     "cases": [[0, 0, 30], [0, 3, 3], [0, 29, 29], [5, 5, 35], [5, 4, 34], [5, 6, 6], [29, 0, 30], [30, 0, 60],

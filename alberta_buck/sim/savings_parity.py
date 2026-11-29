@@ -148,6 +148,8 @@ def python_frame(frame):
                               "principal": str(agent["drawn"]), "basis": str(agent["basket"])}
             for agent in frame["octl"] if "member" in agent
         },
+        "conventional_mortgages": {agent["member"]: agent["statement"]["mortgage"]
+                                   for agent in frame["octl"] if agent.get("statement")},
     }
 
 
@@ -171,7 +173,7 @@ def compare(python, javascript):
         print(f"Frame count differs: pyrevm={len(python)}, WebEVM={len(javascript)}")
         return 1
     status = 0
-    for section in ("day", "reference", "households", "money"):
+    for section in ("day", "reference", "households", "conventional_mortgages", "money"):
         for expected, observed in zip(python, javascript, strict=True):
             difference = first_difference(expected[section], observed[section], section)
             if difference is not None:

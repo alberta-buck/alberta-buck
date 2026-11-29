@@ -1093,11 +1093,13 @@ class HouseholdRefinance:
             if not 0 < result.paid <= p.spend_usdc or result.received < p.minimum_net:
                 raise ValueError("wallet purchase differs from bounds")
             a.wallet_bought += result.received
+            a.market_purchases += result.paid
             moved = dict(usdc=result.paid, net_buck_scaled=result.net_scaled, nominal_buck=result.nominal_received)
         else:
             if not 0 < result.paid <= p.sell_buck or result.received < p.minimum_usdc:
                 raise ValueError("wallet sale differs from bounds")
             a.wallet_sold += result.paid
+            a.market_sales += result.received
             moved = dict(buck=result.paid, nominal_buck=result.nominal_paid, usdc=result.received)
         # Dollars against BUCK at one-for-one, the households' existing trade-cost convention.
         a.trade_loss += result.paid - result.received
@@ -1130,7 +1132,8 @@ class HouseholdRefinance:
                              any(t not in a._token_ids for t in plan.token_ids))):
             raise ValueError("invalid household exit bounds")
         self.decisions += 1
-        self.flow = dict(kind="exit", plan=plan, phase=plan.step, status="running", hash=None, terms=None, revision=0)
+        self.flow = dict(kind="exit", plan=plan, phase=plan.step, status="running", hash=None, terms=None, revision=0,
+                         drawdown=(context or {}).get("reason") == "drawdown")
         self._event(d, day, "planned", plan=asdict(plan), context=_wire(context or {}), market=self._market(d),
                     basket=self._basket(d))
         return self.advance(d, day, ctr)
@@ -1162,12 +1165,17 @@ class HouseholdRefinance:
                 a._receipt_book.pop(tid, None)
                 a._basket_receipts.remove(tid)
             ctr["hhRedeemed"] = ctr.get("hhRedeemed", 0) + 1
+            if f["drawdown"]:
+                a._drawdown_to_sell += result.paid
             moved = dict(buck=result.paid, token_id=tid, shares_retired=result.shares_retired, in_kind=result.in_kind)
         elif p.step == "sell":
             if not 0 < result.paid <= p.sell_buck or result.received < p.minimum_usdc:
                 raise ValueError("exit sale differs from bounds")
             a.trade_loss += result.paid - result.received
             a.withdrawn_usd += result.received
+            a.market_sales += result.received
+            if f["drawdown"]:
+                a._drawdown_to_sell = max(0, a._drawdown_to_sell - result.paid)
             moved = dict(buck=result.paid, nominal_buck=result.nominal_paid, usdc=result.received)
         else:
             a.released_coverage += result.coverage
@@ -1308,6 +1316,7 @@ class HouseholdRefinance:
             if not 0 < result.paid <= p.reserve_buy_max_usdc or result.received < p.reserve_buy_net:
                 raise ValueError("household reserve purchase does not match bounds")
             a.trade_loss += result.paid - result.received
+            a.market_purchases += result.paid
             moved = dict(usdc=result.paid, net_buck_scaled=result.net_scaled, nominal_buck=result.nominal_received)
             f["phase"] = "issue"
         elif phase == "issue":
@@ -1399,6 +1408,7 @@ class HouseholdRefinance:
             if not 0 < result.paid <= p.spend_usdc or result.received < p.minimum_net:
                 raise ValueError("surplus purchase differs from bounds")
             a.trade_loss += result.paid - result.received
+            a.market_purchases += result.paid
             if p.action in ("save", "hold"):
                 a.invested_usd += result.paid
             f["acquired"] = result.received
@@ -1555,6 +1565,7 @@ class HouseholdRefinance:
             if not 0 < result.paid <= p.reserve_buy_max_usdc or result.received < p.reserve_buy_net:
                 raise ValueError("household reserve purchase does not match bounds")
             a.trade_loss += result.paid - result.received
+            a.market_purchases += result.paid
             moved = {"usdc": result.paid, "net_buck_scaled": result.net_scaled, "nominal_buck": result.nominal_received}
         elif phase == "issue":
             a.premium_paid += result.premium
@@ -1562,6 +1573,7 @@ class HouseholdRefinance:
             moved = {"principal": result.principal, "premium": result.premium, "spendable": result.spendable}
         elif phase == "export":
             a.trade_loss += result.paid - result.received
+            a.market_sales += result.received
             ctr["rtrBuckSold"] = ctr.get("rtrBuckSold", 0) + result.paid // RAW
             moved = {"buck": result.paid, "nominal_buck": result.nominal_paid, "usdc": result.received}
         else:
@@ -1569,7 +1581,7 @@ class HouseholdRefinance:
             if result.amount != terms["amount"] or a.mortgage < terms["principal"]:
                 raise ValueError("household bank allocation changed")
             if a.calendar_machine.bound and terms["principal"]:
-                a.calendar_machine.record_mortgage(d, receipt, terms["principal"])
+                a.calendar_machine.record_mortgage(d, receipt, terms["principal"], refinance=True)
             elif terms["principal"]:
                 a.mortgage -= terms["principal"]
                 a.external_paid += terms["principal"]

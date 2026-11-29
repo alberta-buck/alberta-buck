@@ -190,6 +190,11 @@ test("the Savings tab runs its world in the tab: watch, save, pause and step, sh
     assert.ok(rows[1].borrower.mortgage < rows[0].borrower.mortgage, "the confirmed mortgage principal falls");
     await page.getByRole("heading", { name: "Farm land mortgage" }).waitFor();
     await page.getByText("BUCK principal outstanding", { exact: true }).waitFor();
+    await page.getByText("Financial statements", { exact: true }).click();
+    await page.getByText("USD mortgage reconciliation", { exact: true }).waitFor();
+    assert.equal(rows[1].borrower.statement.buck.other_cash, "0");
+    assert.equal(rows[1].borrower.statement.mortgage.other_cash, "0");
+    assert.ok(BigInt(rows[1].borrower.statement.mortgage.interest) > 0n);
     assert.ok(await page.locator("figure", { hasText: "Debt remaining (USD)" }).locator("path.line").count() >= 2);
     assert.deepEqual(errors, []);
   });

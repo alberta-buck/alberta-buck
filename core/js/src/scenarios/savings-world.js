@@ -19,6 +19,7 @@ import { buildEquilibriumWorld, DayClock, PidKeeper, WheelKeeper } from "./eqwor
 import { PinWhale } from "../agents/whale.js";
 import { ParityArb } from "../agents/arb.js";
 import { HouseholdPopulationAgent } from "../agents/credit-household.js";
+import { POPULATION as HOUSEHOLD_POPULATION } from "../agents/household-policy.js";
 import { SAVINGS_BORROWERS } from "./savings-presets.js";
 import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
@@ -44,7 +45,7 @@ export const HOUSEHOLD_SETTINGS = {
   surplus_policy: "adaptive", divest_rate: 0.1, money_months: 1.0, adopt_start: 0.1, adopt_years: 1.0,
   carry_utilization: 0.3,
 };
-const POPULATION_KEYS = new Set([...Object.keys(POPULATION), "max_members", "settle_days"]);
+const POPULATION_KEYS = new Set(Object.keys(HOUSEHOLD_POPULATION));
 /** Ticks a simulated day (scenario.ticks_per_day): the whales re-pin each TOKEN/USDC pool to its
  *  reference price at every tick and the arbitrageur and the wheel act every tick, so the pools
  *  track their commodities through the day (economy.toml runs 2; a tab's default is 4). */
@@ -186,7 +187,7 @@ export class SavingsWorld {
     for (const [key, value] of Object.entries(sets)) {
       const m = key.match(/^agents\.HouseholdPopulationAgent\.(\w+)$/);
       if (!m || value === undefined || value === "") continue;
-      const v = Number.isFinite(Number(value)) ? Number(value) : String(value);
+      const v = typeof value !== "string" ? value : Number.isFinite(Number(value)) ? Number(value) : value;
       if (POPULATION_KEYS.has(m[1])) this.population[m[1]] = v;
       else this.settings[m[1]] = v;
     }
@@ -206,6 +207,7 @@ export class SavingsWorld {
       turnSeconds: Math.floor(DAY / this.ticksPerDay), withDesk: true, rebalanceMode: this.rebalanceMode,
       ...deployment, ...given });
     if (firstTickTimestamp !== undefined) w.householdEpoch = firstTickTimestamp;
+    w.householdCloseMarks = true;
     const T = this.ticksPerDay;
     const arb = new ParityArb({ everyTick: true });
     this.shock = new ShockAgent();
@@ -231,8 +233,7 @@ export class SavingsWorld {
     return this.cast.length;
   }
 
-  /** One simulated day: its ticks, every agent in cast order at each (the households decide and
-   *  record their marks at the day's first), then the frame. */
+  /** One simulated day: act on each tick, then mark household books at the close. */
   async step(onTick) {
     const w = this.world, d = this.day;
     const fills = [];
@@ -241,6 +242,7 @@ export class SavingsWorld {
       fills.push(...rebalanceFills(w, d, k));
       onTick?.(d + k / this.ticksPerDay);
     }
+    for (const member of this.pop.members) await member.record(w, d);
     const frame = await this.frame(d);
     frame.rebalance_fills = fills;
     this.frames.push(frame);
@@ -330,6 +332,7 @@ export class SavingsWorld {
       // dispatcher skips its full on-chain household mark.
       mortgage: String(featured.mortgage), baseline: String(featured.hypoMortgage),
       buck_principal: String(ledger.drawn), mortgage_paid: String(featured.externalPaid),
+      statement: ledger.statement,
       error: featured.lastError, stale: ledger.day !== day,
     };
     return frame;
