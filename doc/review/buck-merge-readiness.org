@@ -637,8 +637,8 @@ The worker sends the selected statement and incremental chart points
 between simulated days. The dashboard's shared statement renderer
 accepts the same schema from archived =agents.jsonl=.
 Savings places the household picker, debt and net-worth charts, and
-statements together in the wide chart column above the basket credit
-charts. Both views keep their statement tables mounted while they update
+statements together beside the aggregate household charts and above the
+basket credit charts. Both views keep their statement tables mounted while they update
 the amounts, preserving horizontal scroll across refreshes.
 
 | View | Compatible inputs |

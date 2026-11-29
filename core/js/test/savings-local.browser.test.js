@@ -64,13 +64,20 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   await page.getByRole("link", { name: "View financial statements" }).click();
   await page.getByText("USD mortgage reconciliation", { exact: true }).waitFor();
   const financeCard = page.locator("#household-finances");
-  assert.equal(await financeCard.evaluate((card) => card.nextElementSibling.textContent),
+  assert.equal(await financeCard.evaluate((card) => card.nextElementSibling.firstElementChild.textContent),
     "The basket: its credit, and what its wheel did");
+  const population = page.getByRole("region", { name: "Households: refinancing and investing" });
+  assert.equal(await population.locator("figure").count(), 4);
+  const populationBox = await population.boundingBox(), financeBox = await financeCard.boundingBox();
+  assert.ok(populationBox.x + populationBox.width <= financeBox.x && populationBox.y === financeBox.y,
+    "the population charts start beside the selected household");
   const statementCard = financeCard.locator("#household-statements");
   assert.ok(await statementCard.locator(".financial-statement-table").evaluateAll(
     (tables) => tables.length === 4 && tables.every((table) => table.scrollWidth <= table.clientWidth)),
   "all statement columns fit on desktop");
   await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok((await population.boundingBox()).y < (await financeCard.boundingBox()).y,
+    "the population charts precede the selected household on mobile");
   const balanceSheet = statementCard.getByRole("region", { name: "Balance sheet" });
   const reading = await balanceSheet.evaluate((table) => {
     table.scrollLeft = 45;

@@ -159,7 +159,8 @@ mortgage prepayments are made in penalty-free windows. The household
 still pays its modeled insurance and trades at market execution prices.
 
 In =Household finances=, above the basket credit charts, select an agent
-to see its debt and net worth against its conventional mortgage. Expand
+to see its debt and net worth against its conventional mortgage. The
+charts on the left summarize the whole household population. Expand
 =Financial statements= in the same card to see
 the balance sheet, income and expenses, the USD mortgage reconciliation,
 and cash flows from arrival. Opening savings in a profile fund the
