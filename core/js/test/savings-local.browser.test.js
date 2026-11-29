@@ -63,9 +63,10 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   await page.getByRole("heading", { name: "Your household", exact: true }).waitFor({ timeout: WORLD_MS });
   await page.getByRole("link", { name: "View financial statements" }).click();
   await page.getByText("USD mortgage reconciliation", { exact: true }).waitFor();
-  const statementCard = page.locator("#household-statements");
-  assert.equal(await statementCard.evaluate((card) => card.nextElementSibling.textContent),
+  const financeCard = page.locator("#household-finances");
+  assert.equal(await financeCard.evaluate((card) => card.nextElementSibling.textContent),
     "The basket: its credit, and what its wheel did");
+  const statementCard = financeCard.locator("#household-statements");
   assert.ok(await statementCard.locator(".financial-statement-table").evaluateAll(
     (tables) => tables.length === 4 && tables.every((table) => table.scrollWidth <= table.clientWidth)),
   "all statement columns fit on desktop");
@@ -87,10 +88,17 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   assert.equal(book.opening_cash, "35000000000");
   assert.equal(book.closing, "0");
   assert.equal(book.penalty, "0");
-  const picker = page.getByLabel("household finances");
+  const charts = ["Debt remaining (USD)", "Net worth including property (USD)"]
+    .map((title) => financeCard.locator("figure", { hasText: title }));
+  for (const chart of charts) assert.ok(await chart.locator("path.line").count() >= 2);
+  const paths = () => Promise.all(charts.map((chart) => chart.locator("path.line").first().getAttribute("d")));
+  const initialPaths = await paths();
+  const picker = financeCard.getByLabel("household finances");
   await picker.selectOption("0/debtor/0");
-  await page.getByRole("heading", { name: "0/debtor/0", exact: true }).waitFor({ timeout: DAY_MS });
+  await financeCard.getByRole("heading", { name: "0/debtor/0", exact: true }).waitFor({ timeout: DAY_MS });
   assert.equal(await picker.inputValue(), "0/debtor/0");
+  assert.notEqual(await page.evaluate(() => globalThis.savings.books.selected.statement.buck.opening_cash), book.opening_cash);
+  assert.notDeepEqual(await paths(), initialPaths);
   await picker.selectOption("0/debtor/featured");
   await page.getByRole("heading", { name: "Your household", exact: true }).waitFor({ timeout: DAY_MS });
   assert.deepEqual(errors, []);

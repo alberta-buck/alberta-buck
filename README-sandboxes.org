@@ -158,9 +158,9 @@ back BUCK. The local Savings defaults use zero closing fees and assume
 mortgage prepayments are made in penalty-free windows. The household
 still pays its modeled insurance and trades at market execution prices.
 
-In =Household finances=, select an agent to see its debt and net worth
-against its conventional mortgage. Expand =Financial statements= in the
-wide chart column above the basket credit charts to see
+In =Household finances=, above the basket credit charts, select an agent
+to see its debt and net worth against its conventional mortgage. Expand
+=Financial statements= in the same card to see
 the balance sheet, income and expenses, the USD mortgage reconciliation,
 and cash flows from arrival. Opening savings in a profile fund the
 simulated agent. The separate =Your savings= wallet holds any deposits

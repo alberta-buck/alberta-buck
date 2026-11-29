@@ -227,9 +227,8 @@ export function mountSavings(ctx) {
   const borrowerTitle = h("h4", {});
   const borrowerDetails = h("div", {});
   const borrowerBooks = householdStatementView();
-  const statementHousehold = h("p", { class: "hint" });
-  const statementCard = h("details", { class: "card household-statements", id: "household-statements", hidden: true },
-    h("summary", {}, "Financial statements"), statementHousehold, borrowerBooks.element);
+  const statementDetails = h("details", { id: "household-statements" },
+    h("summary", {}, "Financial statements"), borrowerBooks.element);
   const booksStatus = h("p", { class: "hint", role: "status" });
   const financesSelector = h("select", { "aria-label": "household finances", onchange: () => {
     S.books.selection += 1;
@@ -245,9 +244,11 @@ export function mountSavings(ctx) {
     { label: "BUCK household", color: S1 }, { label: "Conventional household", color: S4, dash: true },
   ] });
   const reportBox = h("div", { hidden: true }, borrowerTitle, borrowerDetails,
-    h("p", {}, h("a", { href: "#household-statements", onclick: () => { statementCard.open = true; } },
-      "View financial statements")), borrowerChart.el, worthChart.el);
-  const borrowerCard = h("div", { class: "card", hidden: true }, h("h3", {}, "Household finances"),
+    h("p", {}, h("a", { href: "#household-statements", onclick: () => { statementDetails.open = true; } },
+      "View financial statements")),
+    h("div", { class: "chart-grid" }, borrowerChart.el, worthChart.el), statementDetails);
+  const borrowerCard = h("section", { class: "card", id: "household-finances", hidden: true },
+    h("h3", {}, "Household finances"),
     h("div", { class: "row" }, h("label", { class: "field" }, h("span", { class: "field-label" }, "Household"), financesSelector),
       h("button", { type: "button", onclick: () => {
         worldSettings.open = true;
@@ -367,14 +368,14 @@ export function mountSavings(ctx) {
       "world of their own: ", h("a", { href: "https://sandbox.albertabuck.ca/" }, "sandbox.albertabuck.ca"), ".")
       : null,
     h("div", { class: "cols savings-cols" },
-      h("div", { class: "stack" }, worldCard, borrowerCard, walletCard, householdCard),
+      h("div", { class: "stack" }, worldCard, walletCard, householdCard),
       h("div", { class: "stack" },
         forecastBox, rebalancesBox,
         h("div", { class: "chart-grid" }, charts.buck.el, charts.index.el, charts.wheel.el, charts.k.el),
         h("h3", { class: "grid-title" }, "Households: refinancing and investing"),
         h("div", { class: "chart-grid" }, charts.householdNet.el, charts.householdMortgage.el,
           charts.householdFlows.el, charts.householdBasket.el),
-        statementCard,
+        borrowerCard,
         h("h3", { class: "grid-title" }, "The basket: its credit, and what its wheel did"),
         h("div", { class: "chart-grid" }, charts.credit.el, charts.machineSteps.el),
         leanTitle,
@@ -908,13 +909,12 @@ export function mountSavings(ctx) {
     booksStatus.textContent = error || (selected?.statement ? "" : roster.length || day < 0
       ? "Waiting for household records." : "No households have arrived.");
     booksStatus.hidden = !booksStatus.textContent;
-    reportBox.hidden = statementCard.hidden = !selected?.statement;
+    reportBox.hidden = !selected?.statement;
     if (reportBox.hidden) return;
     const { property, mortgage, income, apr } = selected.profile;
     const mark = selected.statement;
     const amount = (raw) => Number(raw) / 1e6;
     borrowerTitle.textContent = roster.find((m) => m.member === selected.member)?.label ?? selected.member;
-    statementHousehold.textContent = borrowerTitle.textContent;
     fill(borrowerDetails, h("p", { class: "hint" },
       `Arrived on day ${selected.arrived}. ${dollars(amount(property))} property, ${dollars(amount(mortgage))} opening mortgage `
       + `at ${pct2(apr * 100)}, ${dollars(amount(income))} annual income.`),
