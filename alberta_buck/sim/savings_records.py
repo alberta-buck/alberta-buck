@@ -15,6 +15,7 @@ def record_frame(frame):
         "eq_liquidity": int(sv["Q"]), "eq_headroom": int(sv["H"]), "eq_unpaid_relief": int(sv["relief"]),
         "eq_hold": frame.get("eq_hold"), "eq_w": frame.get("eq_w"), "eq_lean": frame.get("eq_lean"),
         "eq_decl": frame["eq_decl"],
+        **({"basket_lending": frame["basket_lending"]} if "basket_lending" in frame else {}),
         "households": {key: int(value) for key, value in (frame["households"] or {}).items()
                        if key in ("nw", "hypo", "drawn", "basket", "basket_mark", "cash", "mortgage",
                                   "active", "exited")},

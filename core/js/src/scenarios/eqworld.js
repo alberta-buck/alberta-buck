@@ -106,6 +106,37 @@ export const MACHINE = {
   settle: 601,                 // seconds for the pools' averages to take in a trade
 };
 
+const LENDING = {
+  lend_cap_bp: 1500, idle_floor_bp: 6000, amm_cap_bp: 500, lending_lltv_bp: 8000,
+  lending_base_rate_bp: 200, lending_slope1_bp: 800, lending_slope2_bp: 5000, lending_kink_bp: 8000,
+};
+
+async function deployLending(session, artifacts, { basket, buck, tokens, bind, gas, settings }) {
+  const deploy = (name, args = []) => session.deploy(artifacts(name), args, { name, gas });
+  const bp = (key) => BigInt(settings[key] ?? LENDING[key]);
+  const governor = session.account.address;
+  const morpho = await deploy("MiniMorpho");
+  await bind(morpho.address, true, "eq:bind:lending");
+  const irm = await deploy("KinkIrm", ["base_rate", "slope1", "slope2", "kink"]
+    .map((name) => bp(`lending_${name}_bp`) * 10n ** 14n));
+  const sleeve = await deploy("MorphoLendingSleeve", [morpho.address, basket.address, governor]);
+  const window = await session.call(basket, "twapWindow"), markets = [];
+  for (const token of tokens) {
+    const t0 = await session.call(token.poolBuck, "token0");
+    const oracle = await deploy("TwapOracleAdapter", [token.poolBuck.address,
+      t0.toLowerCase() === buck.address.toLowerCase(), window]);
+    const market = { loanToken: token.erc20.address, collateralToken: buck.address, oracle: oracle.address,
+      irm: irm.address, lltv: bp("lending_lltv_bp") * 10n ** 14n };
+    await session.send(morpho, "createMarket", [market], { tag: `eq:lending.market:${token.sym}` });
+    await session.send(sleeve, "registerMarket", [market], { tag: `eq:lending.register:${token.sym}` });
+    markets.push(market);
+  }
+  await session.send(basket, "setLendingSleeve", [sleeve.address,
+    { lendCapBp: bp("lend_cap_bp"), idleFloorBp: bp("idle_floor_bp"), ammCapBp: bp("amm_cap_bp") }],
+  { tag: "eq:lending.attach" });
+  return { morpho, sleeve, markets };
+}
+
 /** Integer square root (Newton), for the unwind's impact cap. */
 function isqrt(n) {
   if (n < 2n) return n;
@@ -131,6 +162,7 @@ function isqrt(n) {
  * @param opts.withDesk use the household economy's funded desk and opening
  * @param opts.bootstrapDeposits ordered [{token, amount}] seed deposits in TOKEN base units
  * @param opts.beforeFirstDeposit optional read-only callback for a bootstrap diagnostic
+ * @param opts.lending optional MiniMorpho settings in basis points (omit to keep lending disabled)
  * @param opts.feedSeed / opts.stepBp / opts.feedDays  the reference walks
  * @param opts.feeds      given reference paths instead: [constituent][day] -> USDC base units
  *                        per whole TOKEN (BigInt)
@@ -385,6 +417,8 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
     params[0] = params[1] = 0;
     await session.send(basket, "setEquityParams", [params], { tag: "eq:zeroWalletReserve" });
   }
+  const lending = opts.lending ? await deployLending(session, artifacts,
+    { basket, buck, tokens, bind, gas, settings: opts.lending }) : null;
   await session.send(basket, "setWheel", [wheel.address], { tag: "eq:setWheel" });
   if (opts.controllerHorizon !== undefined || opts.turnSeconds !== undefined) {
     const dt = Number(await session.call(kctrl, "dT"));
@@ -569,7 +603,7 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   if (feeds.length !== tokens.length) throw new Error("opts.feeds needs one price path per constituent");
 
   Object.assign(world, {
-    v3f, basket, usdc, simlp, tokens, poolUB, router, weth, permit2, swapGuard, feeds,
+    v3f, basket, usdc, simlp, tokens, poolUB, router, weth, permit2, swapGuard, feeds, lending,
     fees: FEES, series: [], _proxies: new Map(),
     receipts: bootstrapDeposits.length,
     basketKind: kind,

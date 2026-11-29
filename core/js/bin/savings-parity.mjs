@@ -111,6 +111,7 @@ for (let i = 0; i < days; i++) {
     .filter((member) => member.ledger.at(-1)?.statement)
     .map((member) => [member.member, member.ledger.at(-1).statement.mortgage]));
   rows.push({ day: f.day, reference: f.refUsd, households, conventional_mortgages,
+    basket_lending: f.basket_lending ?? null,
     money: { k: f.buckK, basket_value: f.basketVal, supply: f.supply,
       share_price: f.sv.sp, basket_lien: f.sv.L } });
   if (record) {
@@ -142,7 +143,8 @@ const recordMeta = record ? {
     return counts;
   }, {}),
   contracts: Object.fromEntries(Object.entries({ buck: world.world.buck, basket, wheel, kctrl,
-    credit: world.world.credit, jubilee: world.world.net.fund, desk: machine.desk })
+    credit: world.world.credit, jubilee: world.world.net.fund, desk: machine.desk,
+    lending_morpho: world.world.lending?.morpho, lending_sleeve: world.world.lending?.sleeve })
     .filter(([, contract]) => contract).map(([name, contract]) => [name, { address: contract.address }])),
 } : undefined;
 writeFileSync(output, JSON.stringify({ opening, boot_actions: bootActions, frames: rows,

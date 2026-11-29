@@ -166,6 +166,11 @@ class Deployment:
     pair_signals: Any = None
     pair_policy: Any = None
     monetary_policy: Any = None
+    lending_morpho: Any = None
+    lending_irm: Any = None
+    lending_sleeve: Any = None
+    lending_oracles: list = field(default_factory=list)
+    lending_markets: list = field(default_factory=list)
     deposited_topic: bytes = DEPOSITED_TOPIC
     redeemed_topic: bytes = REDEEMED_TOPIC
 

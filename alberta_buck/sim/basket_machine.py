@@ -65,6 +65,16 @@ DEFAULTS = {
     "refresh_top_bp": 9950,
     "zero_wallet_reserve": True,
     "portfolio_limits": True,
+    # Protected lending facility (MiniMorpho + MorphoLendingSleeve + capped AMM sleeve).
+    "lending_enabled": False,
+    "lend_cap_bp": 1500,
+    "idle_floor_bp": 6000,
+    "amm_cap_bp": 500,
+    "lending_lltv_bp": 8000,
+    "lending_base_rate_bp": 200,
+    "lending_slope1_bp": 800,
+    "lending_slope2_bp": 5000,
+    "lending_kink_bp": 8000,
 }
 ENVIRONMENT = {"interval": "SIM_MACHINE_INTERVAL", "max_age": "SIM_MACHINE_MAX_AGE", "dt_max": "SIM_MACHINE_DT_MAX",
                "leash_bp": "SIM_MACHINE_LEASH_BP", "tilt": "SIM_MACHINE_TILT", "lean_cap_bp": "SIM_MACHINE_LEAN_CAP_BP",
@@ -91,6 +101,11 @@ def settings(given=None) -> dict:
     out.update(given or {})
     if out["rebalance_mode"] not in REBALANCE_MODES:
         raise ValueError(f"machine.rebalance_mode must be one of {REBALANCE_MODES}")
+    enabled = out["lending_enabled"]
+    if isinstance(enabled, str) and enabled in ("true", "false"):
+        out["lending_enabled"] = enabled == "true"
+    elif not isinstance(enabled, bool):
+        raise ValueError("machine.lending_enabled must be true or false")
     return out
 
 
@@ -268,6 +283,56 @@ def book_receipt(d, receipt, ctr) -> None:
             ctr[f"wh_eq_{name}_n"] = ctr.get(f"wh_eq_{name}_n", 0) + 1
 
 
+def lending_frame(d):
+    """At the daily close: native TOKEN amounts and BUCK buffer amounts, in base units."""
+    b = d.basket.functions
+    inventory = [dict(zip(("idle", "lent", "recoverable", "amm"), map(str, b.constituentInventory(i).call()),
+                          strict=True)) for i in range(len(d.tokens))]
+    buffer = dict(zip(("cash", "target", "debt", "limit"), map(str, b.creditBuffer().call()), strict=True))
+    return {"inventory": inventory, "buffer": buffer}
+
+
+def _wire_lending(d, s, twap_window: int) -> None:
+    """Deploy MiniMorpho, KinkIrm, per-constituent TwapOracleAdapters, and MorphoLendingSleeve,
+    register all constituent TOKEN/BUCK markets, and attach the sleeve to the basket."""
+    from alberta_buck.sim import identity as idmod
+
+    chain, gov, basket, buck = d.chain, d.gov, d.basket, d.buck
+    morpho = chain.deploy("MiniMorpho")
+    idmod.bind_as_operator(chain, d.reg, morpho.address, True, True)
+    irm = chain.deploy(
+        "KinkIrm",
+        int(s["lending_base_rate_bp"]) * 10**14,
+        int(s["lending_slope1_bp"]) * 10**14,
+        int(s["lending_slope2_bp"]) * 10**14,
+        int(s["lending_kink_bp"]) * 10**14,
+    )
+    sleeve = chain.deploy("MorphoLendingSleeve", morpho.address, basket.address, gov)
+    lltv = int(s["lending_lltv_bp"]) * 10**14
+    oracles, markets = [], []
+    for i, token in enumerate(d.tokens):
+        pool_addr = d.pool_buck[i]
+        buck_is_token0 = int(buck.address, 16) < int(token.address, 16)
+        oracle = chain.deploy("TwapOracleAdapter", pool_addr, buck_is_token0, int(twap_window))
+        mp = (token.address, buck.address, oracle.address, irm.address, lltv)
+        chain.send(morpho.functions.createMarket(mp))
+        chain.send(sleeve.functions.registerMarket(mp), sender=gov)
+        oracles.append(oracle)
+        markets.append(mp)
+    chain.send(
+        basket.functions.setLendingSleeve(
+            sleeve.address,
+            (int(s["lend_cap_bp"]), int(s["idle_floor_bp"]), int(s["amm_cap_bp"])),
+        ),
+        sender=gov,
+    )
+    d.lending_morpho = morpho
+    d.lending_irm = irm
+    d.lending_sleeve = sleeve
+    d.lending_oracles = oracles
+    d.lending_markets = markets
+
+
 def activate(d, given=None, turn_seconds=0) -> None:
     """Put the machine in place. `turn_seconds` is the world's own step: the time between two
     turns of its wheel, which K must be able to integrate over."""
@@ -366,6 +431,8 @@ def activate(d, given=None, turn_seconds=0) -> None:
         params = list(basket.functions.eq().call())
         params[:2] = [0, 0]  # floorBp and flowZx100 together determine the reserve
         chain.send(basket.functions.setEquityParams(tuple(params)), sender=gov)
+    if s.get("lending_enabled"):
+        _wire_lending(d, s, window)
     chain.send(wheel.functions.setController(d.kctrl.address), sender=gov)
     d.venue, d.signals, d.pair_signals, d.pair_policy = venue, signals, observer, policy
     d.equity_upkeep = response

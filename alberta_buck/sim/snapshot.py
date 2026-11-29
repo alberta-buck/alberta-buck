@@ -203,6 +203,9 @@ def _eqsave_frame(d, ctr) -> dict:
             f["eq_lean"] = targets_bp(d)
         except Exception:
             pass
+    if getattr(d, "lending_sleeve", None) is not None:
+        from alberta_buck.sim.basket_machine import lending_frame
+        f["basket_lending"] = lending_frame(d)
     if p_low and all(p_low) and f["eq_decl"]:
         st = d.__dict__.setdefault("_eqsave", {})
         if "p0" not in st:

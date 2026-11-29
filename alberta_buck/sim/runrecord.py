@@ -154,6 +154,7 @@ def frame_record(flat: dict, tokens) -> dict:
         "day": flat["day"],
         "block": net.get("block"),
         **({"wheel_revenue": flat["wheel_revenue"]} if "wheel_revenue" in flat else {}),
+        **({"basket_lending": flat["basket_lending"]} if "basket_lending" in flat else {}),
         **({"startup": {**startup, "share_price": _ratio(startup["share_price"])}} if startup is not None else {}),
         "control": dict(k=_ratio(flat.get("buckK")), bvib=_ratio(flat.get("basketVal")),
                         bvib_nominal=_ratio(flat.get("basketValNominal")),

@@ -179,6 +179,13 @@ export class SavingsWorld {
     this.openingDebtor = borrower ? { ...borrowerSettings(borrower, sets["scenario.custom_borrower"]),
       pay_day: 1, divest_rate: 0 } : null;
     this.rebalanceMode = sets["machine.rebalance_mode"] ?? "motion";
+    const lendingEnabled = sets["machine.lending_enabled"] ?? false;
+    if (![true, false, "true", "false"].includes(lendingEnabled)) {
+      throw new Error("machine.lending_enabled must be true or false");
+    }
+    this.lending = lendingEnabled === true || lendingEnabled === "true" ? Object.fromEntries(Object.entries(sets)
+      .filter(([key]) => /^machine\.(?:lending_.*_bp|lend_cap_bp|idle_floor_bp|amm_cap_bp)$/.test(key))
+      .map(([key, value]) => [key.slice("machine.".length), value])) : null;
     this.day = 0;
     this.seed = Number(sets["scenario.seed"] ?? 41404) || 41404;
     this.priceTape = prices ? savingsPriceTape(prices, this.priceMode, sets, this.seed) : null;
@@ -210,6 +217,7 @@ export class SavingsWorld {
       identity: this.identity, urArtifact: this.urArtifact, rng: this.rng, basket: "machine",
       feedSeed: this.seed, bootstrapDeposits: this.bootstrapDeposits, beforeFirstDeposit,
       turnSeconds: Math.floor(DAY / this.ticksPerDay), withDesk: true, rebalanceMode: this.rebalanceMode,
+      lending: this.lending,
       ...deployment, ...given });
     if (firstTickTimestamp !== undefined) w.householdEpoch = firstTickTimestamp;
     w.householdCloseMarks = true;
@@ -291,6 +299,14 @@ export class SavingsWorld {
       shk_bought_usd: this.shock.boughtUsd, shk_sold_usd: this.shock.soldUsd, shk_active: this.shock.active,
       wh_turns: this.keeper.turns, wh_work: Number(this.keeper.work), wh_settled: this.keeper.settled,
     };
+    if (w.lending) {
+      const inventory = await Promise.all(w.tokens.map(async (_, i) => {
+        const [idle, lent, recoverable, amm] = (await s.call(b, "constituentInventory", [BigInt(i)])).map(String);
+        return { idle, lent, recoverable, amm };
+      }));
+      const [cash, target, debt, limit] = (await s.call(b, "creditBuffer")).map(String);
+      frame.basket_lending = { inventory, buffer: { cash, target, debt, limit } };
+    }
     try { frame.eq_signal_raw = String(await s.call(w.machine.parity, "rawValue")); } catch { /* no sample yet */ }
     try {
       frame.eq_w = (await s.call(b, "responseWeightsBp")).map(Number);

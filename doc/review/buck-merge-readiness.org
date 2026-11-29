@@ -1576,8 +1576,9 @@ deterministic Morpho Blue-compatible contract suite under
      standard Cancun opcodes, so bytecode runs identically in Foundry,
      =pyrevm=, and =webevm=.
 5. =src/basket/MorphoLendingSleeve.sol= — Implements =ILendingSleeve=
-   for =MiniMorpho= (and is ABI-compatible with mainnet Morpho Blue
-   via a thin wrapper).
+   for =MiniMorpho=. The local Morpho Blue source uses the same virtual
+   share and asset offsets, but its entry points differ. A production
+   adapter would need to be qualified against that ABI separately.
 6. =src/basket/BuckBasketLending.sol= (or a new upkeep/exit facet pair
    for =BuckBasketEquity=):
    - Integrates =ILendingSleeve= into =_gross=, =_equity=,
@@ -1609,10 +1610,57 @@ deterministic Morpho Blue-compatible contract suite under
     compatibility with =IBuckBasketPosition= and =IBasketUpkeep=
     through real Uniswap V3 pools and =MiniMorpho=.
 - [ ] *Phase 3 — Python / pyrevm / webevm parity*:
-  - Wire =MiniMorpho= deployment and a synthetic borrower/liquidator
-    agent into =alberta_buck/sim/deploy.py= and =economy.py= behind a
-    scenario toggle (=basket.lending_enabled=).
+  - Enable the optional sleeve on both deployers with
+    =machine.lending_enabled=true= and capture the inventory and BUCK
+    buffer as =basket_lending= in the daily frames. The matched Savings
+    driver accepts =--lending=.
+  - Wire a synthetic borrower and liquidator on matched inputs. Compare
+    accrued, repaid, and written-down TOKEN claims to the analytical model.
   - Run 30-day matched ledger parity between =pyrevm= and =webevm=
     (and compare against =basket_facility.py= analytical bounds).
   - Update the Savings dashboard to surface =constituentInventory=
     (idle / lent / AMM) and =creditBuffer= alongside existing metrics.
+
+*** Deployment and first matched replay checkpoint
+
+The first pyrevm smoke reverted deploying =BuckBasketEquity=. The
+original lending build had a 25,771-byte shell and a 26,511-byte upkeep
+facet, including when lending was disabled. Moving receipt settlement
+into the existing exit facet and shared marks, credit and allocation
+logic into the existing linked libraries brought the shell to 24,236
+bytes and the canonical upkeep to 24,501 bytes under the 24,576-byte
+runtime limit. The storage-layout pin and distribution checks pass.
+The separate research =BasketUpkeepSignalSizing= artifact still exceeds
+that limit. The production optimizer and EVM limits stayed in place.
+
+On a partial exit, the liquid slice of a lending claim joins the payout
+directly. A request that needs more than a market can release reverts
+atomically instead of retiring shares against less TOKEN. Transferable
+lending claims and proportional credit retirement on a stressed exit
+still need an implementation and matched accounting evidence. The
+Foundry end-to-end test covers the locked exit and a successful exit
+after repayment. The 26 focused Python and 14 WebEVM/model tests pass.
+The ordinary replay still agrees on the opening wheel across 21
+transactions.
+
+Both EVMs booted lending-enabled and completed day zero with positive
+lending balances for all five TOKENs. The close was roughly 80% idle,
+15% lent and 5% in AMM positions. The AMM telemetry is an estimate
+from LP marks. The cap applies to placing queued TOKEN deposits.
+Enforcing it on every rebalancing purchase requires a separate check
+of the actual TOKEN quantities. These runs have no synthetic borrowers
+and the default basket cash target is zero, so they do not validate
+borrowing revenue or the analytical 5% BUCK buffer. The opening receipt still
+differs by 30.846092 BUCK, the previously documented first LABR receipt
+gap. The pool token order is opposite and the normalized ticks are
+-290260 and -290259. The first deposits also land 576 seconds apart.
+Fix the opening mark and clock before requiring
+exact 30-day economy ledger equality. Use a controlled borrow, accrue,
+repay and liquidation replay to qualify the lending path independently
+of that opening drift.
+
+#+begin_src sh
+python -m alberta_buck.sim.savings_parity --days 1 --check-opening-wheel
+python -m alberta_buck.sim.savings_parity --days 1 --lending \
+  --output build/sim/basket-lending-facility-day1.json
+#+end_src

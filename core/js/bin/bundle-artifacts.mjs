@@ -55,6 +55,7 @@ export const NEEDED = [
   "BasketDesk",
   "OuterBandDeskPolicy",
   "BasketMachineWheel",
+  "MiniMorpho", "KinkIrm", "TwapOracleAdapter", "MorphoLendingSleeve",
 ];
 
 // The sandbox: no test harnesses. The corrected Buck stack is under migration; including

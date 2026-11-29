@@ -21,11 +21,13 @@ OPENING_FIELDS = {
 }
 
 
-def replay_inputs(days, seed):
+def replay_inputs(days, seed, *, lending=False):
     """Resolve one price tape and opening cohort for both EVMs."""
     # This parity fixture compares the bootstrap shared with WebEVM.
     settings = [f"scenario.days={days}", f"scenario.seed={seed}", "scenario.startup_days=0",
                 *(f"{POP}.initial_{role}s=1" for role in ("debtor", "saver", "investor"))]
+    if lending:
+        settings.append("machine.lending_enabled=true")
     exp = experiment.load(ECONOMY, settings)
     scenario = experiment.build(exp)
     prices = scenario.prices.series
@@ -54,6 +56,8 @@ def replay_inputs(days, seed):
         },
     }
     spec["price_digest"] = hashlib.sha256(json.dumps(spec["prices"], sort_keys=True).encode()).hexdigest()
+    if lending:
+        spec["sets"]["machine.lending_enabled"] = True
     return scenario, spec
 
 
@@ -154,6 +158,7 @@ def python_frame(frame):
         },
         "conventional_mortgages": {agent["member"]: agent["statement"]["mortgage"]
                                    for agent in frame["octl"] if agent.get("statement")},
+        "basket_lending": frame.get("basket_lending"),
     }
 
 
@@ -167,6 +172,14 @@ def first_difference(left, right, path=""):
             if difference is not None:
                 return difference
         return None
+    if isinstance(left, list) and isinstance(right, list):
+        if len(left) != len(right):
+            return f"{path}.length", len(left), len(right)
+        for i, (expected, observed) in enumerate(zip(left, right, strict=True)):
+            difference = first_difference(expected, observed, f"{path}[{i}]")
+            if difference is not None:
+                return difference
+        return None
     if left != right:
         return path, left, right
     return None
@@ -177,7 +190,7 @@ def compare(python, javascript):
         print(f"Frame count differs: pyrevm={len(python)}, WebEVM={len(javascript)}")
         return 1
     status = 0
-    for section in ("day", "reference", "households", "conventional_mortgages", "money"):
+    for section in ("day", "reference", "households", "conventional_mortgages", "money", "basket_lending"):
         for expected, observed in zip(python, javascript, strict=True):
             difference = first_difference(expected[section], observed[section], section)
             if difference is not None:
@@ -223,13 +236,16 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="optional JSON evidence with opening actions and close frames")
     parser.add_argument("--check-opening-wheel", action="store_true",
                         help="require matching bootstrap wheel work, separate from exact ledger parity")
+    parser.add_argument("--lending", action="store_true", help="enable the TOKEN lending sleeve in both worlds")
     parser.add_argument("--records", type=Path, help="write dashboard records for both runtimes")
-    parser.add_argument("--record-prefix", default="economy-parity", help="prefix for the two run IDs")
+    parser.add_argument("--record-prefix", help="prefix for the two run IDs")
     args = parser.parse_args(argv)
     if not 1 <= args.days <= 30:
         parser.error("--days must be between 1 and 30")
     if not 1 <= args.seed <= 2**53 - 1:
         parser.error("--seed must be a positive JavaScript-safe integer")
+    if args.record_prefix is None:
+        args.record_prefix = "economy-lending-parity" if args.lending else "economy-parity"
     if args.records is not None and not args.record_prefix.replace("-", "").isalnum():
         parser.error("--record-prefix must contain letters, digits or hyphens")
 
@@ -237,7 +253,7 @@ def main(argv=None):
     from alberta_buck.sim.pyrevm_backend import PyrevmAnvil
     from alberta_buck.sim.chain import Journal
 
-    scenario, spec = replay_inputs(args.days, args.seed)
+    scenario, spec = replay_inputs(args.days, args.seed, lending=args.lending)
     recorder = None
     js_id = f"{args.record_prefix}-webevm"
     if args.records is not None:
