@@ -9,7 +9,7 @@
 // own clock, its own key.
 
 import { lineChart } from "./chart.js";
-import { fill, h, prefs } from "./dom.js";
+import { fill, h, parseAmount, prefs } from "./dom.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
 import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS } from "../../../src/scenarios/savings-presets.js";
@@ -52,7 +52,7 @@ export function mountSavings(ctx) {
   const S = {
     base: null, sid: null, sets: {}, link: null, info: null, saver: null,
     rows: [], status: null, holdings: null, reading: false, drawQueued: false, readTimer: null,
-    started: false,
+    started: false, walletGeneration: 0, walletBusy: false,
   };
   ctx.savings = S;
   globalThis.savings = S;            // for the curious, in the console
@@ -129,7 +129,6 @@ export function mountSavings(ctx) {
     sineFields.hidden = !S.local || pricesSel.value !== "sine";
   }
   const borrowerSel = h("select", { "aria-label": "Additional simulated household", onchange: () => drawBorrowerSettings() },
-    h("option", { value: "" }, "Population only"),
     ...Object.entries(SAVINGS_BORROWERS).map(([key, preset]) => h("option", { value: key }, preset.label)));
   const borrowerField = priceField("Additional simulated household", borrowerSel);
   const customInputs = Object.fromEntries(Object.entries(CUSTOM_BORROWER_FIELDS).map(([key, field]) =>
@@ -139,7 +138,7 @@ export function mountSavings(ctx) {
     h("legend", {}, "Custom household opening finances"),
     h("div", { class: "row" }, Object.entries(CUSTOM_BORROWER_FIELDS)
       .map(([key, field]) => priceField(field.label, customInputs[key]))),
-    h("p", { class: "hint" }, "The custom household starts with this cash in its own account and follows the simulation’s household policy."));
+    h("p", { class: "hint" }, "The household starts with this cash in the account shown under Your savings wallet."));
   function drawBorrowerSettings() {
     customFields.hidden = !S.local || borrowerSel.value !== "custom";
   }
@@ -213,6 +212,7 @@ export function mountSavings(ctx) {
   const saveUsd = h("input", { type: "number", min: "1", step: "any", value: "10000", "aria-label": "dollars to save",
                                dataset: { key: "savings:usd" } });
   const tokenSel = h("select", { "aria-label": "token to save in", dataset: { key: "savings:token" } });
+  const tokenField = priceField("In", tokenSel);
   const saveBtn = h("button", { type: "button", class: "primary", onclick: () => save() }, "Save");
   const keyLine = h("p", { class: "hint" });
   const receiptsBox = h("div", {});
@@ -270,14 +270,16 @@ export function mountSavings(ctx) {
       "before its first redemption: only identities may hold BUCK."],
   };
   const howLine = h("p", { class: "hint" }, HOW.equity);
+  const walletScope = h("p", { class: "hint" });
+  const walletStatus = h("p", { class: "hint", hidden: true });
   const walletCard = h("div", { class: "card" },
     h("div", { class: "card-head" }, h("h2", {}, "Your savings wallet")),
-    h("p", { class: "hint" }, "Make your own deposits and withdrawals with simulated funds. This wallet has its own balances and receipts, separate from the automated households."),
+    walletScope,
     keyLine,
     h("div", { class: "row" },
       h("label", { class: "field" }, h("span", { class: "field-label" }, "Save (USD)"), saveUsd),
-      h("label", { class: "field" }, h("span", { class: "field-label" }, "In"), tokenSel), saveBtn),
-    howLine,
+      tokenField, saveBtn),
+    howLine, walletStatus,
     receiptsBox, balancesBox);
 
   // ---- the charts --------------------------------------------------------
@@ -416,8 +418,7 @@ export function mountSavings(ctx) {
   function forgetWorld() {
     S.rows = [];
     S.info = null;
-    S.saver = null;
-    S.holdings = null;
+    clearWallet();
     clearPriceViews();
     clearHouseholdBooks();
     keepReceipts([]);
@@ -433,12 +434,17 @@ export function mountSavings(ctx) {
     return op(paused ? "Running the world" : "Pausing the world", { op: paused ? "resume" : "pause" });
   }
 
+  function clearWallet() {
+    clearTimeout(S.readTimer);
+    Object.assign(S, { saver: null, holdings: null, reading: false, walletBusy: false,
+      walletGeneration: S.walletGeneration + 1 });
+  }
+
   function connect(worldSettings) {
     S.link?.close();
     S.rows = [];
     S.info = null;
-    S.saver = null;
-    S.holdings = null;
+    clearWallet();
     clearPriceViews();
     clearHouseholdBooks();
     S.commodity = [];
@@ -457,12 +463,17 @@ export function mountSavings(ctx) {
     S.sid = q.get("world") || prefs.get("savings:sid", "") || newSid();
     prefs.set("savings:sid", S.sid);
     S.sets = { ...(worldSettings ?? jsonPref("savings:sets", {})) };
+    if (S.local) S.sets["scenario.borrower"] ||= "custom";
     if (S.local && !worldSettings) {
       // Opening the tab starts with the historical tape even after a previous experiment.
       delete S.sets["scenario.prices"];
       delete S.sets["scenario.price_noise_pct"];
     }
     borrowerField.hidden = !S.local;
+    tokenField.hidden = S.local;
+    walletScope.textContent = S.local
+      ? "Use the selected opening household’s USD cash to buy BUCK and save it in the basket."
+      : "Make deposits and withdrawals from your own simulated wallet.";
     rebalanceSel.value = S.sets["machine.rebalance_mode"] ?? "motion";
     cycleOption.hidden = cycleOption.disabled = !S.local;
     sineOption.hidden = sineOption.disabled = !S.local;
@@ -496,7 +507,7 @@ export function mountSavings(ctx) {
     u.searchParams.set("tab", "savings");
     if (!ctx.sameOrigin) u.searchParams.set("sim", S.base);
     u.searchParams.set("world", S.sid);
-    fill(newWorldHint, S.local ? "An additional household joins the simulated population when you start a new world. BUCK credit charges modeled insurance. Closing fees are zero and mortgage prepayments assume a penalty-free window."
+    fill(newWorldHint, S.local ? "Start a new world to replace the featured household and its wallet. The other simulated households use the population settings above."
       : "Start a new world to apply these settings. Anyone with the current world’s link can watch and steer it.");
     worldLink.hidden = S.local;
     worldLink.textContent = S.local ? "" : u.toString();
@@ -541,22 +552,25 @@ export function mountSavings(ctx) {
   }
 
   async function loadInfo() {
-    const link = S.link;
-    for (let i = 0; i < 60 && S.link === link; i++) {
+    const link = S.link, generation = S.walletGeneration;
+    for (let i = 0; i < 60 && S.walletGeneration === generation; i++) {
       try {
         const info = await link.call("sim_info");
-        if (S.link !== link) return;
+        if (S.walletGeneration !== generation) return;
         if (info && info.basket) {
           S.info = info;
-          const key = prefs.get("savings:key", "");
-          S.saver = new Saver({ link: S.link, info, key });
-          fill(howLine, HOW.equity);
+          if (!S.local) {
+            S.saver = new Saver({ link, info, key: prefs.get("savings:key", "") });
+            prefs.set("savings:key", S.saver.key);
+          }
+          fill(howLine, S.local
+            ? "Manual deposits use the household’s existing cash above its reserve. You control those receipts. They appear in the household charts and statements at the next daily close."
+            : HOW.equity);
           for (const [key, select] of Object.entries(householdSelects)) {
             select.value = String(info.households?.[key] ?? householdDefaults[key]);
           }
           ticksSel.value = String(info.ticks_per_day ?? S.sets["scenario.ticks_per_day"] ?? (S.local ? 4 : 2));
           if (prefs.get("savings:seconds", "") !== "") setPace();
-          prefs.set("savings:key", S.saver.key);
           buildCommodities();
           if (S.local) buildPriceViews();
           draw();
@@ -578,15 +592,19 @@ export function mountSavings(ctx) {
   setInterval(() => { if (!panel.hidden && S.link?.state === "live") pollStatus(); }, 4000);
 
   async function readHoldings() {
-    if (!S.saver || S.reading) return;
+    if (!S.info || S.reading || S.walletBusy) return;
+    const link = S.link, generation = S.walletGeneration;
     S.reading = true;
     try {
-      S.holdings = await S.saver.holdings(receipts().filter((r) => !r.redeemedDay).map((r) => r.id));
+      const holdings = S.local ? await link.call("sim_household_wallet")
+        : await S.saver.holdings(receipts().filter((r) => !r.redeemedDay).map((r) => r.id));
+      if (S.walletGeneration !== generation || S.walletBusy) return;
+      S.holdings = holdings;
       drawWallet();
     } catch (e) {
-      console.warn("savings: reading holdings", e);
+      if (S.walletGeneration === generation) console.warn("savings: reading holdings", e);
     } finally {
-      S.reading = false;
+      if (S.walletGeneration === generation) S.reading = false;
     }
   }
 
@@ -595,6 +613,12 @@ export function mountSavings(ctx) {
   const keepReceipts = (list) => prefs.set(receiptsKey(), JSON.stringify(list));
 
   async function save() {
+    if (S.local) {
+      let amount;
+      try { amount = parseAmount(saveUsd.value, "USD to save"); }
+      catch (e) { return ctx.say(e.message, "error"); }
+      return householdWalletAction("save", String(amount));
+    }
     const last = S.rows[S.rows.length - 1];
     if (!S.saver || !last) return ctx.say("The world is not ready yet.", "error");
     const dollarsIn = Number(saveUsd.value);
@@ -624,6 +648,30 @@ export function mountSavings(ctx) {
           + `${compact(Number(r.buckMinted) / 1e6)} BUCK.`));
     } finally {
       saveBtn.disabled = false;
+    }
+  }
+
+  async function householdWalletAction(action, amount) {
+    if (S.walletBusy || !S.holdings) return;
+    const link = S.link, generation = S.walletGeneration;
+    S.walletBusy = true;
+    drawWallet();
+    try {
+      await ctx.act(action === "redeem" ? `Redeeming receipt #${amount}`
+        : action === "retry" ? "Retrying the basket deposit" : "Buying BUCK and depositing it in the basket",
+      () => link.call("sim_household_wallet_action", [action, amount ?? null]), (result) => result.message);
+    } finally {
+      if (S.walletGeneration === generation) {
+        // A pre-action background read can still be in flight. Read the confirmed state after the command.
+        try {
+          const holdings = await link.call("sim_household_wallet");
+          if (S.walletGeneration === generation) S.holdings = holdings;
+        } catch { /* the next frame refreshes the wallet */ }
+        if (S.walletGeneration === generation) {
+          S.walletBusy = false;
+          drawWallet();
+        }
+      }
     }
   }
 
@@ -835,10 +883,13 @@ export function mountSavings(ctx) {
     borrowerCard.hidden = !S.local;
     const additionalHousehold = SAVINGS_BORROWERS[S.info?.borrower ?? S.sets["scenario.borrower"]];
     householdScope.textContent = additionalHousehold
-      ? `${additionalHousehold.label} joins the population at the start of this world and appears in the picker once its first statement is ready.`
-      : "This world starts with the configured debtors, savers, and investors. To try your own finances, add a custom household to the next world.";
+      ? `${additionalHousehold.label} joins the population at the start of this world. Your savings wallet always uses its account.`
+      : "The picker lists the simulated households in this world.";
     drawForecast();
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      drawWallet();
+      return;
+    }
     drawRebalances(rows);
     const xs = rows.map((r) => r.day);
     charts.buck.update(xs, [rows.map((r) => r.bu || null), rows.map((r) => r.bv || null)]);
@@ -967,6 +1018,8 @@ export function mountSavings(ctx) {
 
   function drawWallet() {
     const last = S.rows[S.rows.length - 1];
+    if (S.local) return drawHouseholdWallet(last);
+    walletStatus.hidden = true;
     if (!S.saver || !last) {
       keyLine.textContent = "Your key appears once the world is built.";
       saveBtn.disabled = true;
@@ -1042,6 +1095,48 @@ export function mountSavings(ctx) {
           const n = Number(b) / 10 ** t.decimals;
           return [h("dt", {}, t.symbol), h("dd", {}, `${compact(n, 4)} (${usd(n * prices(last, i).usdc)})`)];
         }))]);
+  }
+
+  function drawHouseholdWallet(last) {
+    const wallet = S.holdings;
+    saveBtn.disabled = !wallet || S.walletBusy || wallet.blocked || BigInt(wallet.available) <= 0n;
+    walletStatus.textContent = wallet?.retry ? "BUCK purchased. The basket deposit can be retried."
+      : wallet?.blocked ? "The household is finishing a transaction." : "";
+    walletStatus.hidden = !walletStatus.textContent;
+    if (!wallet || !last) {
+      keyLine.textContent = "Available after the household opens.";
+      fill(balancesBox);
+      fill(receiptsBox);
+      return;
+    }
+    const whole = (raw) => Number(raw) / 1e6;
+    keyLine.replaceChildren(`${wallet.label} account `, h("code", { title: wallet.owner },
+      `${wallet.owner.slice(0, 6)}…${wallet.owner.slice(-4)}`));
+    fill(balancesBox, h("dl", { class: "kv wallet" },
+      h("dt", {}, "Household USD"), h("dd", {}, usd(whole(wallet.cash))),
+      h("dt", {}, "USD available to save"), h("dd", {}, usd(whole(wallet.available))),
+      h("dt", {}, "BUCK in wallet"), h("dd", {}, `${bucks(whole(wallet.buck))} BUCK (${usd(whole(wallet.buck) * last.bu)})`)));
+    const blocks = wallet.receipts.map((rec) => {
+      const shares = BigInt(rec.shares), basis = BigInt(rec.basis);
+      const worth = shares ? equityWorth(shares, basis, { sp: last.sp, lam: last.lam, chg: last.chg }) : null;
+      const paid = [BigInt(rec.paid) > 0n ? `${bucks(whole(rec.paid))} BUCK` : null,
+        ...rec.inKind.map(([address, amount]) => {
+          const token = S.info.tokens.find((t) => t.address.toLowerCase() === address.toLowerCase());
+          return token ? `${compact(Number(amount) / 10 ** token.decimals)} ${token.symbol}` : null;
+        })].filter(Boolean);
+      return h("li", { class: `receipt${shares ? "" : " done"}` },
+        h("div", { class: "receipt-head" }, h("b", {}, `#${rec.id}`), ` Saved on day ${rec.day}`,
+          shares ? h("button", { type: "button", disabled: S.walletBusy || wallet.blocked,
+            onclick: () => householdWalletAction("redeem", rec.id) }, "Redeem") : null),
+        h("dl", { class: "kv" },
+          h("dt", {}, "USD spent"), h("dd", {}, usd(whole(rec.usd))),
+          shares ? [h("dt", {}, "Open basis"), h("dd", {}, `${bucks(whole(basis))} BUCK`)] : [],
+          worth ? [h("dt", {}, "Share mark"), h("dd", {}, `${bucks(whole(worth.claim))} BUCK`)] : [],
+          paid.length ? [h("dt", {}, "Paid to wallet"), h("dd", {}, paid.join(", "))] : []));
+    });
+    fill(receiptsBox, wallet.retry ? h("button", { type: "button", disabled: S.walletBusy,
+      onclick: () => householdWalletAction("retry") }, "Retry basket deposit") : null,
+    blocks.length ? h("ul", { class: "receipts" }, blocks) : h("p", { class: "empty" }, "No manual deposits yet."));
   }
 
   // Each TOKEN/BUCK pool's distance from its recent average (bp): the deposit guard's measure.

@@ -44,15 +44,24 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", JSON.stringify({
+    "scenario.ticks_per_day": 1,
+    "agents.HouseholdPopulationAgent.initial_debtors": 2,
+    "agents.HouseholdPopulationAgent.initial_savers": 0,
+    "agents.HouseholdPopulationAgent.initial_investors": 0,
+  })));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings`);
   const financeCard = page.locator("#household-finances");
-  await financeCard.getByText(/add a custom household to the next world/).waitFor();
+  await financeCard.getByRole("heading", { name: "Custom household", exact: true }).waitFor({ timeout: WORLD_MS });
   await page.getByRole("heading", { name: "Your savings wallet", exact: true }).waitFor();
-  await page.getByText(/This wallet has its own balances and receipts/).waitFor();
+  await page.getByText(/Use the selected opening household’s USD cash/).waitFor();
+  await page.waitForFunction(() => globalThis.savings.holdings?.owner, null, { timeout: WORLD_MS });
+  assert.equal(await page.evaluate(() => globalThis.savings.books.selected.profile.mortgage), "600000000000");
+  const original = await page.evaluate(() => [globalThis.savings.sid, globalThis.savings.holdings.owner]);
+  assert.equal(await page.getByLabel("token to save in").isVisible(), false);
   await page.getByRole("button", { name: "Set up a custom household" }).click({ timeout: WORLD_MS });
   assert.equal(await page.getByLabel("Additional simulated household").inputValue(), "custom");
-  assert.equal(await page.evaluate(() => globalThis.savings.sets["scenario.borrower"]), undefined,
-    "editing an opening profile leaves the current world alone");
+  assert.deepEqual(await page.evaluate(() => [globalThis.savings.sid, globalThis.savings.holdings.owner]), original);
   await page.getByLabel("Property value (USD)").fill("900000");
   await page.getByLabel("Opening mortgage (USD)").fill("450000");
   await page.getByLabel("Mortgage APR (%)").fill("4.5");
@@ -68,6 +77,9 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   await page.getByRole("button", { name: "New world", exact: true }).click();
   await financeCard.getByRole("heading", { name: "Custom household", exact: true }).waitFor({ timeout: WORLD_MS });
   await financeCard.getByText(/Custom household joins the population at the start of this world/).waitFor();
+  await page.waitForFunction((sid) => globalThis.savings.sid !== sid && globalThis.savings.holdings?.owner,
+    original[0], { timeout: WORLD_MS });
+  const replacementWallet = await page.evaluate(() => globalThis.savings.holdings.owner);
   assert.equal(await financeCard.getByRole("link", { name: "View financial statements" }).count(), 0);
   await financeCard.getByText("Financial statements", { exact: true }).click();
   await page.getByText("USD mortgage reconciliation", { exact: true }).waitFor();
@@ -111,10 +123,24 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   await picker.selectOption("0/debtor/0");
   await financeCard.getByRole("heading", { name: "0/debtor/0", exact: true }).waitFor({ timeout: DAY_MS });
   assert.equal(await picker.inputValue(), "0/debtor/0");
+  assert.equal(await page.evaluate(() => globalThis.savings.holdings.owner), replacementWallet);
   assert.notEqual(await page.evaluate(() => globalThis.savings.books.selected.statement.buck.opening_cash), book.opening_cash);
   assert.notDeepEqual(await paths(), initialPaths);
   await picker.selectOption("0/debtor/featured");
   await financeCard.getByRole("heading", { name: "Custom household", exact: true }).waitFor({ timeout: DAY_MS });
+
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.waitForFunction(() => globalThis.savings.status?.paused, null, { timeout: DAY_MS });
+  const cash = await page.evaluate(() => globalThis.savings.link.call("sim_household_wallet").then((w) => w.cash));
+  await page.getByLabel("dollars to save").fill("1000");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const manual = page.locator("#panel-savings li.receipt").first();
+  await manual.getByText("Open basis", { exact: true }).waitFor({ timeout: DAY_MS });
+  const saved = await page.evaluate(() => globalThis.savings.holdings);
+  assert.equal(saved.owner, replacementWallet);
+  assert.equal(BigInt(cash) - BigInt(saved.cash), 1_000_000_000n);
+  await manual.getByRole("button", { name: "Redeem", exact: true }).click();
+  await manual.getByText("Paid to wallet", { exact: true }).waitFor({ timeout: DAY_MS });
   assert.deepEqual(errors, []);
 });
 
@@ -150,27 +176,18 @@ test("the Savings tab runs its world in the tab: watch, save, pause and step, sh
     assert.equal(await page.evaluate(() => globalThis.savings.priceMode), "history");
     assert.equal(await page.getByLabel("prices", { exact: true }).inputValue(), "history");
     assert.equal(await page.getByLabel("Price noise (%)", { exact: true }).inputValue(), "0");
-    assert.match(await page.textContent("#panel-savings"), /shares of the basket's equity/);
+    assert.match(await page.textContent("#panel-savings"), /Manual deposits use the household’s existing cash/);
     await nextDay();
     await nextDay();
     assert.ok(await page.locator("#panel-savings .chart path.line").count() > 10, "the charts draw");
     const households = await page.evaluate(() => globalThis.savings.rows.at(-1).households);
     assert.ok(households.active >= 2, `households ${JSON.stringify(households)}`);
 
-    // Save: retried a day at a time while every pool is past the deposit guard.
-    await page.fill("#panel-savings input[aria-label='dollars to save']", "10000");
-    let saved = false;
-    for (let tries = 0; tries < 10 && !saved; tries++) {
-      await page.click("#panel-savings button:text-is('Save')");
-      await idle();
-      saved = (await page.getAttribute("#status", "class")).includes("ok");
-      if (!saved) {
-        assert.match(await status(), /average/, `only the guard refuses a deposit: ${await status()}`);
-        await nextDay();
-      }
-    }
-    assert.ok(saved, "a deposit landed");
-    assert.match(await status(), /^Saved: receipt #\d+, \$10,000\.00 of \w+/);
+    // Save from the household's own USD and book a BUCK receipt.
+    await page.fill("#panel-savings input[aria-label='dollars to save']", "1000");
+    await page.click("#panel-savings button:text-is('Save')");
+    await idle();
+    assert.match(await status(), /^Saved in BUCK\. Receipt #\d+/);
     const receiptRow = page.locator("#panel-savings li.receipt").first();
     await receiptRow.locator("button", { hasText: "Redeem" }).waitFor({ timeout: DAY_MS });
 
@@ -184,11 +201,13 @@ test("the Savings tab runs its world in the tab: watch, save, pause and step, sh
     await idle();
     await page.waitForFunction((d) => (globalThis.savings?.rows.at(-1)?.day ?? -1) === d + 1, d0, { timeout: DAY_MS });
     assert.equal(await day(), d0 + 1, "a step runs exactly one day");
+    assert.ok(await page.evaluate(() => globalThis.savings.rows.at(-1).positions.some(
+      (p) => p.label === "Custom household" && p.atRisk > 0)));
 
-    // Redeem while paused, in BUCK to the enrolled key.
+    // Redeem while paused, in BUCK to the featured household.
     await receiptRow.locator("button", { hasText: "Redeem" }).click();
     await idle();
-    assert.match(await status(), /^Redeemed #\d+: paid \$[\d,]+\.\d\d in BUCK/);
+    assert.match(await status(), /^Redeemed receipt #\d+ into the household wallet/);
     assert.match(await page.textContent("#panel-savings dl.wallet"), /\(\$[\d,]+\.\d\d\)/, "the wallet holds the payout");
 
     // Each shock must trade in the next close after submission.

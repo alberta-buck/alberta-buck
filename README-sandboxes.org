@@ -144,11 +144,13 @@ Open =http://<host-LAN-IP>:8985/?tab=savings&sim=local= from the other
 machine. =SANDBOX_LOCAL_HOST= inherits =SANDBOX_HOST=, which defaults to
 =127.0.0.1=.
 
-The opening counts and arrival rates in =World settings= determine the
-population of automated debtors, savers, and investors. =Population only=
-uses those settings by themselves. Choose =Farm land mortgage=,
-=Home mortgage=, or =Custom household= under =Additional simulated household=
-to add one more agent when you click =New world=. The farm
+The browser starts with a =Custom household= alongside the automated
+debtors, savers, and investors configured in =World settings=. Its
+defaults are USD 800,000 of property, a USD 600,000 mortgage at 5%,
+USD 160,000 annual income, and USD 40,000 opening cash. Select
+=Farm land mortgage=, =Home mortgage=, or a revised =Custom household=
+under =Additional simulated household= and click =New world= to replace
+the featured household and start the simulation over. The farm
 starts with a USD 3 million mortgage at 5.5%, USD 4 million of land
 and USD 500,000 annual income. The home starts with a USD 600,000 mortgage
 at 5%, USD 800,000 of collateral and USD 160,000 annual income. Each preset
@@ -166,18 +168,24 @@ to see its debt and net worth against its conventional mortgage. The
 charts on the left summarize the whole household population. Expand
 =Financial statements= in the same card to see
 the balance sheet, income and expenses, the USD mortgage reconciliation,
-and cash flows from arrival. The custom household appears in that picker
-alongside the other agents and its opening cash is part of its own
-balance sheet. =Your savings wallet= is the account you control to make
-and redeem basket deposits in the same economy. Its balances and receipts
-belong to that wallet, outside the automated household population.
-Use the same seed, borrower and population settings
-when comparing price tapes.
+and cash flows from arrival. The featured household appears beside the
+other agents in the picker. Selecting another agent changes the detail
+view while =Your savings wallet= continues to operate on the featured
+household's registered EVM account.
 
-Save creates a basket receipt using simulated dollars. Inspect its BUCK
-basis and share mark, then redeem into the simulated wallet. The wallet
-key and settings are stored in the browser. Reloading the local tab starts
-a fresh chain, so its simulated balances and receipts start over.
+In the local world, =Save= spends the household's existing USDC above
+its cash reserve, buys BUCK in the simulated market, and deposits that BUCK
+in the basket. The wallet lists visitor-directed receipts. They enter
+the household's statements and its open basket positions at the next
+daily close, alongside its automatic deposits. The household leaves
+visitor-directed receipts for you to redeem, with payouts returning to
+the same account. If a confirmed BUCK purchase is followed by a refused
+basket deposit, retry uses the BUCK already purchased. Reloading the
+local tab starts a fresh chain with the saved profile settings.
+
+The Python-server Savings page still uses a standalone browser key and
+the server's TOKEN deposit workflow. Use the same seed, borrower and
+population settings when comparing price tapes.
 
 =make nix-venv-wallet-sandbox-test= builds and tests the Wallet and local
 Savings pages in Chromium. The paired replay uses the same world builder

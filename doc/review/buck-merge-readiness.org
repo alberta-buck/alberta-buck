@@ -633,8 +633,14 @@ Savings offers a custom household and a picker for all arrived agents.
 The custom profile takes property value, mortgage and APR, income,
 opening cash, living-cost share and insurance. It joins the ordinary
 population at the start of a new world, with its first payday on day 1.
-The interface labels it as a custom simulated household and identifies
-the visitor's savings wallet as a separate account with its own receipts.
+The browser opens a default custom household. Its registered account
+also holds visitor-directed savings. The wallet uses existing USDC
+above the cash reserve, buys BUCK and deposits BUCK through the household's
+receipt cursor. Manual receipts remain available for visitor redemption
+and enter both household views at the next daily close. A confirmed
+purchase is retained across a deposit refusal. Choosing a different
+profile takes effect in a new world. Python-server Savings uses its
+separate browser wallet and original deposit path.
 The worker sends the selected statement and incremental chart points
 between simulated days. The dashboard's shared statement renderer
 accepts the same schema from archived =agents.jsonl=.

@@ -371,7 +371,7 @@ export async function assessInvestment(a, world, day, { expected_relief_rate, ex
   const fixed = BigInt(Math.trunc(t.fixed_cost * 1e6));
   const active = book.facilities.reduce((n, f) => n + f.activated, 0n), annual = a.face * BigInt(a.p.premium_bp) / 10000n;
   let position = 0n;
-  for (const existing of a.receipts) {
+  for (const existing of a.automaticReceipts) {
     if ((await at(world.basket, "deposits", [existing]))[2].toLowerCase() === world.buck.address.toLowerCase()) { position = existing; break; }
   }
   const refunds = new Map(), bites = [];
@@ -485,7 +485,7 @@ export async function assessInvestor(a, world, day) {
   const minimum = spend && q.net_scaled ? netPurchaseExpected(q, spend) * 9950n / 10000n : 0n;
   const buy = spend >= RAW && minimum >= RAW;
   let id = 0n;
-  for (const existing of a.receipts) {
+  for (const existing of a.automaticReceipts) {
     if ((await at(world.basket, "deposits", [existing]))[2].toLowerCase() === world.buck.address.toLowerCase()) { id = existing; break; }
   }
   const base = { cash_buffer: a.buffer, spend_usdc: 0n, minimum_net: 0n, target_principal: 0n, position_id: 0n,
@@ -575,8 +575,9 @@ export async function assessSurplus(a, world, day, { forecasts = {} } = {}) {
   const context = { block: blockNumber, cash, protected_buck: held, credit_funding: credit, choice,
     fair_num: fairNum, fair_den: fairDen, fair_basis: fair.basis, reason: choice.reason };
   let plan = null;
-  if (choice.action === "retire" && a.receipts.length) {
-    const positions = await markNetBasketPositions(s, world.basket, world.buck, owner, a.receipts, { blockNumber });
+  const automaticReceipts = a.automaticReceipts;
+  if (choice.action === "retire" && automaticReceipts.length) {
+    const positions = await markNetBasketPositions(s, world.basket, world.buck, owner, automaticReceipts, { blockNumber });
     context.basket_exits = [];
     for (const p of positions.positions) {
       if (!p.mark || !p.shares) continue;
@@ -597,7 +598,7 @@ export async function assessSurplus(a, world, day, { forecasts = {} } = {}) {
   }
   if (!plan && choice.spend_usdc) {
     let id = 0n;
-    if (choice.action === "save") for (const existing of a.receipts) {
+    if (choice.action === "save") for (const existing of automaticReceipts) {
       if ((await at(world.basket, "deposits", [existing]))[2].toLowerCase() === world.buck.address.toLowerCase()) { id = existing; break; }
     }
     plan = { action: choice.action, cash_buffer: floor, reserve_floor: held, spend_usdc: choice.spend_usdc,
@@ -798,7 +799,8 @@ export class HouseholdRefinance {
     if (p.position_id && !a.receipts.includes(p.position_id)) throw new Error("household surplus names an untracked receipt");
     this.decisions++; this.counters = ctr;
     this.flow = { kind: "surplus", plan: { ...p }, phase: convert ? "deposit" : p.redeem_shares ? "redeem" : "buy",
-      status: "running", hash: null, terms: null, revision: 0, acquired: p.deposit_buck };
+      status: "running", hash: null, terms: null, revision: 0, acquired: p.deposit_buck,
+      ...(context.reason === "manual-savings" ? { manual: { day, usd: 0n } } : {}) };
     await this.event(world, day, "planned", { plan: p, context, market: await this.market(world), basket: await this.basket(world) });
     return this.advance(world, day, ctr);
   }
@@ -834,6 +836,7 @@ export class HouseholdRefinance {
       a.tradeLoss += r.paid - r.received;
       a.marketPurchases += r.paid;
       if (["save", "hold"].includes(p.action)) a.investedUsd += r.paid;
+      if (f.manual) f.manual.usd = r.paid;
       f.acquired = r.received;
       amounts = { usdc: r.paid, net_buck_scaled: r.receivedScaled, nominal_buck: r.nominalReceived };
       preserved = f.terms.preserved; f.phase = p.action === "save" ? "deposit" : "complete";
@@ -883,6 +886,10 @@ export class HouseholdRefinance {
     if (!a.receipts.includes(id)) { a.receipts.push(id); world.receipts++; }
     a.basketPrincipal += r.basis - old.principal; a.shares += r.shares - old.shares;
     a.book.set(id, { principal: r.basis, shares: r.shares });
+    if (f.manual) {
+      f.manual.id = id;
+      a.manualSavings.set(id, { ...f.manual, paid: 0n, inKind: new Map() });
+    }
     ctr.bcdInvested = (ctr.bcdInvested ?? 0n) + r.received; ctr.bcdInvestments = (ctr.bcdInvestments ?? 0) + 1;
     return { buck: r.received, token_id: id, shares_added: r.sharesAdded };
   }
@@ -948,6 +955,11 @@ export class HouseholdRefinance {
       a.basketPrincipal += r.basisRemaining - old.principal; a.shares += r.sharesRemaining - old.shares;
       if (r.sharesRemaining) a.book.set(id, { principal: r.basisRemaining, shares: r.sharesRemaining });
       else { a.book.delete(id); a.receipts = a.receipts.filter((v) => v !== id); }
+      const manual = a.manualSavings.get(id);
+      if (manual) {
+        manual.paid += r.paid;
+        for (const [token, amount] of r.inKind) manual.inKind.set(token, (manual.inKind.get(token) ?? 0n) + amount);
+      }
       ctr.hhRedeemed = (ctr.hhRedeemed ?? 0) + 1;
       if (f.drawdown) a.drawdownToSell += r.paid;
       amounts = { buck: r.paid, token_id: id, shares_retired: r.sharesRetired, in_kind: r.inKind };

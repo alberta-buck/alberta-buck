@@ -21,6 +21,7 @@ import { ParityArb } from "../agents/arb.js";
 import { HouseholdPopulationAgent } from "../agents/credit-household.js";
 import { POPULATION as HOUSEHOLD_POPULATION } from "../agents/household-policy.js";
 import { borrowerSettings, SAVINGS_BORROWERS } from "./savings-presets.js";
+import { readHouseholdWallet, actOnHouseholdWallet } from "./savings-household-wallet.js";
 import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
 
@@ -172,7 +173,7 @@ export class SavingsWorld {
         || (!prices && this.priceMode !== "walk")) {
       throw new Error(`Price tape unavailable: ${this.priceMode}`);
     }
-    const borrower = sets["scenario.borrower"] ?? "";
+    const borrower = sets["scenario.borrower"] ?? "custom";
     if (borrower && !Object.hasOwn(SAVINGS_BORROWERS, borrower)) throw new Error(`Unknown borrower preset: ${borrower}`);
     this.borrower = borrower;
     this.openingDebtor = borrower ? { ...borrowerSettings(borrower, sets["scenario.custom_borrower"]),
@@ -449,6 +450,8 @@ export class SavingsWorld {
           : r.method === "sim_enroll" ? await this.enroll(r.params?.[0])
           : r.method === "sim_price_tape" ? this.priceTape
           : r.method === "sim_households" ? this.householdView(...(r.params ?? []))
+          : r.method === "sim_household_wallet" ? await readHouseholdWallet(this)
+          : r.method === "sim_household_wallet_action" ? await actOnHouseholdWallet(this, ...(r.params ?? []))
           : await this.session.webevm.request({ method: r.method, params: r.params ?? [] });
         out.push({ jsonrpc: "2.0", id: r.id, result });
       } catch (e) {

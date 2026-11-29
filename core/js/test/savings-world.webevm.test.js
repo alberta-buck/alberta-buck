@@ -1,8 +1,7 @@
 // The savings sandbox's world in the tab (core/js/src/scenarios/savings-world.js), on webevm in Node:
 // it boots the basket machine with economy.toml's cast, runs days, and each day's frame has what the
-// savings page draws (sandbox/src/savings/model.js row()). The page's own wallet (Saver) then acts in
-// it through the world's JSON-RPC, as it does against the Python server: enrolment, a TOKEN deposit,
-// its receipt.
+// savings page draws (sandbox/src/savings/model.js row()). A manual USD
+// deposit and withdrawal use the featured household's own EVM account.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
@@ -11,7 +10,6 @@ import { parseEventLogs } from "viem";
 import { loadAnyArtifact, artifactsAvailable, repoRoot, nodeWebevmSession } from "../src/nodefs.js";
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
 import { row } from "../sandbox/src/savings/model.js";
-import { Saver } from "../sandbox/src/savings/wallet.js";
 
 let identity;
 try { identity = (await import("../src/identity.js")).default; } catch { /* kernel unavailable */ }
@@ -27,7 +25,7 @@ test("the savings world runs days, frames them for the page, and serves the page
     urArtifact: JSON.parse(readFileSync(urPath, "utf8")),
     sets: { "agents.HouseholdPopulationAgent.initial_investors": "2", "agents.HouseholdPopulationAgent.debtor_rate": 0,
             "scenario.seed": "7",
-            "scenario.borrower": "custom", "scenario.custom_borrower": {
+            "scenario.custom_borrower": {
               property: 2_000_000, mortgage: 1_000_000, income: 250_000, cash: 75_000, apr: 4.5,
               living: 50, insurance: .65,
             },
@@ -81,7 +79,7 @@ test("the savings world runs days, frames them for the page, and serves the page
   // The wheel turned to completion: its pending() view read no work, or the settle hit its cap.
   assert.ok(f.wh_settled || f.wh_turns === world.keeper.maxTicks, `wheel ${f.wh_turns} ${f.wh_settled}`);
 
-  // The page's wallet, through the world's JSON-RPC, exactly as through the Python server's.
+  // The page's wallet, through the local world's JSON-RPC.
   const link = {
     call: async (method, params = []) => {
       const [res] = await world.rpc([{ jsonrpc: "2.0", id: 1, method, params }]);
@@ -114,26 +112,44 @@ test("the savings world runs days, frames them for the page, and serves the page
   assert.equal(info.rebalance_mode, "turn", "the selected policy reaches the deployed world");
   await session.send(world.world.machine.policy, "setSignalMode", [1]);
   assert.equal((await link.call("sim_info")).rebalance_mode, "gap", "the governor can switch the running policy");
-  const saver = new Saver({ link, info });
-  const householdAddress = world.world.holderAddress(world.pop.featured.account);
-  const householdCash = await session.call(world.world.usdc, "balanceOf", [householdAddress]);
-  assert.notEqual(householdAddress.toLowerCase(), saver.address.toLowerCase());
-  await saver.enroll();
-  assert.ok(await session.call(world.world.reg, "isVerified", [saver.address]), "enrolled as an identity");
-  assert.equal(await session.call(world.world.buck, "balanceOf", [saver.address]), 0n);
-  const tok = info.tokens[0];
-  const amount = 10n ** BigInt(tok.decimals);           // one whole TOKEN, minted by the faucet
-  const [mint, approve, deposit] = await saver.send([
-    { to: tok.address, abi: (await import("../sandbox/src/savings/abi.js")).ERC20, functionName: "mint",
-      args: [saver.address, amount] },
-    { to: tok.address, abi: (await import("../sandbox/src/savings/abi.js")).ERC20, functionName: "approve",
-      args: [info.basket, amount] },
-    { to: info.basket, abi: (await import("../sandbox/src/savings/abi.js")).BASKET, functionName: "depositToken",
-      args: [tok.address, amount, 0n] },
-  ]);
-  assert.ok(mint.ok && approve.ok, `${mint.reason} ${approve.reason}`);
-  assert.ok(deposit.ok, `the deposit: ${deposit.reason}`);
-  assert.equal(await session.call(world.world.usdc, "balanceOf", [householdAddress]), householdCash);
+  const a = world.pop.featured, m = a.refinanceMachine;
+  const wallet = () => link.call("sim_household_wallet");
+  const command = (action, amount) => link.call("sim_household_wallet_action", [action, amount]);
+  const before = await wallet();
+  assert.equal(before.owner, world.world.holderAddress(a.account));
+  assert.equal(info.borrower, "custom", "fresh worlds have a custom household by default");
+  await assert.rejects(command("save", String(BigInt(before.available) + 1n)), /exceeds household USD/);
+  assert.equal((await wallet()).cash, before.cash);
+
+  // Retain the confirmed BUCK purchase across a refused basket quote and retry the deposit alone.
+  const prepareDeposit = m.prepareDeposit;
+  m.prepareDeposit = async () => { throw new Error("basket mark temporarily unavailable"); };
+  try { assert.match((await command("save", "1000000000")).message, /can be retried/); }
+  finally { m.prepareDeposit = prepareDeposit; }
+  const waiting = await wallet();
+  assert.equal(BigInt(before.cash) - BigInt(waiting.cash), 1_000_000_000n);
+  assert.ok(waiting.retry);
+  await assert.rejects(command("save", "1000000000"), /pending basket deposit/);
+  assert.match((await command("retry", null)).message, /Saved in BUCK/);
+  const saved = await wallet();
+  assert.equal(saved.cash, waiting.cash);
+  const [receipt] = saved.receipts, tokenId = BigInt(receipt.id);
+  assert.ok(BigInt(receipt.basis) > 0n);
+  assert.equal(await session.call(world.world.basket, "deposits", [tokenId]).then((d) => d[2].toLowerCase()),
+    info.buck.toLowerCase());
+  const nft = session.contractAt([{ type: "function", name: "ownerOf", stateMutability: "view",
+    inputs: [{ type: "uint256" }], outputs: [{ type: "address" }] }], info.receipt);
+  assert.equal((await session.call(nft, "ownerOf", [tokenId])).toLowerCase(), saved.owner.toLowerCase());
+  assert.ok(a.receipts.includes(tokenId) && !a.automaticReceipts.includes(tokenId));
+  const close = await world.step();
+  const position = close.household_positions.find((p) => p.member === a.member);
+  assert.ok(BigInt(position.basket_at_risk) >= BigInt(receipt.basis));
+  const statement = (await link.call("sim_households")).selected.statement.buck;
+  assert.ok(BigInt(statement.basket) > 0n);
+  assert.equal(statement.other_cash, "0");
+  assert.match((await command("redeem", receipt.id)).message, /Redeemed receipt/);
+  const redeemed = await wallet();
+  assert.ok(BigInt(redeemed.receipts[0].paid) > 0n);
   assert.equal(session.mismatches.length, 0);
 });
 
@@ -142,7 +158,7 @@ test("confirmed paired fills include their authoritative sizing limits", {
 }, async () => {
   const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
   const prices = JSON.parse(readFileSync(pricesPath, "utf8"));
-  const sets = { "scenario.prices": "sine", "scenario.ticks_per_day": 1 };
+  const sets = { "scenario.prices": "sine", "scenario.ticks_per_day": 1, "scenario.borrower": "" };
   for (const role of ["debtor", "saver", "investor"]) {
     sets[`agents.HouseholdPopulationAgent.initial_${role}s`] = 0;
     sets[`agents.HouseholdPopulationAgent.${role}_rate`] = 0;

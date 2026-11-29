@@ -76,6 +76,7 @@ export class CreditHouseholdAgent {
       "basketPrincipal", "shares", "investedUsd", "issuedInvest", "livingArrears", "hypoLivingArrears",
       "premiumArrears", "hypoPremiumArrears", "externalPaid", "hypoPaid", "marketPurchases", "marketSales"]) this[k] = 0n;
     this.receipts = [];
+    this.manualSavings = new Map();
     this.ledger = [];
     this.lastAction = "waiting";
     this.lastIssue = "waiting";
@@ -458,7 +459,7 @@ export class CreditHouseholdAgent {
 
   async drawdownRedeem(world, day, ctr, share, context) {
     const m = this.refinanceMachine, owner = world.holderAddress(this.account);
-    for (const id of this.receipts) {
+    for (const id of this.automaticReceipts) {
       const shares = this.book.get(id).shares, amount = min(shares, max(1n, BigInt(Math.trunc(Number(shares) * share))));
       let quote;
       try { quote = await basketOps(world).previewRedemption(owner, id, amount); }
@@ -517,7 +518,7 @@ export class CreditHouseholdAgent {
     const need = this.livingArrears + this.premiumArrears + bills - pension - cash;
     if (need <= 0n) return false;
     const market = await observeNetMarket(world.session, world.buck, world.usdc, world.poolUB, world.fees.ub);
-    const id = this.receipts[0], owner = world.holderAddress(this.account);
+    const id = this.automaticReceipts[0], owner = world.holderAddress(this.account);
     let worth = 0n;
     if (id !== undefined) {
       const quote = await basketOps(world).previewRedemption(owner, id, this.book.get(id).shares).catch(() => null);
@@ -1337,6 +1338,8 @@ export class CreditHouseholdAgent {
     if (r.refused) this.refusals += 1;
     if (r.done) { this.exited = true; this.exitStage = "complete"; }
   }
+
+  get automaticReceipts() { return this.receipts.filter((id) => !this.manualSavings.has(id)); }
 
   async record(world, day) {
     const s = await world.households.mark(this);
