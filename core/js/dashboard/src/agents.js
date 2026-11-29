@@ -4,7 +4,7 @@
 
 import { TimeChart } from "./chart.js";
 import { format, windowFrames } from "./series.js";
-import { renderHouseholdStatement } from "./household-statement.js";
+import { householdStatementView } from "./household-statement.js";
 
 const RAW = 1e6;
 const h = (tag, attrs = {}, ...children) => {
@@ -102,7 +102,13 @@ export class AgentsTab {
     for (const el of [this.role, this.search]) el.addEventListener("input", () => this.renderTable());
     this.count = h("span", { class: "note" });
     this.table = h("div", { class: "table-wrap agents-table" });
-    this.drill = h("section", { class: "drill", "aria-label": "Household detail", hidden: true });
+    this.statement = householdStatementView();
+    this.detailHead = h("div", { class: "card-head" });
+    this.detailCharts = h("div", { class: "charts" });
+    this.detailTimeline = h("div", {});
+    this.drill = h("section", { class: "drill", "aria-label": "Household detail", hidden: true },
+      this.detailHead, h("section", { class: "card" }, h("h3", {}, "Financial statements"), this.statement.element),
+      this.detailCharts, this.detailTimeline);
     root.replaceChildren(h("div", { class: "filters" }, this.role, this.search,
       h("button", { type: "button", class: "ghost", on: { click: () => this.refresh() } }, "Refresh"), this.count), this.table, this.drill);
   }
@@ -157,21 +163,19 @@ export class AgentsTab {
     ]);
     if (this.selected !== member || this.source !== source) return;
     const role = lines.at(-1)?.role ?? "";
-    const head = h("div", { class: "card-head" }, h("h3", {}, `${member} (${role})`));
+    this.detailHead.replaceChildren(h("h3", {}, `${member} (${role})`));
     if (this.panel?.control) {
-      head.append(h("button", { type: "button", class: "ghost", on: { click: () => this.panel.openFor(member) } }, "Change its settings"));
+      this.detailHead.append(h("button", { type: "button", class: "ghost", on: { click: () => this.panel.openFor(member) } }, "Change its settings"));
     }
-    const grid = h("div", { class: "charts" });
-    const books = h("section", { class: "card" }, h("h3", {}, "Financial statements"),
-      renderHouseholdStatement(lines.at(-1)?.statement));
-    const timeline = events ? this.timeline(events)
-      : h("p", { class: "note" }, "State-machine records are unavailable for this archive.");
-    this.drill.replaceChildren(head, books, grid, timeline);
+    this.statement.update(lines.at(-1)?.statement);
+    this.detailTimeline.replaceChildren(events ? this.timeline(events)
+      : h("p", { class: "note" }, "State-machine records are unavailable for this archive."));
+    this.detailCharts.replaceChildren();
     this.drill.hidden = false;
     const shown = windowFrames(lines, this.range ?? "all");
     for (const spec of MEMBER) {
       const card = h("section", { class: "card", "aria-label": spec.title });
-      grid.append(card);
+      this.detailCharts.append(card);
       new TimeChart(card, spec, this.bus).update(shown, []);
     }
     if (scroll) this.drill.scrollIntoView({ behavior: "smooth", block: "start" });

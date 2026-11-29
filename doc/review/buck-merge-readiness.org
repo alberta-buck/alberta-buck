@@ -636,6 +636,9 @@ population at the start of a new world, with its first payday on day 1.
 The worker sends the selected statement and incremental chart points
 between simulated days. The dashboard's shared statement renderer
 accepts the same schema from archived =agents.jsonl=.
+Savings places the statements in the wide chart column above the basket
+credit charts. Both views keep their statement tables mounted while they
+update the amounts, preserving horizontal scroll across refreshes.
 
 | View | Compatible inputs |
 |------|-------------------|

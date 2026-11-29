@@ -14,7 +14,7 @@ import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
 import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS } from "../../../src/scenarios/savings-presets.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
-import { renderHouseholdStatement } from "../../../dashboard/src/household-statement.js";
+import { householdStatementView } from "../../../dashboard/src/household-statement.js";
 import { MAX_DEVIATION_BP, Saver } from "../savings/wallet.js";
 import { annualizedSavings, channels, chooseIndex, compact, dateOf, deviationBp, equityWorth, newSid, prices,
          row, serverBase, tokenFor, usd } from "../savings/model.js";
@@ -226,7 +226,10 @@ export function mountSavings(ctx) {
       + "closed positions and realized gains are not included."));
   const borrowerTitle = h("h4", {});
   const borrowerDetails = h("div", {});
-  const borrowerBooks = h("div", {});
+  const borrowerBooks = householdStatementView();
+  const statementHousehold = h("p", { class: "hint" });
+  const statementCard = h("details", { class: "card household-statements", id: "household-statements", hidden: true },
+    h("summary", {}, "Financial statements"), statementHousehold, borrowerBooks.element);
   const booksStatus = h("p", { class: "hint", role: "status" });
   const financesSelector = h("select", { "aria-label": "household finances", onchange: () => {
     S.books.selection += 1;
@@ -241,8 +244,9 @@ export function mountSavings(ctx) {
   const worthChart = lineChart({ title: "Net worth including property (USD)", fmt: dollars, series: [
     { label: "BUCK household", color: S1 }, { label: "Conventional household", color: S4, dash: true },
   ] });
-  const reportBox = h("div", { hidden: true }, borrowerTitle, borrowerDetails, borrowerChart.el, worthChart.el,
-    h("details", {}, h("summary", {}, "Financial statements"), borrowerBooks));
+  const reportBox = h("div", { hidden: true }, borrowerTitle, borrowerDetails,
+    h("p", {}, h("a", { href: "#household-statements", onclick: () => { statementCard.open = true; } },
+      "View financial statements")), borrowerChart.el, worthChart.el);
   const borrowerCard = h("div", { class: "card", hidden: true }, h("h3", {}, "Household finances"),
     h("div", { class: "row" }, h("label", { class: "field" }, h("span", { class: "field-label" }, "Household"), financesSelector),
       h("button", { type: "button", onclick: () => {
@@ -370,6 +374,7 @@ export function mountSavings(ctx) {
         h("h3", { class: "grid-title" }, "Households: refinancing and investing"),
         h("div", { class: "chart-grid" }, charts.householdNet.el, charts.householdMortgage.el,
           charts.householdFlows.el, charts.householdBasket.el),
+        statementCard,
         h("h3", { class: "grid-title" }, "The basket: its credit, and what its wheel did"),
         h("div", { class: "chart-grid" }, charts.credit.el, charts.machineSteps.el),
         leanTitle,
@@ -903,12 +908,13 @@ export function mountSavings(ctx) {
     booksStatus.textContent = error || (selected?.statement ? "" : roster.length || day < 0
       ? "Waiting for household records." : "No households have arrived.");
     booksStatus.hidden = !booksStatus.textContent;
-    reportBox.hidden = !selected?.statement;
+    reportBox.hidden = statementCard.hidden = !selected?.statement;
     if (reportBox.hidden) return;
     const { property, mortgage, income, apr } = selected.profile;
     const mark = selected.statement;
     const amount = (raw) => Number(raw) / 1e6;
     borrowerTitle.textContent = roster.find((m) => m.member === selected.member)?.label ?? selected.member;
+    statementHousehold.textContent = borrowerTitle.textContent;
     fill(borrowerDetails, h("p", { class: "hint" },
       `Arrived on day ${selected.arrived}. ${dollars(amount(property))} property, ${dollars(amount(mortgage))} opening mortgage `
       + `at ${pct2(apr * 100)}, ${dollars(amount(income))} annual income.`),
@@ -919,7 +925,7 @@ export function mountSavings(ctx) {
         h("dd", {}, usd(amount(mark.buck.normal_bank_paid) + amount(mark.buck.refinance))),
         h("dt", {}, "Last action"), h("dd", {}, selected.action)),
       selected.error ? h("p", { class: "hint" }, selected.error) : null);
-    fill(borrowerBooks, renderHouseholdStatement(mark));
+    borrowerBooks.update(mark);
     const days = rows.map((r) => r.day);
     borrowerChart.update(days, [
       rows.map((r) => amount(r.debt)), rows.map((r) => amount(r.debt) + amount(r.buckDebt)),

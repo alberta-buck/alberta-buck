@@ -256,6 +256,8 @@ th .sub { font-weight: 400; text-transform: none; letter-spacing: 0; }
 td .now { color: var(--muted); }
 tbody tr:last-child td { border-bottom: 0; }
 .financial-statement-table { overflow-x: auto; margin: .75rem 0; }
+.financial-statement-table table { width: 100%; min-width: 28rem; font-variant-numeric: tabular-nums; }
+.financial-statement-table th { white-space: normal; }
 .savings-cols fieldset { min-width: 0; padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 6px; }
 .savings-cols fieldset input { width: 100%; }
 .financial-statement-table caption { font-weight: 600; text-align: left; margin-bottom: .35rem; }
@@ -300,6 +302,7 @@ body[data-mode="savings"] #notice { display: none; }
 
 .savings-cols { grid-template-columns: minmax(0, 26rem) minmax(0, 1fr); align-items: start; }
 @media (max-width: 960px) { .savings-cols { grid-template-columns: minmax(0, 1fr); } }
+.household-statements { scroll-margin-top: 5rem; }
 .stack { display: flex; flex-direction: column; gap: .9rem; min-width: 0; }
 .kpis { margin: .6rem 0; }
 .row.ctl { align-items: center; margin-top: .45rem; }

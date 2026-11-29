@@ -41,7 +41,7 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings`);
@@ -61,8 +61,25 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "New world", exact: true }).click();
   await page.getByRole("heading", { name: "Your household", exact: true }).waitFor({ timeout: WORLD_MS });
-  await page.getByText("Financial statements", { exact: true }).click();
+  await page.getByRole("link", { name: "View financial statements" }).click();
   await page.getByText("USD mortgage reconciliation", { exact: true }).waitFor();
+  const statementCard = page.locator("#household-statements");
+  assert.equal(await statementCard.evaluate((card) => card.nextElementSibling.textContent),
+    "The basket: its credit, and what its wheel did");
+  assert.ok(await statementCard.locator(".financial-statement-table").evaluateAll(
+    (tables) => tables.length === 4 && tables.every((table) => table.scrollWidth <= table.clientWidth)),
+  "all statement columns fit on desktop");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const balanceSheet = statementCard.getByRole("region", { name: "Balance sheet" });
+  const reading = await balanceSheet.evaluate((table) => {
+    table.scrollLeft = 45;
+    table.dataset.scrollCheck = "original";
+    return { left: table.scrollLeft, day: globalThis.savings.books.day };
+  });
+  assert.equal(reading.left, 45);
+  await page.waitForFunction((day) => globalThis.savings.books.day > day, reading.day, { timeout: DAY_MS });
+  assert.deepEqual(await balanceSheet.evaluate((table) => [table.scrollLeft, table.dataset.scrollCheck]), [45, "original"]);
+  await page.setViewportSize({ width: 1280, height: 850 });
   const profile = await page.evaluate(() => globalThis.savings.books.selected.profile);
   assert.equal(profile.mortgage, "450000000000");
   assert.equal(profile.income, "180000000000");

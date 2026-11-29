@@ -43,20 +43,16 @@ function el(tag, text) {
   return node;
 }
 
-export function renderHouseholdStatement(report) {
+export function householdStatementView() {
   const wrapper = el("div");
   wrapper.className = "financial-statement";
-  if (report?.schema !== 1) {
-    wrapper.append(el("p", "Financial statements are available for new canonical household records."));
-    return wrapper;
-  }
-  const { buck, mortgage } = report;
-  const gap = BigInt(buck.net_worth) - BigInt(mortgage.net_worth);
-  wrapper.append(el("p", `Bank books through day ${report.day} · BUCK minus conventional net worth ${money(gap)}`));
-  if (report.provisional) wrapper.append(el("p", "A transaction is awaiting reconciliation. Cash and debt can reflect different confirmation stages."));
-  if (BigInt(report.pending_income)) wrapper.append(el("p", `${money(report.pending_income)} in scheduled cash credits awaiting confirmation.`));
-  if (report.relief_unavailable) wrapper.append(el("p", "Jubilee relief is unmarked and excluded from net worth."));
-  else if (report.relief_limited) wrapper.append(el("p", "Marked Jubilee relief exceeds currently available payout liquidity."));
+  const unavailable = el("p", "Financial statements are available for new canonical household records.");
+  const reportBody = el("div"), summary = el("p");
+  const pending = el("p"), relief = el("p");
+  const provisional = el("p", "A transaction is awaiting reconciliation. Cash and debt can reflect different confirmation stages.");
+  wrapper.append(unavailable, reportBody);
+  reportBody.append(summary, provisional, pending, relief);
+  const fields = [];
   for (const [title, rows] of SECTIONS) {
     const table = el("table"), caption = el("caption", title), head = el("thead"), headers = el("tr"), body = el("tbody");
     table.append(caption, head, body);
@@ -67,19 +63,44 @@ export function renderHouseholdStatement(report) {
       headers.append(cell);
     }
     for (const [key, label, sign = 1n] of rows) {
-      const actual = value(buck, key, sign), baseline = value(mortgage, key, sign);
-      if (key === "other_cash" && actual === 0n && baseline === 0n) continue;
       const row = el("tr"), name = el("th", label);
+      const actualCell = el("td"), baselineCell = el("td"), differenceCell = el("td");
       name.scope = "row";
-      row.append(name, el("td", money(actual)), el("td", money(baseline)),
-        el("td", actual === null || baseline === null ? "—" : money(actual - baseline)));
+      row.append(name, actualCell, baselineCell, differenceCell);
       body.append(row);
+      fields.push({ key, sign, row, actualCell, baselineCell, differenceCell });
     }
     const scroll = el("div");
     scroll.className = "financial-statement-table";
+    scroll.tabIndex = 0;
+    scroll.setAttribute("role", "region");
+    scroll.setAttribute("aria-label", title);
     scroll.append(table);
-    wrapper.append(scroll);
+    reportBody.append(scroll);
   }
-  wrapper.append(el("p", "BUCK amounts use the same bid or ask as the household’s net BUCK position. Market activity combines net cash from trades with current BUCK and commodity marks."));
-  return wrapper;
+  reportBody.append(el("p", "BUCK amounts use the same bid or ask as the household’s net BUCK position. Market activity combines net cash from trades with current BUCK and commodity marks."));
+
+  function update(report) {
+    unavailable.hidden = report?.schema === 1;
+    reportBody.hidden = !unavailable.hidden;
+    if (reportBody.hidden) return;
+    const { buck, mortgage } = report;
+    const gap = BigInt(buck.net_worth) - BigInt(mortgage.net_worth);
+    summary.textContent = `Bank books through day ${report.day} · BUCK minus conventional net worth ${money(gap)}`;
+    provisional.hidden = !report.provisional;
+    pending.hidden = BigInt(report.pending_income) === 0n;
+    pending.textContent = pending.hidden ? "" : `${money(report.pending_income)} in scheduled cash credits awaiting confirmation.`;
+    relief.hidden = !report.relief_unavailable && !report.relief_limited;
+    relief.textContent = report.relief_unavailable ? "Jubilee relief is unmarked and excluded from net worth."
+      : "Marked Jubilee relief exceeds currently available payout liquidity.";
+    for (const { key, sign, row, actualCell, baselineCell, differenceCell } of fields) {
+      const actual = value(buck, key, sign), baseline = value(mortgage, key, sign);
+      row.hidden = key === "other_cash" && actual === 0n && baseline === 0n;
+      actualCell.textContent = money(actual);
+      baselineCell.textContent = money(baseline);
+      differenceCell.textContent = actual === null || baseline === null ? "—" : money(actual - baseline);
+    }
+  }
+
+  return { element: wrapper, update };
 }
