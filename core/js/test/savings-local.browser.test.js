@@ -36,6 +36,49 @@ function serve() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
+test("configure a household and inspect it or another agent in Savings", { skip, timeout: 360_000 }, async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings`);
+  await page.getByRole("button", { name: "Configure your household" }).click({ timeout: WORLD_MS });
+  assert.equal(await page.getByLabel("borrower scenario").inputValue(), "custom");
+  await page.getByLabel("Property value (USD)").fill("900000");
+  await page.getByLabel("Opening mortgage (USD)").fill("450000");
+  await page.getByLabel("Mortgage APR (%)").fill("4.5");
+  await page.getByLabel("Annual income (USD)").fill("180000");
+  await page.getByLabel("Opening savings (USD)").fill("35000");
+  await page.getByLabel("Living expenses (% of income)").fill("40");
+  await page.getByLabel("Annual insurance (% of property)").fill("0.65");
+  await page.getByLabel("ticks per day", { exact: true }).selectOption("1");
+  await page.getByLabel("Opening debtors", { exact: true }).selectOption("2");
+  await page.getByLabel("Opening savers", { exact: true }).selectOption("0");
+  await page.getByLabel("Opening investors", { exact: true }).selectOption("0");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "New world", exact: true }).click();
+  await page.getByRole("heading", { name: "Your household", exact: true }).waitFor({ timeout: WORLD_MS });
+  await page.getByText("Financial statements", { exact: true }).click();
+  await page.getByText("USD mortgage reconciliation", { exact: true }).waitFor();
+  const profile = await page.evaluate(() => globalThis.savings.books.selected.profile);
+  assert.equal(profile.mortgage, "450000000000");
+  assert.equal(profile.income, "180000000000");
+  const book = await page.evaluate(() => globalThis.savings.books.selected.statement.buck);
+  assert.equal(book.opening_cash, "35000000000");
+  assert.equal(book.closing, "0");
+  assert.equal(book.penalty, "0");
+  const picker = page.getByLabel("household finances");
+  await picker.selectOption("0/debtor/0");
+  await page.getByRole("heading", { name: "0/debtor/0", exact: true }).waitFor({ timeout: DAY_MS });
+  assert.equal(await picker.inputValue(), "0/debtor/0");
+  await picker.selectOption("0/debtor/featured");
+  await page.getByRole("heading", { name: "Your household", exact: true }).waitFor({ timeout: DAY_MS });
+  assert.deepEqual(errors, []);
+});
+
 test("the Savings tab runs its world in the tab: watch, save, pause and step, shock, redeem",
   { skip, timeout: 900_000 }, async (t) => {
     const server = await serve();

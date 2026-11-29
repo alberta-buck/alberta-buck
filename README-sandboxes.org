@@ -144,17 +144,27 @@ Open =http://<host-LAN-IP>:8985/?tab=savings&sim=local= from the other
 machine. =SANDBOX_LOCAL_HOST= inherits =SANDBOX_HOST=, which defaults to
 =127.0.0.1=.
 
-Under =World settings=, choose =Farm land mortgage= or =Home mortgage= in
-=Borrower scenario=, select your price tape and click =New world=. The
-farm starts with a USD 3 million mortgage at 5.5%, USD 4 million of land
+Under =World settings=, choose =Farm land mortgage=, =Home mortgage= or
+=Your household= in =Borrower scenario=, select your price tape and click
+=New world=. The farm starts with a USD 3 million mortgage at 5.5%, USD 4 million of land
 and USD 500,000 annual income. The home starts with a USD 600,000 mortgage
 at 5%, USD 800,000 of collateral and USD 160,000 annual income. Each preset
 adds one borrower to the chosen population and schedules its first payment
-on day 1. The profiles use fixed income and collateral value. Commodity
-prices affect the markets for refinancing and buying back BUCK. The chart
-shows external mortgage debt, total debt with BUCK marked at spot and the
-same borrower's conventional mortgage baseline. Use the same seed, borrower
-and population settings when comparing price tapes.
+on day 1. Use =Configure your household= to set property value, remaining
+mortgage and APR, annual income, opening USD savings, living expenses,
+and annual insurance. The profiles use fixed income and collateral
+value. Commodity prices affect the markets for exchanging and buying
+back BUCK. The local Savings defaults use zero closing fees and assume
+mortgage prepayments are made in penalty-free windows. The household
+still pays its modeled insurance and trades at market execution prices.
+
+In =Household finances=, select an agent to see its debt and net worth
+against its conventional mortgage. Expand =Financial statements= to see
+the balance sheet, income and expenses, the USD mortgage reconciliation,
+and cash flows from arrival. Opening savings in a profile fund the
+simulated agent. The separate =Your savings= wallet holds any deposits
+you place yourself. Use the same seed, borrower and population settings
+when comparing price tapes.
 
 Save creates a basket receipt using simulated dollars. Inspect its BUCK
 basis and share mark, then redeem into the simulated wallet. The wallet
@@ -165,6 +175,37 @@ a fresh chain, so its simulated balances and receipts start over.
 Savings pages in Chromium. The paired replay uses the same world builder
 with Python's price tape and opening deposits. Its current comparison is
 recorded in the [[file:doc/review/buck-merge-readiness.org][merge-readiness review]].
+
+** Dashboard and archived runs
+
+The dashboard's =Agents= detail reads the same financial statement from
+=agents.jsonl= in a recorded Python or WebEVM run. Local Savings renders
+that statement directly from the worker. The worker supplies the roster,
+the selected household's latest statement, and its debt and net-worth
+chart points. Older run archives display their recorded household
+charts. Statements require the detailed records created by newer runs.
+If an archive retains its household records after event logs have been
+pruned, its statements and charts remain available.
+
+The workbench can record Python and Node WebEVM runs on the same price
+tape and register them together in the dashboard. Its benchmark passes
+through the experiment's fees. The browser presets use the local
+penalty-free assumptions described above.
+
+#+begin_src sh
+make nix-venv-sim-workbench SIM_WORKBENCH_ARGS='economy --days 30 --id paired-households --runs build/runs'
+make nix-venv-dashboard SIM_RUNS=build/runs
+#+end_src
+
+Open either run's =Agents= tab for its statements or the
+=paired-households= selection in =Compare= for the runtime comparison.
+The dashboard uses the run manifest, frames, and any available event
+records. Individual display components can also use live worker data
+when the worker provides the corresponding observations. Full archive
+navigation, run comparisons and historical event drill-down depend on
+the dashboard's run archive.
+
+** Basket positions and Savings server
 
 The household-position selector shows each arrived household's remaining open basket basis,
 its current BUCK share mark and marked ROI. The return is the mark divided by remaining basis

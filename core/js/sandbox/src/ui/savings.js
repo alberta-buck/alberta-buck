@@ -12,7 +12,7 @@ import { lineChart } from "./chart.js";
 import { fill, h, prefs } from "./dom.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
-import { SAVINGS_BORROWERS } from "../../../src/scenarios/savings-presets.js";
+import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS } from "../../../src/scenarios/savings-presets.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
 import { renderHouseholdStatement } from "../../../dashboard/src/household-statement.js";
 import { MAX_DEVIATION_BP, Saver } from "../savings/wallet.js";
@@ -128,10 +128,21 @@ export function mountSavings(ctx) {
     priceAction.hidden = !S.local;
     sineFields.hidden = !S.local || pricesSel.value !== "sine";
   }
-  const borrowerSel = h("select", { "aria-label": "borrower scenario" },
+  const borrowerSel = h("select", { "aria-label": "borrower scenario", onchange: () => drawBorrowerSettings() },
     h("option", { value: "" }, "Mixed households"),
     ...Object.entries(SAVINGS_BORROWERS).map(([key, preset]) => h("option", { value: key }, preset.label)));
   const borrowerField = h("label", { class: "field" }, h("span", { class: "field-label" }, "Borrower scenario"), borrowerSel);
+  const customInputs = Object.fromEntries(Object.entries(CUSTOM_BORROWER_FIELDS).map(([key, field]) =>
+    [key, h("input", { type: "number", min: field.min, max: field.max, step: ".01", required: true,
+      value: field.value, "aria-label": field.label })]));
+  const customFields = h("fieldset", { hidden: true },
+    h("legend", {}, "Your household"),
+    h("div", { class: "row" }, Object.entries(CUSTOM_BORROWER_FIELDS)
+      .map(([key, field]) => priceField(field.label, customInputs[key]))),
+    h("p", { class: "hint" }, "Opening savings fund this simulated household. Your Savings holds the deposits you make yourself."));
+  function drawBorrowerSettings() {
+    customFields.hidden = !S.local || borrowerSel.value !== "custom";
+  }
   const rebalanceSel = h("select", { "aria-label": "rebalance signal" },
     h("option", { value: "motion" }, "Full motion"),
     h("option", { value: "gap" }, "Persistent gap"),
@@ -159,6 +170,22 @@ export function mountSavings(ctx) {
     h("label", { class: "field" }, h("span", { class: "field-label" }, label), householdSelects[key]));
   const worldLink = h("code", { class: "wrap" });
   const newWorldHint = h("p", { class: "hint" });
+  const worldSettings = h("details", {});
+  fill(worldSettings, h("summary", {}, "World settings"),
+    h("div", { class: "form" },
+      h("label", { class: "field" }, h("span", { class: "field-label" }, "Sim server"),
+        h("span", { class: "row" }, serverIn,
+          h("button", { type: "button", onclick: () => { prefs.set("savings:server", serverIn.value.trim()); connect(); } },
+            "Connect"))),
+      h("div", { class: "row" },
+        h("label", { class: "field" }, h("span", { class: "field-label" }, "Prices"), pricesSel),
+        h("label", { class: "field" }, h("span", { class: "field-label" }, "Seed"), seedIn),
+        h("label", { class: "field" }, h("span", { class: "field-label" }, "Ticks / day"), ticksSel), borrowerField, rebalanceField),
+      customFields, h("div", { class: "row" }, ...householdFields),
+      h("div", { class: "row" }, noiseField), sineFields, priceAction,
+      h("div", { class: "row" },
+        h("button", { type: "button", class: "danger", onclick: () => newWorld() }, "New world")),
+      newWorldHint, worldLink));
 
   const noServer = h("div", { class: "notice", hidden: true });
   const worldCard = h("div", { class: "card" },
@@ -178,22 +205,7 @@ export function mountSavings(ctx) {
       h("button", { type: "button", title: "Someone issues BUCK and sells it for USDC, over the days",
                     onclick: () => shock("sell") }, "BUCK supply"),
       h("label", { class: "inline" }, "$", shockUsd, "M over"), h("label", { class: "inline" }, shockDays, "days")),
-    h("details", {},
-      h("summary", {}, "World settings"),
-      h("div", { class: "form" },
-        h("label", { class: "field" }, h("span", { class: "field-label" }, "Sim server"),
-          h("span", { class: "row" }, serverIn,
-            h("button", { type: "button", onclick: () => { prefs.set("savings:server", serverIn.value.trim()); connect(); } },
-              "Connect"))),
-        h("div", { class: "row" },
-          h("label", { class: "field" }, h("span", { class: "field-label" }, "Prices"), pricesSel),
-          h("label", { class: "field" }, h("span", { class: "field-label" }, "Seed"), seedIn),
-          h("label", { class: "field" }, h("span", { class: "field-label" }, "Ticks / day"), ticksSel), borrowerField, rebalanceField),
-        h("div", { class: "row" }, ...householdFields),
-        h("div", { class: "row" }, noiseField), sineFields, priceAction,
-        h("div", { class: "row" },
-          h("button", { type: "button", class: "danger", onclick: () => newWorld() }, "New world")),
-        newWorldHint, worldLink)));
+    worldSettings);
 
   // ---- the saver's card --------------------------------------------------
   const saveUsd = h("input", { type: "number", min: "1", step: "any", value: "10000", "aria-label": "dollars to save",
@@ -212,16 +224,34 @@ export function mountSavings(ctx) {
     householdPosition, h("p", { class: "hint" }, "Open receipts only, in BUCK. The mark uses the basket's "
       + "share price before exit costs. Return is mark divided by remaining deposit basis, less one; "
       + "closed positions and realized gains are not included."));
-  const borrowerTitle = h("h3", {});
+  const borrowerTitle = h("h4", {});
   const borrowerDetails = h("div", {});
   const borrowerBooks = h("div", {});
+  const booksStatus = h("p", { class: "hint", role: "status" });
+  const financesSelector = h("select", { "aria-label": "household finances", onchange: () => {
+    S.books.selection += 1;
+    Object.assign(S.books, { target: financesSelector.value, selected: null, rows: [] });
+    drawHouseholdBooks();
+    refreshHouseholdBooks();
+  } });
   const borrowerChart = lineChart({ title: "Debt remaining (USD)", fmt: dollars, series: [
-    { label: "Mortgage", color: S1 }, { label: "Mortgage + BUCK at spot", color: S2 },
+    { label: "Mortgage", color: S1 }, { label: "Mortgage + marked BUCK debt", color: S2 },
     { label: "Conventional mortgage", color: S4, dash: true },
   ] });
-  const borrowerCard = h("div", { class: "card", hidden: true }, borrowerTitle, borrowerDetails,
-    borrowerChart.el, h("p", { class: "hint" }, "The preset starts with fixed income and collateral value. Commodity prices move the markets used for refinancing and BUCK paydown."),
+  const worthChart = lineChart({ title: "Net worth including property (USD)", fmt: dollars, series: [
+    { label: "BUCK household", color: S1 }, { label: "Conventional household", color: S4, dash: true },
+  ] });
+  const reportBox = h("div", { hidden: true }, borrowerTitle, borrowerDetails, borrowerChart.el, worthChart.el,
     h("details", {}, h("summary", {}, "Financial statements"), borrowerBooks));
+  const borrowerCard = h("div", { class: "card", hidden: true }, h("h3", {}, "Household finances"),
+    h("div", { class: "row" }, h("label", { class: "field" }, h("span", { class: "field-label" }, "Household"), financesSelector),
+      h("button", { type: "button", onclick: () => {
+        worldSettings.open = true;
+        borrowerSel.value = "custom";
+        drawBorrowerSettings();
+        customInputs.property.focus();
+      } }, "Configure your household")),
+    booksStatus, reportBox);
   const forecastBox = h("div", { class: "card", hidden: true });
   const rebalancesBox = h("div", { class: "card", hidden: true });
   // How a saving works on the world's basket (the equity basket; the pro-rata one is retired).
@@ -379,6 +409,7 @@ export function mountSavings(ctx) {
     S.saver = null;
     S.holdings = null;
     clearPriceViews();
+    clearHouseholdBooks();
     keepReceipts([]);
     S.commodity = [];
     commodityGrid.replaceChildren();
@@ -399,6 +430,7 @@ export function mountSavings(ctx) {
     S.saver = null;
     S.holdings = null;
     clearPriceViews();
+    clearHouseholdBooks();
     S.commodity = [];
     commodityGrid.replaceChildren();
     S.lean = [];
@@ -430,8 +462,14 @@ export function mountSavings(ctx) {
     periodInputs = {};
     fill(periodFields);
     borrowerSel.value = S.local ? S.sets["scenario.borrower"] ?? "" : "";
+    const custom = S.sets["scenario.custom_borrower"] ?? jsonPref("savings:custom-borrower", {});
+    for (const [key, input] of Object.entries(customInputs)) {
+      input.value = custom[key] ?? CUSTOM_BORROWER_FIELDS[key].value;
+    }
+    drawBorrowerSettings();
     if (!S.local) {
       delete S.sets["scenario.borrower"];
+      delete S.sets["scenario.custom_borrower"];
       if (["three-phase", "sine"].includes(S.sets["scenario.prices"])) delete S.sets["scenario.prices"];
       for (const key of Object.keys(S.sets)) {
         if (/^scenario\.(price_noise_pct|usd_inflation_pct|sine_)/.test(key)) delete S.sets[key];
@@ -448,7 +486,7 @@ export function mountSavings(ctx) {
     u.searchParams.set("tab", "savings");
     if (!ctx.sameOrigin) u.searchParams.set("sim", S.base);
     u.searchParams.set("world", S.sid);
-    fill(newWorldHint, S.local ? "A borrower preset adds one household to the selected population. Start a new world to apply these settings."
+    fill(newWorldHint, S.local ? "A borrower profile adds one household to the selected population when you start a new world. BUCK credit charges modeled insurance. Closing fees are zero and mortgage prepayments assume a penalty-free window."
       : "Start a new world to apply these settings. Anyone with the current world’s link can watch and steer it.");
     worldLink.hidden = S.local;
     worldLink.textContent = S.local ? "" : u.toString();
@@ -481,6 +519,7 @@ export function mountSavings(ctx) {
       },
       onFrame: (f) => {
         S.rows.push(row(f));
+        if (S.local) refreshHouseholdBooks();
         queueDraw();
         clearTimeout(S.readTimer);
         S.readTimer = setTimeout(readHoldings, 30);
@@ -623,6 +662,11 @@ export function mountSavings(ctx) {
 
   function newWorld() {
     const sets = priceSettings();
+    if (S.local && borrowerSel.value === "custom") {
+      if (Object.values(customInputs).some((input) => !input.reportValidity())) return;
+      if (sets) sets["scenario.custom_borrower"] = Object.fromEntries(Object.entries(customInputs)
+        .map(([key, input]) => [key, input.valueAsNumber]));
+    }
     if (!sets || !confirm(S.local ? "Start a new world? The current world's balance and receipts will be cleared."
       : "Start a new world? This one keeps running until it is idle, but this tab leaves it.")) return;
     for (const [key, select] of Object.entries(householdSelects)) sets[`agents.HouseholdPopulationAgent.${key}`] = select.value;
@@ -632,6 +676,7 @@ export function mountSavings(ctx) {
     sets["scenario.ticks_per_day"] = ticksSel.value;
     const chain = S.status?.chain;
     if (chain && chain !== "l2") sets["agents.BasketWheelAgent.chain"] = chain;
+    if (sets["scenario.custom_borrower"]) prefs.set("savings:custom-borrower", JSON.stringify(sets["scenario.custom_borrower"]));
     prefs.set("savings:sets", JSON.stringify(sets));
     prefs.set("savings:sid", newSid());
     if (q.get("world")) {
@@ -777,7 +822,7 @@ export function mountSavings(ctx) {
       stat("Rebalance", { motion: "Full motion", gap: "Persistent gap", turn: "Gap and price turn" }[S.info?.rebalance_mode] ?? "–"),
     ] : [h("span", { class: "hint" }, S.link ? STATES[S.link.state] : "")]);
     drawControls();
-    drawBorrower(rows, last);
+    borrowerCard.hidden = !S.local;
     drawForecast();
     if (rows.length === 0) return;
     drawRebalances(rows);
@@ -810,34 +855,77 @@ export function mountSavings(ctx) {
     drawWallet();
   }
 
-  function drawBorrower(rows, last) {
-    const preset = SAVINGS_BORROWERS[S.info?.borrower];
-    const b = last?.borrower;
-    borrowerCard.hidden = !preset || !b;
-    if (!preset || !b) return;
-    borrowerTitle.textContent = preset.label;
-    const { home_k, ltv, income_frac, apr } = preset.settings;
+  function clearHouseholdBooks() {
+    S.books = { roster: [], target: null, selected: null, rows: [], day: -1, selection: 0, reading: false, error: "" };
+    fill(financesSelector);
+    drawHouseholdBooks();
+  }
+
+  async function refreshHouseholdBooks() {
+    const books = S.books, link = S.link, day = S.rows.at(-1)?.day;
+    if (!link || !S.local || books.reading || day === undefined
+        || (books.day >= day && books.target === (books.selected?.member ?? null))) return;
+    const { selection, target } = books;
+    const after = books.rows.at(-1)?.day ?? -1;
+    books.reading = true;
+    let received = false;
+    try {
+      const data = await link.call("sim_households", [target, after]);
+      if (S.books !== books || selection !== books.selection) return;
+      const { history = [], ...selected } = data.selected ?? {};
+      const rosterKey = JSON.stringify(data.roster);
+      if (books.rosterKey !== rosterKey) {
+        fill(financesSelector, data.roster.map((m) => h("option", { value: m.member },
+          `${m.label} · ${m.role}${m.exited ? " · exited" : ""}`)));
+        books.rosterKey = rosterKey;
+      }
+      books.rows = [...(selected.member === target ? books.rows : []), ...history];
+      Object.assign(books, { roster: data.roster, selected: data.selected ? selected : null,
+        target: selected.member ?? null, day: data.day, error: "" });
+      financesSelector.value = books.target ?? "";
+      received = true;
+      drawHouseholdBooks();
+    } catch (e) {
+      if (S.books !== books || selection !== books.selection) return;
+      books.error = e.message;
+      drawHouseholdBooks();
+    } finally {
+      books.reading = false;
+      if (S.books === books && (selection !== books.selection || (received && books.day < S.rows.at(-1)?.day))) {
+        refreshHouseholdBooks();
+      }
+    }
+  }
+
+  function drawHouseholdBooks() {
+    const { roster, selected, day, rows, error } = S.books;
+    financesSelector.disabled = !roster.length;
+    booksStatus.textContent = error || (selected?.statement ? "" : roster.length || day < 0
+      ? "Waiting for household records." : "No households have arrived.");
+    booksStatus.hidden = !booksStatus.textContent;
+    reportBox.hidden = !selected?.statement;
+    if (reportBox.hidden) return;
+    const { property, mortgage, income, apr } = selected.profile;
+    const mark = selected.statement;
+    const amount = (raw) => Number(raw) / 1e6;
+    borrowerTitle.textContent = roster.find((m) => m.member === selected.member)?.label ?? selected.member;
     fill(borrowerDetails, h("p", { class: "hint" },
-      `${dollars(home_k * ltv * 1000)} opening mortgage at ${pct1(apr * 100)}, `
-      + `${dollars(home_k * 1000)} collateral, ${dollars(home_k * income_frac * 1000)} annual income.`),
-    h("dl", { class: "kv" },
-      h("dt", {}, "External mortgage remaining"), h("dd", {}, usd(b.mortgage)),
-      h("dt", {}, "BUCK principal outstanding"), h("dd", {}, `${bucks(b.buckPrincipal)} BUCK`),
-      h("dt", {}, "Paid to the mortgage lender"), h("dd", {}, usd(b.paid))),
-    b.error ? h("p", { class: "hint" }, b.error) : null,
-    b.stale ? h("p", { class: "hint" }, "BUCK principal is from the last household mark.") : null);
-    fill(borrowerBooks, renderHouseholdStatement(b.statement));
-    borrowerChart.update(rows.map((r) => r.day), [
-      rows.map((r) => r.borrower?.mortgage ?? null),
-      rows.map((r) => {
-        const borrower = r.borrower;
-        if (!borrower || borrower.stale) return null;
-        const debt = borrower.statement?.buck?.buck_debt;
-        return debt === undefined ? r.bu ? borrower.mortgage + borrower.buckPrincipal * r.bu : null
-          : borrower.mortgage + Number(debt) / 1e6;
-      }),
-      rows.map((r) => r.borrower?.baseline ?? null),
+      `Arrived on day ${selected.arrived}. ${dollars(amount(property))} property, ${dollars(amount(mortgage))} opening mortgage `
+      + `at ${pct2(apr * 100)}, ${dollars(amount(income))} annual income.`),
+      h("dl", { class: "kv" },
+        h("dt", {}, "External mortgage remaining"), h("dd", {}, usd(amount(mark.buck.mortgage))),
+        h("dt", {}, "BUCK principal outstanding"), h("dd", {}, `${bucks(amount(selected.principal))} BUCK`),
+        h("dt", {}, "Paid to the mortgage lender"),
+        h("dd", {}, usd(amount(mark.buck.normal_bank_paid) + amount(mark.buck.refinance))),
+        h("dt", {}, "Last action"), h("dd", {}, selected.action)),
+      selected.error ? h("p", { class: "hint" }, selected.error) : null);
+    fill(borrowerBooks, renderHouseholdStatement(mark));
+    const days = rows.map((r) => r.day);
+    borrowerChart.update(days, [
+      rows.map((r) => amount(r.debt)), rows.map((r) => amount(r.debt) + amount(r.buckDebt)),
+      rows.map((r) => amount(r.baselineDebt)),
     ]);
+    worthChart.update(days, [rows.map((r) => amount(r.worth)), rows.map((r) => amount(r.baselineWorth))]);
   }
 
   function drawControls() {

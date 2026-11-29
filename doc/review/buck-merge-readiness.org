@@ -609,6 +609,49 @@ BUCK. The run directories are under =build/sim/household-accounts=.
 Chromium verified the statement in the dashboard's Agents detail and
 in the local Savings farm card.
 
+** Savings household profiles and reuse of dashboard views
+
+The local WebEVM Savings world now defaults to zero refinancing closing
+fees and penalty-free mortgage prepayments. This assumes fee-free windows
+are available whenever the borrower chooses to prepay.
+Insurance, execution prices and market impact are still booked. Python
+research scenarios retain their configured =switch_k= and
+=penalty_months=. The paired workbench passes those settings into WebEVM
+so that loan cost assumptions agree when comparing runtimes. The farm
+figures above used the former closing and penalty assumptions.
+
+With the new assumptions, a [[file:../../build/sim/savings-households-fee-free-farm.jsonl][32-close farm replay]] on the historical tape
+reconciled in both books with zero closing costs or prepayment penalties.
+At day 30 it had paid USD 649,858 at refinance and led the conventional
+mortgage by USD 8,673 in marked net worth. Under the former cost
+assumptions the same profile and tape had paid USD 239,135 and was
+USD 5,306 behind at day 30. The different cost settings also changed
+issuance and trades. The net-worth gap therefore includes changes in
+BUCK exposure and execution as well as the direct fee savings.
+
+Savings offers a custom household and a picker for all arrived agents.
+The custom profile takes property value, mortgage and APR, income,
+opening cash, living-cost share and insurance. It joins the ordinary
+population at the start of a new world, with its first payday on day 1.
+The worker sends the selected statement and incremental chart points
+between simulated days. The dashboard's shared statement renderer
+accepts the same schema from archived =agents.jsonl=.
+
+| View | Compatible inputs |
+|------|-------------------|
+| Household statements | Recorded pyrevm and WebEVM agents, or the selected agent in the live Savings worker |
+| Market and basket charts | Recorded closes and the corresponding live Savings observations |
+| Wheel revenue, household event history and Compare | Recorded telemetry where present, plus archive or comparison metadata |
+
+Use the existing workbench and run format for offline comparison.
+Share view components individually as their inputs become available.
+Embedding the complete dashboard in the worker would also require
+browser archive persistence, indexes and additional event telemetry.
+Chromium opened the new custom household, switched between household
+statements, and loaded both engine archives and their workbench comparison
+through the dashboard.
+The sandbox instructions are in [[file:../../README-sandboxes.org::*Dashboard and archived runs][Dashboard and archived runs]].
+
 * Continuation on datasim, November 26 UTC
 
 - The one-day replay completed on the flake's toolchain. The reference

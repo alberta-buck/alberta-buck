@@ -20,7 +20,7 @@ import { PinWhale } from "../agents/whale.js";
 import { ParityArb } from "../agents/arb.js";
 import { HouseholdPopulationAgent } from "../agents/credit-household.js";
 import { POPULATION as HOUSEHOLD_POPULATION } from "../agents/household-policy.js";
-import { SAVINGS_BORROWERS } from "./savings-presets.js";
+import { borrowerSettings, SAVINGS_BORROWERS } from "./savings-presets.js";
 import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
 
@@ -44,6 +44,8 @@ export const POPULATION = {
 export const HOUSEHOLD_SETTINGS = {
   surplus_policy: "adaptive", divest_rate: 0.1, money_months: 1.0, adopt_start: 0.1, adopt_years: 1.0,
   carry_utilization: 0.3,
+  // BUCK credit carries its modeled insurance. Mortgage prepayments assume a no-fee window.
+  switch_k: 0, penalty_months: 0,
 };
 const POPULATION_KEYS = new Set(Object.keys(HOUSEHOLD_POPULATION));
 /** Ticks a simulated day (scenario.ticks_per_day): the whales re-pin each TOKEN/USDC pool to its
@@ -173,6 +175,8 @@ export class SavingsWorld {
     const borrower = sets["scenario.borrower"] ?? "";
     if (borrower && !Object.hasOwn(SAVINGS_BORROWERS, borrower)) throw new Error(`Unknown borrower preset: ${borrower}`);
     this.borrower = borrower;
+    this.openingDebtor = borrower ? { ...borrowerSettings(borrower, sets["scenario.custom_borrower"]),
+      pay_day: 1, divest_rate: 0 } : null;
     this.rebalanceMode = sets["machine.rebalance_mode"] ?? "motion";
     this.day = 0;
     this.seed = Number(sets["scenario.seed"] ?? 41404) || 41404;
@@ -213,7 +217,7 @@ export class SavingsWorld {
     this.shock = new ShockAgent();
     this.pop = new HouseholdPopulationAgent({ makeAccount: () => privateKeyToAccount(generatePrivateKey()),
       seed: this.seed, days: this.days, settings: this.settings, ...this.population,
-      openingDebtor: this.borrower ? { ...SAVINGS_BORROWERS[this.borrower].settings, pay_day: 1, divest_rate: 0 } : null });
+      openingDebtor: this.openingDebtor });
     this.cast = [
       new DayClock({ ticksPerDay: T }),
       ...w.tokens.map((t, i) => new PinWhale({ simlp: w.simlp, pool: t.poolUsdc, token: t.erc20.address,
@@ -406,6 +410,31 @@ export class SavingsWorld {
     return { households: aggregate, household_positions: positions };
   }
 
+  /** Offer a roster and the selected agent's statement plus chart points after the last received close. */
+  householdView(member, after = -1) {
+    if (!Number.isSafeInteger(after) || after < -1) throw new Error("Invalid household statement day");
+    const roster = this.pop.members.filter((agent) => agent.ledger.length);
+    const selected = roster.find((agent) => agent.member === member) ?? this.pop.featured ?? roster[0];
+    const featured = this.pop.featured;
+    return { day: this.day - 1, roster: roster.map((agent) => ({
+      member: agent.member, role: agent.p.role, exited: agent.exited,
+      label: agent === featured ? SAVINGS_BORROWERS[this.borrower].label : agent.member,
+    })), selected: selected?.ledger.length ? {
+      member: selected.member, arrived: selected.arrive_day,
+      profile: {
+        property: String(selected.face), mortgage: String(selected.mortgage0), income: String(selected.incomeAnnual),
+        apr: selected.p.apr, insurance: selected.p.premium_bp / 100,
+      },
+      principal: String(selected.ledger.at(-1).drawn), action: selected.lastAction, error: selected.lastError,
+      statement: selected.ledger.at(-1).statement,
+      history: selected.ledger.filter((mark) => mark.statement && (selected.member !== member || mark.day > after)).map((mark) => {
+        const { buck, mortgage } = mark.statement;
+        return { day: mark.day, debt: buck.mortgage, buckDebt: buck.buck_debt, baselineDebt: mortgage.mortgage,
+          worth: buck.net_worth, baselineWorth: mortgage.net_worth };
+      }),
+    } : null };
+  }
+
   /** A JSON-RPC batch from the page ([{jsonrpc, id, method, params}]), in order: sim_info and
    *  sim_enroll from the world, every other method from its node. The host serializes batches
    *  against the days (server.py's chain lock), so a visitor's transaction lands between days. */
@@ -416,6 +445,7 @@ export class SavingsWorld {
         const result = r.method === "sim_info" ? await this.info()
           : r.method === "sim_enroll" ? await this.enroll(r.params?.[0])
           : r.method === "sim_price_tape" ? this.priceTape
+          : r.method === "sim_households" ? this.householdView(...(r.params ?? []))
           : await this.session.webevm.request({ method: r.method, params: r.params ?? [] });
         out.push({ jsonrpc: "2.0", id: r.id, result });
       } catch (e) {

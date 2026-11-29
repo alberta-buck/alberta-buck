@@ -26,6 +26,10 @@ test("the savings world runs days, frames them for the page, and serves the page
   const world = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, prices,
     urArtifact: JSON.parse(readFileSync(urPath, "utf8")),
     sets: { "agents.HouseholdPopulationAgent.initial_investors": "2", "scenario.seed": "7",
+            "scenario.borrower": "custom", "scenario.custom_borrower": {
+              property: 2_000_000, mortgage: 1_000_000, income: 250_000, cash: 75_000, apr: 4.5,
+              living: 50, insurance: .65,
+            },
             "scenario.ticks_per_day": "4", "machine.rebalance_mode": "turn" } });
   let t = performance.now();
   await world.boot();
@@ -88,6 +92,22 @@ test("the savings world runs days, frames them for the page, and serves the page
   const info = await link.call("sim_info");
   assert.equal(info.basket_kind, "equity");
   assert.equal(info.tokens.length, world.world.tokens.length);
+  const household = await link.call("sim_households");
+  assert.equal(household.selected.member, world.pop.featured.member);
+  assert.equal(household.roster[0].label, "Your household");
+  assert.deepEqual(household.selected.profile, {
+    property: "2000000000000", mortgage: "1000000000000", income: "250000000000", apr: .045, insurance: .65,
+  });
+  assert.equal(household.selected.statement.buck.opening_cash, "75000000000");
+  assert.equal(household.selected.statement.buck.closing, "0");
+  assert.equal(household.selected.statement.buck.penalty, "0");
+  assert.ok(world.pop.members.every((member) => member.p.switch_k === 0 && member.p.penalty_months === 0));
+  assert.ok(BigInt(household.selected.statement.buck.insurance_paid) > 0n);
+  const investor = household.roster.find((member) => member.role === "investor").member;
+  const details = (await link.call("sim_households", [investor, 1])).selected;
+  assert.equal(details.member, investor);
+  assert.deepEqual(details.history.map((point) => point.day), [2]);
+  assert.equal(details.statement.mortgage.mortgage, "0");
   assert.equal(info.rebalance_mode, "turn", "the selected policy reaches the deployed world");
   await session.send(world.world.machine.policy, "setSignalMode", [1]);
   assert.equal((await link.call("sim_info")).rebalance_mode, "gap", "the governor can switch the running policy");

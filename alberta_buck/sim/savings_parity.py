@@ -30,11 +30,14 @@ def replay_inputs(days, seed):
     scenario = experiment.build(exp)
     prices = scenario.prices.series
     dp = experiment.deploy_params(exp)
+    from alberta_buck.sim.household_policy import DEFAULTS
+    household_settings = {key: DEFAULTS[key] for key in ("switch_k", "penalty_months")}
+    household_settings.update(exp.agents["HouseholdPopulationAgent"])
     spec = {
         "days": scenario.days,
         "opening_fields": OPENING_FIELDS,
         "sets": {"scenario.seed": scenario.seed, "scenario.ticks_per_day": scenario.ticks_per_day,
-                 **{f"{POP}.{key}": value for key, value in exp.agents["HouseholdPopulationAgent"].items()}},
+                 **{f"{POP}.{key}": value for key, value in household_settings.items()}},
         "deployment": {
             "targetBuck": str(dp.target_buck), "targetBuckLp": str(dp.target_buck_lp),
             "controllerHorizon": str(dp.dtmax_secs) if dp.dtmax_secs else None,

@@ -151,7 +151,11 @@ export class AgentsTab {
   async open(member, scroll = true) {
     this.selected = member;
     this.renderTable();
-    const [lines, events] = await Promise.all([this.source.agents(member), this.source.events(member)]);
+    const source = this.source;
+    const [lines, events] = await Promise.all([
+      source.agents(member), source.events(member).catch(() => null),
+    ]);
+    if (this.selected !== member || this.source !== source) return;
     const role = lines.at(-1)?.role ?? "";
     const head = h("div", { class: "card-head" }, h("h3", {}, `${member} (${role})`));
     if (this.panel?.control) {
@@ -160,7 +164,9 @@ export class AgentsTab {
     const grid = h("div", { class: "charts" });
     const books = h("section", { class: "card" }, h("h3", {}, "Financial statements"),
       renderHouseholdStatement(lines.at(-1)?.statement));
-    this.drill.replaceChildren(head, books, grid, this.timeline(events));
+    const timeline = events ? this.timeline(events)
+      : h("p", { class: "note" }, "State-machine records are unavailable for this archive.");
+    this.drill.replaceChildren(head, books, grid, timeline);
     this.drill.hidden = false;
     const shown = windowFrames(lines, this.range ?? "all");
     for (const spec of MEMBER) {
