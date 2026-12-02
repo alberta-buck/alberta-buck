@@ -1763,3 +1763,62 @@ node core/js/bin/panoptic-buck-smoke.mjs /path/to/panoptic-v2-core/out
   Compare native TOKEN exposure, settled net BUCK return and exits under
   a persistent rally and synchronized redemptions. Expand beyond one
   pair after the cash, margin and inventory reconciliations pass.
+
+** Utilization-priced TOKEN lending and a shared redemption limit
+
+=alberta_buck.sim.basket_panoptic_lending= applies the v2 adaptive rate
+curve from =RiskEngine.sol= at =7db40a3c=, using its blue-chip 2% minimum
+target rate and 2/3 target utilization. The rate changes on both sides
+of that target and the target rate itself adapts to persistent demand.
+The replay samples market balances daily and steps rate adaptation four
+hours at a time at that utilization. It uses floating-point interest and
+the existing TOKEN loan and collateral book. Borrow demand, rate
+sensitivity, and 30-day position closes are synthetic. Panoptic options
+are perpetual, so those closes model repayment behavior; they supply no
+contractual recall window. The late-close case adds 15 days to positions
+open at the stress event. The replay credits no option commissions or
+incentives and excludes gas and protocol costs.
+
+Redemptions are batched each day and paid in TOKEN units at the current
+per-share mark. The initial cap is 5% of then-outstanding basket shares
+per day. When pending requests exceed the cap or available liquidity,
+every pending request receives the same percentage of its unfilled
+shares. Earlier requests preserve the payments they already received.
+The unpaid shares stay invested and reprice with the basket. Payments
+are limited by the least-liquid constituent and leave a liquid reserve
+for one more daily batch. Expected closes are disclosed in the daily
+frame. Only returned TOKEN and unborrowed balances count as available.
+New loans pause while requests are queued. The faster comparison uses
+a 20% cap with and without a guard that keeps at least half of each
+remaining TOKEN's marked holdings liquid after paying the batch.
+
+The 15% lending / 5% daily exit policy earned +22.04% over ten years
+at 65.8% mean utilization under base demand, and +0.52% at 29.7%
+utilization under thin demand. These correspond to about 2.01% and
+0.05% annualized before excluded costs. Both tapes and all policies
+cleared their queues under the modeled recovery schedule.
+
+The ten-year stress case adds a 60% PAXG USD jump and requests 50% of
+opening shares, followed six days later by another 28%. With 25% supplied
+and 15-day late closes, the three gates gave these results.
+
+| Daily cap | Additional liquidity guard | Longest wait | Liquidity-bound days | Peak share of any TOKEN locked |
+|-----------+----------------------------+--------------+----------------------+--------------------------------|
+| 5% | One more day's cap | 32 d | 0 | 41.1% |
+| 20% | One more day's cap | 6 d | 3 | 80.1% |
+| 20% | One more day's cap and half of each TOKEN | 16 d | 14 | 50.5% |
+
+The 5% gate was limited by policy. On the second tranche's first day,
+it paid 6.77% of each request's unpaid shares. The fast gate moved much
+more illiquidity onto remaining holders. Its vault reached an 800%
+annualized borrow quote during stress. High stress returns rely on
+synthetic borrowers paying those rates until close. The half-liquid
+guard held the locked share to 50% whenever a batch paid. Accrual
+briefly moved it to 50.5% on a day with no payment. The daily frames
+separate realized interest, bad debt, repayments and principal scheduled
+to close within seven days.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_panoptic_lending build/sim/panoptic-lending/replay
+pytest alberta_buck/test/test_basket_panoptic_lending.py
+#+end_src
