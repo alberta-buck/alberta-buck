@@ -1664,3 +1664,102 @@ python -m alberta_buck.sim.savings_parity --days 1 --check-opening-wheel
 python -m alberta_buck.sim.savings_parity --days 1 --lending \
   --output build/sim/basket-lending-facility-day1.json
 #+end_src
+
+* Panoptic options on TOKEN/BUCK
+
+Reviewed Panoptic v1 at =df4dc38d=, v2 at =7db40a3c=, and the research
+checkout at =42707e88=. Both protocols implement short calls by adding
+concentrated liquidity. A matching long removes that liquidity and pays
+a streaming premium linked to fee growth in the range and utilization.
+The remaining range can also earn ordinary AMM fees. Separate actual
+swap fees, gross accrued long premium and settled long premium when
+reporting return. V2 additionally handles borrowing interest, commissions,
+cross-margin, forced exercise and liquidations. A keeper manages closes
+because the positions are perpetual. The research checkout has covered
+call and multi-leg ETH/BTC notebooks. Those use swap events and give no
+measure of TOKEN/BUCK premium or taker demand.
+
+- A covered call earns fees or premium in exchange for giving up upside
+  on its slice of TOKEN. Use excess or separately acquired units to
+  preserve the basket's full target quantities. A 5% write cap can
+  still cost 5% of a constituent's reference units if it trades through.
+- An independently funded short call spread (short lower call, long
+  higher call) caps the loss of the option overlay in a sustained rally.
+  Include the long's costs and verify collateral and both fills. A cash-
+  secured short put on a cheap TOKEN is an alternative way to buy at a
+  chosen price, using surplus BUCK if assigned. Compare it with the
+  previous simple TOKEN purchase. A collar is a hedge with a premium
+  cost and an upside cap.
+
+** Historical principal hurdle
+
+=alberta_buck.sim.basket_panoptic= reuses the frozen five- and ten-year
+tapes and exact one-sided V3 principal math from =basket_overlay=.
+Cover 5% of each fixed TOKEN quantity, place a 2%-wide range beginning
+10% over the observed TOKEN/BUCK spot, and close after 30 days. The
+above-trend policy uses the prior 90-day USD log EWMA and its 8% log band.
+Each close is compared with holding the same TOKEN units. The table
+shows sampled marks that reached the range, before any actual fee or
+option premium, commissions, rollover costs, gas or carry. The daily
+bridges miss intraday crossings and volume, and the tapes overlap.
+
+| Tape | Policy | Writes | Daily mark reached range | Foregone principal (BUCK per 1M core) | Hurdle (bp of summed write notionals) |
+|------+--------+--------+--------------------------+----------------------------------------+---------------------------------------|
+| 5y | Periodic | 285 | 10 | 93.44 | 0.33 |
+| 5y | Above trend | 63 | 3 | 0.00 | 0.00 |
+| 10y | Periodic | 590 | 17 | 64.20 | 0.11 |
+| 10y | Above trend | 100 | 3 | 0.00 | 0.00 |
+
+The above-trend writes recovered their principal by close on these
+tapes. They still lost up to 5% and 4.31% of a constituent's units during
+an open write on the five- and ten-year tapes, respectively. Sparse
+sampled range visits also limit the visible fee opportunities. A 5%
+overlay would need about 40% annual net return on that slice to add
+2% annually to the whole basket at full utilization. The hurdle replay
+supplies no estimate of earned premium.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_panoptic build/sim/panoptic-fee-hurdle/replay
+pytest alberta_buck/test/test_basket_panoptic.py alberta_buck/test/test_basket_overlay.py
+#+end_src
+
+** Local Carrying BUCK check
+
+An isolated build of Panoptic v2 passed =FOUNDRY_PROFILE=prod forge build
+--sizes= with solc 0.8.28 and Cancun. =PanopticPoolV2= compiled to
+24,559 bytes, 17 below EIP-170. Keep integration in a sidecar. V2's
+factory takes an existing V3 market and a risk engine, then creates a
+pool and two trackers. =core/js/bin/panoptic-buck-smoke.mjs= consumes
+those independently built artifacts. It deploys the stock v2 contracts
+on the sandbox's CNST/BUCK pool in WebEVM, deposits both assets and
+opens and closes a fully funded short call with no long buyer. After
+aging its BUCK collateral for one simulated year, it requests 500
+nominal BUCK and observes 490.106023 net BUCK in the token's event.
+
+V2's V3 collateral tracker transfers to and from the Panoptic pool
+and books nominal assets. That pool and the underlying V3 pool have
+independent net/gross Carrying ratios. Cash transfers use the sender's
+ratio and leave the tracker with nominal share accounting. A bounded
+refresh may reduce the discount. Qualification still needs to reconcile
+actual transfers, position values and solvency across custodians.
+Treat refreshed BUCK, retired principal and actual Jubilee relief as
+separate flows. A uniform wrapper share or an adapter with an explicit
+per-custodian net book would need its own margin and redemption tests.
+The prototype uses the simulation's public identities. Production
+requires certified bindings for the actual BUCK transfer endpoints and
+the applicable upstream Business Source License grant.
+
+#+begin_src sh
+node core/js/bin/panoptic-buck-smoke.mjs /path/to/panoptic-v2-core/out
+#+end_src
+
+- [ ] Extend the one-market smoke to matched short and long positions,
+  in-range swaps, settled premium, intrinsic settlement and closing
+  under both fresh and aged ratios. Record loan interest, commissions,
+  claimed fees, rollover, and working credit net of realized relief.
+- [ ] Replay the same sized states with ordinary range LP, a Panoptic
+  call, a funded call spread and TOKEN hold. Keep zero matched-long
+  demand as a control and bound taker flow independently of the basket.
+  Compare native TOKEN exposure, settled net BUCK return and exits under
+  a persistent rally and synchronized redemptions. Expand beyond one
+  pair after the cash, margin and inventory reconciliations pass.
