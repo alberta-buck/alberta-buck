@@ -12,6 +12,7 @@ local =master= tip is =9351961d= and the branch before this review is
 593 commits ahead. Run the merge checks on the full candidate.
 
 [[*Open implementation tasks][Open implementation tasks]]
+[[*Basket return strategy priorities][Basket return strategy priorities]]
 
 | Work | Next change | Acceptance for the merge |
 |------+-------------+--------------------------|
@@ -1822,3 +1823,116 @@ to close within seven days.
 python -m alberta_buck.sim.basket_panoptic_lending build/sim/panoptic-lending/replay
 pytest alberta_buck/test/test_basket_panoptic_lending.py
 #+end_src
+
+* Basket return strategy priorities
+
+The lending facility and options sections above record candidate designs
+and experiments. Use the following order to decide what to qualify for
+production. A fixed-quantity hold is the benchmark, with the defined
+native units of LABR, CNST, FOOD, NRGC and PAXG per reference BUCK of
+depositor equity. Relative market-value weights can drift. Track owned
+native units net of TOKEN debt, recoverable TOKEN claims after expected
+write-downs, and native units available for payment. Show all three
+separately. Spare BuckCredit funds discretionary positions subject to
+their own caps, and the portfolio accounts for the resulting liabilities.
+
+** Acceptance criteria
+
+- Check per-TOKEN quantity floors after trades, shocks and withdrawals.
+  Size the total risk budget across strategies, TOKENs, venues,
+  counterparties and shared collateral, oracle and liquidation dependencies.
+  Use roughly 10% impairment of basket equity as a ceiling in joint
+  stress tests, with the per-TOKEN floors binding independently. Retain
+  a fully liquid fixed-quantity control and measure interim drawdown as
+  well as permanent loss.
+- Test settlement within days. Use seven calendar days as a research
+  assumption and state the burst size the limit can serve. Prorate each
+  batch across unpaid requests. Report the longest wait and each TOKEN's
+  liquid share after payment. Returned principal and immediately
+  withdrawable inventory count toward payment capacity. Report outstanding
+  claims and forecast repayments separately. Verify that credit and exit
+  costs are allocated proportionally when shares are retired.
+- Compare qualifying strategies by net annualized BUCK per-share return
+  against the fixed-quantity control. Require a material improvement in
+  net return to justify additional contracts or Work Wheel logic.
+  Deduct gas, keeper payouts, external fees, execution costs, net credit
+  carry after collected relief, and credit or hedge losses. Show basket
+  return and the holder's net realization after any treasury holdback.
+  Treat 2%+ for the whole basket as a target.
+
+** Ranked candidates
+
+1. *Atomic arbitrage with spare BUCK issuance*. Prioritize existing
+   Work Wheel routes on independently funded, executable markets. Settle
+   principal in the same transaction and verify a net portfolio gain,
+   including changes to basket-owned LP positions. Attribute externally
+   sourced gains and exclude circular transfers among basket positions.
+   This policy preserves core inventory and places no capital on term.
+   Historical commodity marks and wheel receipts alone do not establish
+   its capacity or annual return. Treat protocol market liquidity as a
+   distinct operating requirement with a separately measured budget.
+2. *Capped spot purchases of depressed TOKENs*. Use spare issuance to
+   buy extra native units and retire the corresponding BUCK debt on sale.
+   An independently capped overlay preserves the core and avoids a loan
+   maturity or derivative margin dependency. It adds directional and
+   financing risk during multi-year divergence and needs executable
+   exit liquidity. The simple purchase beat both LP variants in the
+   overlapping histories. At 2% modeled net financing it added 4.40%
+   over ten years, about 0.43% annually. Compare with an untimed policy
+   at matched credit exposure before attributing that result to timing.
+3. *Limited, isolated native TOKEN lending*. Lend surplus liquid
+   capacity for repayment and interest in native units. Borrowers can
+   post BUCK to borrow TOKEN. Count common BUCK collateral as one shared
+   risk across these markets and require separate limits on borrower,
+   collateral, venue and oracle exposure. Prefer enforceable short
+   maturities where available and independently measure demand, realized
+   recoveries and actual exit liquidity. Morpho Blue and the local
+   MiniMorpho prototype use pool liquidity for withdrawals. The modeled
+   maturities need separate qualification. Panoptic v2 collateral supply
+   is a lower-priority variant because perpetual positions rely on
+   repayments or closes to free all supplied TOKEN. Its 15% policy gave
+   2.01% annualized in base synthetic demand and 0.05% under thin demand,
+   before gas and protocol costs.
+4. *Covered calls, funded call spreads and cash-secured puts on the
+   surplus book*. Calls sell upside on the written slice. A long call
+   can cap the short leg's rally loss at the cost of premium and margin.
+   A put can acquire extra TOKEN at a chosen price and must beat the
+   matched spot purchase after costs. Require executable depth and
+   observed settled premiums before further integration. The Panoptic
+   replay tested the principal hurdle and did not measure earned premium.
+5. *AMM fee positions, dynamic LP hedges and directional perps*. Keep
+   required units out of raw AMM inventory. The ten-pair core left PAXG
+   up to 30.3% short with nearly flat ending NAV relative to the control.
+   Quantity restoration at a 2% band lost 5.93% over ten years before
+   financing. The combined simulation's capped 5% sleeve earned 842
+   BUCK in gross fees over ten years per 1M opening BUCK. Any discretionary
+   LP position needs a separate budget. Revisit a hedge if its payoff
+   buys back missing native units under joint price, basis, funding and
+   liquidity stress, including margin and execution costs. Paired perps
+   add a directional trade with funding and liquidation risk.
+
+When the basket itself posts BUCK to borrow TOKEN, count the matching
+TOKEN payable. Holding the proceeds offsets the payable, and selling
+them creates a short. Use this for matched settlement or hedging only
+when the full trade provides a measured benefit. Keep the defined
+commodity reserve out of pledged borrowing collateral.
+
+** Next qualification work
+
+- [ ] Replay atomic arb against independently specified venue quotes
+  and depth. Use an arb-off control and report incremental settled
+  per-share return, volume capacity, keeper costs and owned-LP changes.
+  Use the existing wheel ledger and keep the fixed quantities funded.
+- [ ] Replay the small spot overlay against a matched credit-exposure
+  control. Add prolonged divergence, thin execution depth, reduced
+  Jubilee relief and simultaneous withdrawals to both arms.
+- [ ] Calibrate the optional lending cap to per-TOKEN available units
+  and the exit stress before extending the production path. At 5% of
+  then-outstanding shares per day, seven days can pay at most 30.2%
+  of starting shares even with full liquidity. For a single illustrative
+  78% burst over seven days, the minimum daily cap is about 19.45%.
+  Leaving half of every remaining TOKEN liquid in that example means
+  at most 11% of each starting TOKEN quantity can stay locked at
+  completion. Re-run the existing staggered burst with late closes,
+  bad debt and shared collateral shock. Keep the existing lending and
+  derivatives pilots available for comparison.
