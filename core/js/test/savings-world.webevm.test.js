@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { parseEventLogs } from "viem";
+import { getAddress, parseEventLogs } from "viem";
 import { loadAnyArtifact, artifactsAvailable, repoRoot, nodeWebevmSession } from "../src/nodefs.js";
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
 import { row } from "../sandbox/src/savings/model.js";
@@ -192,4 +192,38 @@ test("confirmed paired fills include their authoritative sizing limits", {
     assert.notEqual(fill.urgency, null);
   }
   assert.ok(fills.some((fill) => fill.limits !== 0), "at least one sizing cap constrained the response");
+});
+
+test("the local world runs the campaign's accumulation sleeve within the EVM code size limit", { skip }, async () => {
+  const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
+  const prices = existsSync(pricesPath) ? JSON.parse(readFileSync(pricesPath, "utf8")) : null;
+  const world = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, prices,
+    urArtifact: JSON.parse(readFileSync(urPath, "utf8")),
+    sets: { "scenario.ticks_per_day": "1", "scenario.borrower": "",
+      "machine.accumulation_enabled": "true" } });
+  await world.boot();
+  const { basket, machine, tokens } = world.world;
+  const { upkeep, accumulationSleeve: sleeve, sleeveModule } = machine;
+  const call = (contract, name, args) => session.call(contract, name, args);
+  assert.equal(await call(basket, "equityWheel"), getAddress(upkeep.address));
+  assert.equal(await call(upkeep, "sleeveModule"), getAddress(sleeveModule.address));
+  assert.equal(await call(basket, "lendingSleeve"), getAddress(sleeve.address));
+  assert.equal(await call(sleeve, "basket"), getAddress(basket.address));
+  assert.equal(await call(sleeve, "governance"), await call(basket, "governance"));
+  assert.deepEqual(await call(basket, "lending"), [0, 0, 10_000]);
+  assert.deepEqual(await call(sleeve, "params"), [1095, 30, 60, 1, false,
+    50_000_000_000_000_000n, 50_000_000_000_000_000n, 16_000_000_000_000_000_000n, 500_000_000_000_000_000n]);
+  for (const [i, token] of tokens.entries()) {
+    const index = [BigInt(i)];
+    const constituent = await call(basket, "constituents", index);
+    assert.equal(await call(sleeve, "tokens", index), getAddress(token.erc20.address));
+    assert.equal(await call(sleeve, "scales", index), 10n ** BigInt(token.dec));
+    assert.equal(await call(sleeve, "weights", index), constituent[9]);
+  }
+  const code = await session.client.getCode({ address: upkeep.address });
+  assert.ok(code && (code.length - 2) / 2 <= 24_576);
+  await world.step();
+  const observed = await call(sleeve, "observed");
+  assert.equal((await world.step()).day, 1);
+  assert.equal(await call(sleeve, "observed"), observed + 1n);
 });

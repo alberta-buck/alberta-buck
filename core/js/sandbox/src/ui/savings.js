@@ -150,6 +150,11 @@ export function mountSavings(ctx) {
     h("option", { value: "gap" }, "Persistent gap"),
     h("option", { value: "turn" }, "Gap and price turn"));
   const rebalanceField = h("label", { class: "field" }, h("span", { class: "field-label" }, "Rebalance signal"), rebalanceSel);
+  const accumulationSel = h("select", { "aria-label": "Basket treatment" },
+    h("option", { value: "false" }, "Standard upkeep"),
+    h("option", { value: "true" }, "Accumulation sleeve (research)"));
+  const accumulationField = h("label", { class: "field" },
+    h("span", { class: "field-label" }, "Basket treatment"), accumulationSel);
   const seedIn = h("input", { type: "text", "aria-label": "seed", placeholder: "default", size: 8,
                               dataset: { key: "savings:seed" } });
   // Ticks a simulated day: the whales re-pin the TOKEN/USDC pools and the arbitrageurs and the wheel
@@ -182,7 +187,8 @@ export function mountSavings(ctx) {
       h("div", { class: "row" },
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Prices"), pricesSel),
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Seed"), seedIn),
-        h("label", { class: "field" }, h("span", { class: "field-label" }, "Ticks / day"), ticksSel), rebalanceField),
+        h("label", { class: "field" }, h("span", { class: "field-label" }, "Ticks / day"), ticksSel), rebalanceField,
+        accumulationField),
       h("div", { class: "row" }, noiseField), sineFields, priceAction,
       h("h3", { class: "grid-title" }, "Simulated households"),
       h("div", { class: "row" }, ...householdFields),
@@ -474,11 +480,13 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.price_noise_pct"];
     }
     borrowerField.hidden = !S.local;
+    accumulationField.hidden = !S.local;
     tokenField.hidden = S.local;
     walletScope.textContent = S.local
       ? "Use the selected opening household’s USD cash to buy BUCK and save it in the basket."
       : "Make deposits and withdrawals from your own simulated wallet.";
     rebalanceSel.value = S.sets["machine.rebalance_mode"] ?? "motion";
+    accumulationSel.value = String(S.sets["machine.accumulation_enabled"] ?? "false");
     cycleOption.hidden = cycleOption.disabled = !S.local;
     sineOption.hidden = sineOption.disabled = !S.local;
     noise.value = S.sets["scenario.price_noise_pct"] ?? 0;
@@ -495,6 +503,7 @@ export function mountSavings(ctx) {
     if (!S.local) {
       delete S.sets["scenario.borrower"];
       delete S.sets["scenario.custom_borrower"];
+      delete S.sets["machine.accumulation_enabled"];
       if (["three-phase", "sine"].includes(S.sets["scenario.prices"])) delete S.sets["scenario.prices"];
       for (const key of Object.keys(S.sets)) {
         if (/^scenario\.(price_noise_pct|usd_inflation_pct|sine_)/.test(key)) delete S.sets[key];
@@ -746,6 +755,7 @@ export function mountSavings(ctx) {
     for (const [key, select] of Object.entries(householdSelects)) sets[`agents.HouseholdPopulationAgent.${key}`] = select.value;
     if (S.local && borrowerSel.value) sets["scenario.borrower"] = borrowerSel.value;
     if (rebalanceSel.value !== "motion") sets["machine.rebalance_mode"] = rebalanceSel.value;
+    if (S.local && accumulationSel.value === "true") sets["machine.accumulation_enabled"] = "true";
     if (seedIn.value.trim()) sets["scenario.seed"] = seedIn.value.trim();
     sets["scenario.ticks_per_day"] = ticksSel.value;
     const chain = S.status?.chain;

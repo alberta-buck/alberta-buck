@@ -186,6 +186,11 @@ export class SavingsWorld {
     this.lending = lendingEnabled === true || lendingEnabled === "true" ? Object.fromEntries(Object.entries(sets)
       .filter(([key]) => /^machine\.(?:lending_.*_bp|lend_cap_bp|idle_floor_bp|amm_cap_bp)$/.test(key))
       .map(([key, value]) => [key.slice("machine.".length), value])) : null;
+    const accumulationEnabled = sets["machine.accumulation_enabled"] ?? false;
+    if (![true, false, "true", "false"].includes(accumulationEnabled)) {
+      throw new Error("machine.accumulation_enabled must be true or false");
+    }
+    this.accumulation = accumulationEnabled === true || accumulationEnabled === "true";
     this.day = 0;
     this.seed = Number(sets["scenario.seed"] ?? 41404) || 41404;
     this.priceTape = prices ? savingsPriceTape(prices, this.priceMode, sets, this.seed) : null;
@@ -218,6 +223,7 @@ export class SavingsWorld {
       feedSeed: this.seed, bootstrapDeposits: this.bootstrapDeposits, beforeFirstDeposit,
       turnSeconds: Math.floor(DAY / this.ticksPerDay), withDesk: true, rebalanceMode: this.rebalanceMode,
       lending: this.lending,
+      accumulation: this.accumulation,
       ...deployment, ...given });
     if (firstTickTimestamp !== undefined) w.householdEpoch = firstTickTimestamp;
     w.householdCloseMarks = true;

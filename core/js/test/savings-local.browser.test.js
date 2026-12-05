@@ -12,6 +12,7 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
 let chromium = null;
 try { ({ chromium } = await import("playwright-core")); } catch { /* not installed */ }
@@ -34,6 +35,42 @@ function serve() {
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
+
+test("world settings start a local worker with the accumulation sleeve", { skip, timeout: 360_000 }, async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+  await page.getByText("World settings", { exact: true }).click();
+  const treatment = page.getByLabel("Basket treatment", { exact: true });
+  assert.equal(await treatment.inputValue(), "false");
+  await treatment.selectOption({ label: "Accumulation sleeve (research)" });
+  await page.getByLabel("ticks per day", { exact: true }).selectOption("1");
+  for (const role of ["debtors", "savers", "investors"]) {
+    await page.getByLabel(`Opening ${role}`, { exact: true }).selectOption("0");
+  }
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "New world", exact: true }).click();
+  await page.waitForFunction(() => globalThis.savings?.info?.local && globalThis.savings.rows.length >= 2,
+    null, { timeout: WORLD_MS });
+  assert.equal(await treatment.inputValue(), "true");
+
+  const abi = parseAbi(["function lendingSleeve() view returns (address)", "function observed() view returns (uint64)"]);
+  const call = async (to, functionName) => {
+    const data = encodeFunctionData({ abi, functionName });
+    const result = await page.evaluate(({ to, data }) => globalThis.savings.link.call("eth_call", [{ to, data }, "latest"]),
+      { to, data });
+    return decodeFunctionResult({ abi, functionName, data: result });
+  };
+  const basket = await page.evaluate(() => globalThis.savings.info.basket);
+  const sleeve = await call(basket, "lendingSleeve");
+  assert.ok(await call(sleeve, "observed") >= 2n);
+  assert.deepEqual(errors, []);
+});
 
 test("configure a household and inspect it or another agent in Savings", { skip, timeout: 360_000 }, async (t) => {
   const server = await serve();

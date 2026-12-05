@@ -137,6 +137,27 @@ async function deployLending(session, artifacts, { basket, buck, tokens, bind, g
   return { morpho, sleeve, markets };
 }
 
+// The configuration of the five-year futures-feed accumulation campaign.
+const ACCUMULATION = {
+  neutralDays: 1095, spanDays: 30, warmupDays: 60, release: 1, turn: false,
+  entry: 50_000_000_000_000_000n, band: 50_000_000_000_000_000n,
+  size: 16_000_000_000_000_000_000n, credit: 500_000_000_000_000_000n,
+};
+
+async function attachAccumulation(session, artifacts, { basket, tokens, gas }) {
+  const governor = await session.call(basket, "governance");
+  // Read the registered slots in order, including the final basis-point weights
+  // after the basket has rounded and renormalized each addition.
+  const constituents = await Promise.all(tokens.map((_, i) => session.call(basket, "constituents", [BigInt(i)])));
+  const sleeve = await session.deploy(artifacts("AccumulationSleeve"), [basket.address, governor,
+    constituents.map((c) => c[0]), constituents.map((c) => c[1]), constituents.map((c) => c[9]),
+    ACCUMULATION], { name: "AccumulationSleeve", gas });
+  // Keep the sleeve out of lending and let the core continue to place its idle TOKEN.
+  await session.send(basket, "setLendingSleeve", [sleeve.address,
+    { lendCapBp: 0, idleFloorBp: 0, ammCapBp: 10000 }], { tag: "eq:accumulation.attach" });
+  return sleeve;
+}
+
 /** Integer square root (Newton), for the unwind's impact cap. */
 function isqrt(n) {
   if (n < 2n) return n;
@@ -163,12 +184,15 @@ function isqrt(n) {
  * @param opts.bootstrapDeposits ordered [{token, amount}] seed deposits in TOKEN base units
  * @param opts.beforeFirstDeposit optional read-only callback for a bootstrap diagnostic
  * @param opts.lending optional MiniMorpho settings in basis points (omit to keep lending disabled)
+ * @param opts.accumulation enable the experimental accumulation sleeve
  * @param opts.feedSeed / opts.stepBp / opts.feedDays  the reference walks
  * @param opts.feeds      given reference paths instead: [constituent][day] -> USDC base units
  *                        per whole TOKEN (BigInt)
  * @param opts.rng        scalar drawer for the issuer keypair
  */
 export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
+  const accumulation = opts.accumulation;
+  if (accumulation && opts.lending) throw new Error("accumulation and lending treatments are mutually exclusive");
   const rebalanceMode = opts.rebalanceMode ?? "motion";
   const signalMode = ["motion", "gap", "turn"].indexOf(rebalanceMode);
   if (signalMode < 0) throw new Error(`Unknown rebalance mode: ${rebalanceMode}`);
@@ -377,12 +401,16 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
     { name: "PairRebalancePolicy", gas });
   await session.send(policy, "setSignalMode", [signalMode], { tag: "eq:setRebalanceMode" });
   const rebalanceMath = await session.deploy(artifacts("BasketRebalanceMath"), [], { name: "BasketRebalanceMath", gas });
-  const upkeep = await session.deploy(linkArtifact(artifacts("BasketUpkeepFacet"), {
-    "src/basket/BasketRebalanceMath.sol:BasketRebalanceMath": rebalanceMath.address,
+  const marketLibraries = {
     "src/basket/BasketJubileeMath.sol:BasketJubileeMath": world.net.basketValuationLibrary.address,
-    "src/basket/BasketMarketOps.sol:BasketMarketOps": world.net.basketMarketLibrary.address }),
-    [policy.address, parity.address, MACHINE.parityGain, MACHINE.parityGainDear],
-    { name: "BasketUpkeepFacet", gas });
+    "src/basket/BasketMarketOps.sol:BasketMarketOps": world.net.basketMarketLibrary.address };
+  const sleeveModule = accumulation ? await session.deploy(linkArtifact(artifacts("BasketSleeveModule"),
+    marketLibraries), [], { name: "BasketSleeveModule", gas }) : null;
+  const upkeepName = accumulation ? "BasketUpkeepAccumulation" : "BasketUpkeepFacet";
+  const upkeep = await session.deploy(linkArtifact(artifacts(upkeepName), {
+    ...marketLibraries, "src/basket/BasketRebalanceMath.sol:BasketRebalanceMath": rebalanceMath.address,
+  }), [policy.address, parity.address, MACHINE.parityGain, MACHINE.parityGainDear,
+    ...(sleeveModule ? [sleeveModule.address] : [])], { name: upkeepName, gas });
   const wheel = await session.deploy(artifacts("BasketMachineWheel"),
     [buck.address, usdc.address, me, 0, 0n], { name: "BasketMachineWheel", gas });
   // The book prices the routes through USDC from the wheel's arbitrage triangles.
@@ -419,6 +447,8 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   }
   const lending = opts.lending ? await deployLending(session, artifacts,
     { basket, buck, tokens, bind, gas, settings: opts.lending }) : null;
+  const accumulationSleeve = accumulation ? await attachAccumulation(session, artifacts,
+    { basket, tokens, gas }) : null;
   await session.send(basket, "setWheel", [wheel.address], { tag: "eq:setWheel" });
   if (opts.controllerHorizon !== undefined || opts.turnSeconds !== undefined) {
     const dt = Number(await session.call(kctrl, "dT"));
@@ -439,10 +469,8 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   await session.send(wheel, "setJubilee", [fund.address, jubileePolicy], { tag: "eq:wheel.setJubilee" });
   let desk = null, sample = parity;
   if (opts.withDesk) {
-    desk = await session.deploy(linkArtifact(artifacts("BasketDesk"), {
-      "src/basket/BasketJubileeMath.sol:BasketJubileeMath": world.net.basketValuationLibrary.address,
-      "src/basket/BasketMarketOps.sol:BasketMarketOps": world.net.basketMarketLibrary.address,
-    }), [buck.address, kctrl.address, basket.address, me], { name: "BasketDesk", gas });
+    desk = await session.deploy(linkArtifact(artifacts("BasketDesk"), marketLibraries),
+      [buck.address, kctrl.address, basket.address, me], { name: "BasketDesk", gas });
     await bind(desk.address, false, "eq:bind:desk");
     await session.send(desk, "enableNetAccounting", [], { tag: "eq:desk.net" });
     await session.send(desk, "openCredit", [credit.address, MACHINE.creditFace], { tag: "eq:desk.credit" });
@@ -472,7 +500,7 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   world.net.wheel = wheel;
   world.net.upkeep = upkeep;
   world.net.venue = machineVenue;
-  parts = { observer, policy, parity, upkeep, wheel, desk, sample };
+  parts = { observer, policy, parity, upkeep, wheel, desk, sample, accumulationSleeve, sleeveModule };
   const configureArb = async () => {
     await session.send(wheel, "setArb", [poolUB.address, basket.address,
       opts.arbCapBp ?? (desk ? 200 : 500), opts.arbMinEdgeBp ?? (desk ? 1 : 0)], { tag: "eq:arb.configure" });
