@@ -2934,3 +2934,24 @@ cover the whole basket and include unrealized gains. Keep these runs
 going. The results justify interactive testing but do not establish that
 all extra return comes from commodity timing or that the core quantities
 survive a lasting repricing.
+
+To express the same share marks in units of the reference basket, divide
+each share price by that arm's BVIB before comparing growth factors.
+Through close 445 this gives +5.06% versus +2.69% for seed 41404, and
++6.01% versus +3.36% for seed 41405. The sleeve lead persists after
+this adjustment. These values use controller marks and exclude realized
+withdrawal costs and treasury holdback.
+
+The funded active arms in the broader campaign permit a direct comparison
+with the prior discretionary AMM policy. All three arms for each seed had
+identical frames through close 29 and matching external prices for all
+five constituents through close 423.
+
+| Seed | Prior active AMM | Maintenance | Maintenance plus sleeve |
+|------+------------------+-------------+-------------------------|
+| 41404 | +0.98% | +2.39% | +3.02% |
+| 41405 | +0.94% | -0.48% | +2.09% |
+
+These are cumulative BUCK share returns from close 29 to close 423.
+The sleeve's relative BUCK share mark also experienced peak-to-trough
+declines of 5.26% and 4.76% against maintenance through close 445.
