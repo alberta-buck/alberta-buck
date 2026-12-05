@@ -2966,3 +2966,29 @@ shared deployment uses the untraced facet in Savings and in the new
 pyrevm comparison mode. Both use the same accumulation module and
 TOKEN custody contract. Foundry's focused regressions passed (26 tests).
 The short paired replay and browser deployment checks are in progress.
+
+The Node/WebEVM Savings check deployed the untraced facet, read back
+its module, custody contract, constituent parameters and caps, and
+observed the sleeve advance on the second simulated day. The shared
+=sim-build= recipe now builds this facet explicitly because its source
+is under =test/harness=. The browser uses campaign parameters from the
+start of a new interactive world. The pinned pyrevm campaign switches
+on day 30 with historical means. Interactive returns depend on that
+difference in initialization as well as the selected price tape.
+
+At =b19db073= the four-day untraced pyrevm pair completed under the
+ordinary EVM code-size limit. Opening, external prices and switch block
+1139 matched. Each arm recorded five per-TOKEN inventory rows on each
+treatment close. The accelerated smoke ended with FOOD and NRGC in the
+sleeve. Its short horizon tests execution. Use =--facet-mode untraced=
+on both arms of subsequent sleeve pairs to test the browser's facet.
+
+At =71192587= the browser acceptance test selected the research sleeve
+through World settings, started a new local world, advanced two days and
+read the on-chain observation counter. The focused Node/WebEVM check also
+passed. Start with =make nix-sandbox-local SANDBOX_LOCAL_HOST=0.0.0.0=,
+open =/?tab=savings&sim=local= on port 8988, choose *World settings*,
+*Basket treatment*, *Accumulation sleeve (research)*, then *New world*.
+The default selection is standard upkeep. Keep the pinned five-year runs
+for their uninterrupted controls. The added measurements and deployable
+wrapper are available for future matched runs.
