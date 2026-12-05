@@ -2992,3 +2992,10 @@ open =/?tab=savings&sim=local= on port 8988, choose *World settings*,
 The default selection is standard upkeep. Keep the pinned five-year runs
 for their uninterrupted controls. The added measurements and deployable
 wrapper are available for future matched runs.
+
+Final Savings acceptance passed all three Node/WebEVM tests and all
+three Chromium tests, with zero skips. A later common close (day 453)
+still shows positive cumulative BUCK share returns from day 29 for the
+sleeve (+4.68%, +4.67%) and maintenance (+1.38%, +0.25%) in seed order
+41404, 41405. Variation over eight more closes reinforces the value of
+retaining the full matched runs.
