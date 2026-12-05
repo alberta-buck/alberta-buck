@@ -1,4 +1,5 @@
 import math
+from datetime import date, timedelta
 
 import pytest
 
@@ -112,6 +113,31 @@ def test_slowing_release_waits_for_the_recovery_to_decelerate():
 def test_grid_labels_are_unique():
     policies = grid()
     assert len({p.label() for p in policies}) == len(policies)
+
+
+def test_full_span_uses_final_close_after_last_monthly_checkpoint(monkeypatch):
+    prices = dip_tape(days=120, rise=(95, 119), top=1.1)
+    dates = [date(2020, 1, 1) + timedelta(days=d) for d in range(len(prices))]
+    policy = Policy("fixed", size=1., release="never")
+    baseline = [r["nav_per_share"] for r in simulate_strategy(prices, acc.EQUITY, acc.BASE, acc.NO_RELIEF, acc.QUIET)]
+    monkeypatch.setattr(acc, "load", lambda *_: (prices, dates))
+    monkeypatch.setattr(acc, "baseline", lambda *_: baseline)
+    sleeve = Sleeve(policy, prices, acc.EQUITY)
+    for last in simulate_strategy(prices, acc.EQUITY, acc.BASE, acc.NO_RELIEF, acc.QUIET, accumulate=sleeve):
+        sleeve.shares = last["shares"]
+    result = acc.run(("futures", policy, 0., None))
+    final_ratio = last["nav_per_share"] / baseline[-1]
+    assert result["excess"] == pytest.approx(final_ratio ** (365.25 / (len(prices) - 1)) - 1.)
+    assert result["monthly"][-1] != pytest.approx(final_ratio)
+
+
+def test_weighted_walk_forward_compounds_short_terminal_block_at_its_own_duration():
+    blocks = [
+        {"block": (date(2020, 1, 1), date(2022, 1, 1)), "test": -.04},
+        {"block": (date(2022, 1, 1), date(2022, 7, 1)), "test": .10},
+    ]
+    expected = ((1. - .04) ** 2 * (1. + .10) ** .5) ** (1. / 2.5) - 1.
+    assert acc.duration_weighted_excess(blocks) == pytest.approx(expected)
 
 
 def _sleeve_world(params):

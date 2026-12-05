@@ -279,8 +279,9 @@ def run(job):
         last = row
     years = (len(prices) - 1) / 365.25
     per_year = {k[4:-5]: v / EQUITY / years for k, v in last.items() if k.startswith("cum_") and k.endswith("_buck")}
+    final_ratio = last["nav_per_share"] / base[last["day"]]
     return dict(feed=feed, label=policy.label(), policy=asdict(policy), apr=apr, null_seed=null_seed,
-                excess=annualized(marks[-1] - 1., len(prices)) if marks else 0., drawdown=worst,
+                excess=annualized(final_ratio - 1., len(prices)), drawdown=worst,
                 monthly=marks, sleeve=sleeve_sum / sleeve_days / EQUITY, pnl=per_year["acc_pnl"],
                 cost=per_year["acc_cost"], interest=per_year["acc_interest"] - per_year["acc_bad_debt"],
                 min_headroom=last["min_headroom"])
@@ -302,11 +303,25 @@ def _describe(xs):
         return "no blocks"
     sd = statistics.stdev(xs) if len(xs) > 1 else 0.
     tstat = statistics.fmean(xs) / (sd / math.sqrt(len(xs))) if sd else float("nan")
-    return f"mean {statistics.fmean(xs):+.2%} a year, {sum(x > 0 for x in xs)}/{len(xs)} blocks positive, t {tstat:+.1f}"
+    return (f"equal-weight mean {statistics.fmean(xs):+.2%} a year, "
+            f"{sum(x > 0 for x in xs)}/{len(xs)} blocks positive, t {tstat:+.1f}")
+
+
+def duration_weighted_excess(blocks):
+    """Compound hypothetical block returns, weighted by their calendar months."""
+    durations = [(hi.year - lo.year) * 12 + hi.month - lo.month for lo, hi in (b["block"] for b in blocks)]
+    if not durations:
+        return 0.
+    log_return = math.fsum(months * math.log1p(b["test"]) for months, b in zip(durations, blocks, strict=True))
+    return math.expm1(log_return / sum(durations))
 
 
 def walk_forward(feed, records):
-    """Refit before each two-year block on every earlier month since TRAIN_START, then test the block."""
+    """Select on prior month starts and score the selected policy's continuous path on each test block.
+
+    Each candidate carries the inventory it would have accumulated before the switch.
+    Switching scores therefore exclude inventory transfers and transition trades.
+    """
     _, dates = load(feed)
     months = [dates[k] for k in checkpoints(dates)]
     index = {m: k for k, m in enumerate(months)}
@@ -352,7 +367,8 @@ def main(argv=None):
     summary = ["# Credit-funded accumulation of under-weight TOKENs", "",
                f"{len(policies)} accumulation settings per feed. Pools 20% of equity throughout; relief excluded; "
                "lending off unless stated. Excess is the annualized share return over the same basket without "
-               "the sleeve, in BUCK; drawdowns are of that ratio.", ""]
+               "the sleeve, in BUCK. Full-span returns use the final close. Full-span drawdowns are sampled daily "
+               "and block drawdowns at month starts. Both use the same treatment/control ratio.", ""]
     records_out = []
     with ProcessPoolExecutor(args.jobs) as pool:
         for feed in args.feeds:
@@ -385,27 +401,36 @@ def main(argv=None):
 
             wf = walk_forward(feed, records)
             summary += [f"### Walk-forward: refit from {TRAIN_START[feed].year} before each {STEP_YEARS}-year block", "",
-                        "Chosen = highest training excess among settings whose training drawdown stayed within "
-                        f"{MAX_DRAWDOWN:.0%}.", "",
+                        "Selection uses the highest training excess among settings whose month-start drawdown "
+                        f"stayed within {MAX_DRAWDOWN:.0%} when one qualifies.",
+                        "Each block inherits the inventory that its selected policy would have accumulated "
+                        "before the switch. The compounded result is hypothetical and excludes transition trades.", "",
                         "| Test block | Chosen on training | Training | Test | Test drawdown |",
                         "|---|---|---:|---:|---:|"]
             for b in wf:
                 summary.append(f"| {b['block'][0]}–{b['block'][1]} | {b['chosen']} | {b['train']:+.2%} "
                                f"| {b['test']:+.2%} | {b['test_drawdown']:+.2%} |")
             real = [b["test"] for b in wf]
-            summary += ["", f"- Walk-forward test excess: {_describe(real)}."]
+            weighted = duration_weighted_excess(wf)
+            summary += ["", f"- Walk-forward test excess: {_describe(real)}.",
+                        f"- Duration-weighted geometric excess: {weighted:+.2%} a year."]
 
             # The whole selection procedure on shuffled tapes: no serial structure, same volatility and correlation.
-            null_means = []
+            null_means, null_weighted = [], []
             for seed in range(1, args.nulls + 1):
                 null = list(pool.map(run, [(feed, p, .01, seed) for p in policies], chunksize=8))
-                null_means.append(statistics.fmean(b["test"] for b in walk_forward(feed, null)))
+                null_blocks = walk_forward(feed, null)
+                null_means.append(statistics.fmean(b["test"] for b in null_blocks))
+                null_weighted.append(duration_weighted_excess(null_blocks))
             if null_means:
                 mean = statistics.fmean(real)
                 summary.append(f"- The same walk-forward on {len(null_means)} shuffled tapes: mean test excess "
                                f"{statistics.fmean(null_means):+.2%} (range {min(null_means):+.2%} to "
                                f"{max(null_means):+.2%}); {sum(m >= mean for m in null_means)} at or above the real "
                                f"{mean:+.2%}.")
+                summary.append(f"- Duration-weighted geometric excess on shuffled tapes: "
+                               f"mean {statistics.fmean(null_weighted):+.2%}; "
+                               f"{sum(m >= weighted for m in null_weighted)} at or above the real {weighted:+.2%}.")
 
             final = wf[-1]["chosen"]
             chosen = next(p for p in policies if p.label() == final)
