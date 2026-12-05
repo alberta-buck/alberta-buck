@@ -2911,3 +2911,26 @@ borrower or a planned swap contributes zero spendable proceeds until
 settled. In the fixed-window Python approximation, adding 30-day loans
 at zero APR raised peak gross sleeve exposure from 47.4% to 75.3% of
 opening equity while sale proceeds were anticipated.
+
+** Interim EVM results through close 445
+
+The two funded sleeve cells at =80253f5d= run the AMM-backed
+=BuckBasketEquity= with traced maintenance upkeep, plus the optional
+accumulation module. The futures campaign at =e6b82626= compares the
+older active and maintenance policies. It does not attach the sleeve.
+Both sleeve treatments first recorded positive holdings on day 89.
+
+| Household seed | Sleeve share return | Maintenance share return | Relative gain |
+|----------------+---------------------+--------------------------+---------------|
+| 41404 | +5.82% | +1.40% | +4.36% |
+| 41405 | +4.89% | +1.49% | +3.35% |
+
+These are cumulative BUCK share marks from close 29 immediately before
+the switch to close 445 on the same futures tape. Each relative gain is
+the ratio of the two growth factors less one. The sleeve arms also
+carried 2.25M and 2.93M more BUCK of lien than their controls at close
+445. Relief and BUCK parity differed between the arms. The share marks
+cover the whole basket and include unrealized gains. Keep these runs
+going. The results justify interactive testing but do not establish that
+all extra return comes from commodity timing or that the core quantities
+survive a lasting repricing.
