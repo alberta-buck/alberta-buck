@@ -2752,3 +2752,162 @@ Sources for the lending calibration:
 [[https://www.bullionvault.com/gold-news/gold-price-news/gold-trump-comex-lease-rate-012020251][BullionVault on 2025 lease rates]],
 [[https://www.monetary-metals.com/insights/articles/why-are-companies-paying-more-than-ever-to-lease-gold/][Monetary Metals on gold leasing]],
 [[https://defiearns.com/XAUT][DeFiEarns XAUT lending rates]].
+
+* December 5 qualification of the accumulation sleeve
+
+The running futures campaign uses =e6b82626=. The four dedicated sleeve
+arms use the committed =80253f5d= worktree. The directory suffix
+=c12c70be= predates that pin. At this check all four arms were still in
+their common prefix. Both dedicated pairs and their corresponding
+futures active arms had identical archived frames through at least day
+8. These seeds exercise different household flows on the same commodity
+history. They provide two economic replays of one market path.
+
+** Does the chosen size survive a lasting change in one commodity?
+
+The following experiment starts all five prices at one, allows 400
+flat days, reduces one commodity's price over 180 days, then leaves it
+at its new level through day 1299. Each row compares the chosen
+accumulation rule with the same issuer-funded pool book without the
+sleeve. Both use zero relief, zero lending and the same external prices.
+The range is across five runs, shocking each constituent in turn. Each
+loss is the worst peak-to-trough decline of the treatment/control
+share-price ratio. The fee and financing conventions are those of the
+existing analytical model.
+
+| Permanent repricing | 10% of spare credit | 25% of spare credit | 50% of spare credit |
+|---------------------+---------------------+---------------------+---------------------|
+| Down 40% | 2.51–3.01% | 6.11–6.79% | 10.59–11.72% |
+| Down 60% | 4.88–5.65% | 11.59–12.85% | 21.10–21.68% |
+
+The strategy keeps purchasing as the price falls. The 50% credit
+setting exceeds the approximate portfolio loss budget with a single
+permanently repriced constituent. The 10% setting is a useful smaller
+experimental arm. Shared shocks, endogenous BUCK pricing and pool
+execution can increase losses further.
+
+#+begin_src python
+from alberta_buck.sim.basket_accumulate import BASE, EQUITY, NO_RELIEF, QUIET, TOKENS, Policy, Sleeve
+from alberta_buck.sim.basket_facility import simulate_strategy
+
+for i, symbol in enumerate(TOKENS):
+    for floor in (0.6, 0.4):
+        prices = [tuple(floor ** min(1, max(0, (day - 400) / 180)) if j == i else 1
+                        for j in range(len(TOKENS))) for day in range(1300)]
+        base = [r['nav_per_share'] for r in simulate_strategy(prices, EQUITY, BASE, NO_RELIEF, QUIET)]
+        for credit in (0.1, 0.25, 0.5):
+            policy = Policy(size=16, span=30, credit=credit)
+            sleeve = Sleeve(policy, prices, EQUITY)
+            peak, worst = 1, 0
+            for row in simulate_strategy(prices, EQUITY, BASE, NO_RELIEF, QUIET, accumulate=sleeve):
+                sleeve.shares = row['shares']
+                ratio = row['nav_per_share'] / base[row['day']]
+                peak = max(peak, ratio)
+                worst = min(worst, ratio / peak - 1)
+            print(symbol, floor, credit, worst)
+#+end_src
+
+** Simpler issuer book under the same price window
+
+On 1,825 published futures-feed closes starting 2020-09-01, the 20%
+issuer-funded pools alone returned -0.20%, +0.06% and +0.20% annually
+at zero, 63% and full relief coverage. Adding proportional holdings
+financed with 50% of initial equity returned -0.21%, +0.65% and +1.11%
+respectively. At 100% of equity the corresponding returns were -0.22%,
++1.23% and +2.00%. These are whole-basket marks before holder holdback.
+The model pays relief by reducing debt every day and retires BUCK at
+parity in this experiment. A production estimate requires actual relief
+collected at settlement, who funded it, and executable BUCK retirement
+prices. The results measure the assumed relief transfer and give no
+evidence of incremental commodity trading income.
+
+#+begin_src python
+from datetime import date
+from alberta_buck.sim.basket_accumulate import EQUITY, QUIET
+from alberta_buck.sim.basket_facility import Market, Strategy, annualized, simulate_strategy
+from alberta_buck.sim.quotes.feed import daily_prices
+
+prices, _ = daily_prices(date(2020, 9, 1), 1825, 'futures', 'published')
+for book in (0, 0.5, 1):
+    for coverage in (0, 0.63, 1):
+        rows = list(simulate_strategy(prices, EQUITY, Strategy('matched', book=book),
+                                      Market(relief_coverage=coverage), QUIET))
+        print(book, coverage, annualized(rows[-1]['share_return'], len(rows)))
+#+end_src
+
+** Evidence required before changing the five-year treatment
+
+- Keep the existing jobs as diagnostics of the policy and artifacts at
+  their original pins. They consume 1,825 closes from the 1,827-close
+  window, through 2025-08-30. The price history was used to investigate
+  strategy and feed choices. The 2020-onward comparison is a temporal
+  holdout for the 2010–2019 fit and still needs prospective validation.
+- The futures refit figure of +2.39% gives the final five-month block
+  the same weight as each two-year block. Weighting the published block
+  growth factors by elapsed time gives about +1.52% annually. Each
+  chosen strategy already holds its own hypothetical inventory at the
+  switch. A deployable refit must carry one portfolio through time and
+  charge turnover. One of six shuffled refits exceeded the observed
+  mean (add-one tail estimate 2/7). The point-feed result was +0.08%
+  on the equal-block calculation. Simultaneous daily-return shuffles
+  retain cross-commodity correlation but discard persistent regimes.
+- The Python grid measures log price against the fixed-quantity basket
+  mark. The contract uses a weighted geometric price index and estimates
+  core TOKEN value using half the marked LP position plus idle TOKEN.
+  The 1e-12 unit tests compare a separate implementation of the on-chain
+  filter. On the funded campaign path, applying that filter to exogenous
+  prices with flat initial sleeve inventory gave the following excess
+  CAGRs and relative drawdowns. Pool depth, endogenous prices and core
+  sales still require the paired EVM comparison.
+
+| Credit fraction | Futures CAGR | Futures drawdown | Spot proxy drawdown |
+|-----------------+--------------+------------------+---------------------|
+| 10% | +0.61% | -1.21% | -6.85% |
+| 25% | +1.52% | -3.00% | -15.59% |
+| 50% | +2.93% | -5.75% | -27.00% |
+
+- [ ] Account for actual sleeve principal issued, retired and outstanding.
+  The existing book subtracts marked sleeve inventory from net issuance.
+  Its P&L therefore changes the maintenance response. Cap retirement by
+  attributed principal, preserve failed settlements for retry and allocate
+  units, debt and costs proportionally on partial exit. Verify conservation
+  after a loss, a gain, a failed retirement and consecutive partial exits.
+- [ ] Cap actual incremental debt and gross marked exposure across TOKENs
+  and per TOKEN against holder equity and spare issuance after each fill.
+  Planned sale proceeds can be unavailable due to swap size, grain,
+  illiquidity or loans. Use settled proceeds and apply a core native-unit
+  floor. Give the parity response priority. Check the book's ability to
+  retire its debt under an adverse BUCK premium on concurrent withdrawals.
+- [ ] Verify daily sample timing with irregular wheel invocations and a
+  quiet maintenance book. Include sparse observations in Python and the
+  EVM and compare buy/sell decisions, realized units and principal.
+- [ ] Report matched BUCK and reference-basket share returns, relief
+  marked versus realized, BVIB, actual per-TOKEN inventory, drawdown,
+  and core sales offsetting sleeve buys. Separate the holder's proceeds
+  after treasury holdback. Reconcile the deployment-sized facet against
+  the traced research facet with the same inputs before qualifying for
+  production. At 80253f5d they are 24,567 and 28,773 bytes respectively.
+- [ ] Keep lending disabled in the sleeve qualification. Use independently
+  specified take-up, late returns, defaults and cash redemption costs for
+  a later lending experiment. Simulated short maturity does not guarantee
+  cash or TOKEN delivery during a run.
+
+On 32 shuffles of the treatment-period daily cross-commodity return
+vectors with the pre-switch history fixed, 9 equalled or exceeded the
+50%-credit futures result (+2.93% annually). Their mean was +1.96%.
+The add-one tail estimate was 10/33. This is a different experiment
+from the six full-grid shuffled refits. With 1% and 2% external
+execution cost per side, the fixed policy earned +2.09% and +1.17%
+annually. Neither historical daily closes nor synthetic borrower demand
+establish executable volume for these TOKENs.
+
+The five-year maintenance book holds core LP positions and can sell
+core TOKEN in its parity response. Its aggregate TOKEN exposure and
+weight chart alone cannot establish the defined native-unit backing.
+For a matched fixed-core test, measure actual TOKEN reserves underlying
+basket-owned LP, idle units, recoverable claims, sleeve-owned units and
+outstanding debt for each close and redemption. A sale pending at the
+borrower or a planned swap contributes zero spendable proceeds until
+settled. In the fixed-window Python approximation, adding 30-day loans
+at zero APR raised peak gross sleeve exposure from 47.4% to 75.3% of
+opening equity while sale proceeds were anticipated.
