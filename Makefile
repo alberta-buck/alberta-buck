@@ -2154,6 +2154,7 @@ $(SANDBOX_ADAPTER):
 	forge build src/adapters/UniswapV3BindingAdapter.sol $(FORGE_OPTS)
 
 sandbox-artifacts:	sandbox-deps sim-build $(SANDBOX_ADAPTER)
+	forge build test/harness/BasketUpkeepAccumulation.sol $(FORGE_OPTS)
 	@test -f out/UniswapV3Factory.sol/UniswapV3Factory.json || node scripts/stage-uniswap.mjs
 	node core/js/bin/bundle-artifacts.mjs sandbox
 	node core/js/bin/bundle-artifacts.mjs
