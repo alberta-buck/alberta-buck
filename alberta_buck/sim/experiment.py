@@ -121,6 +121,9 @@ DEFAULTS: dict = {
         "years": 5.0,
         "start": "",
         "end": "",
+        "feed": "bridged",         # historical prices: "bridged" (the hist- tapes, monthly values
+                                   # bridged by a pinned walk) | "point" | "proxy" (quotes.feed:
+                                   # published point prices, never interpolated)
         "days": 0,                 # 0 => full window
         "ticks_per_day": 1,
         "day_step": 10,
@@ -363,7 +366,8 @@ def build(exp: Experiment):
         start=s["start"] or None, end=s["end"] or None,
         years=s["years"] or None,
         ticks_per_day=int(s["ticks_per_day"]),
-        seed=int(s["seed"]))
+        seed=int(s["seed"]),
+        feed=str(s.get("feed") or "bridged"))
     if s.get("tokens"):
         from alberta_buck.sim.scenario import keep_tokens
         keep_tokens(sc, list(s["tokens"]))

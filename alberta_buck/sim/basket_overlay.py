@@ -42,7 +42,23 @@ def marks_and_core(prices, equity):
     return core, marks
 
 
-def historical_tape(days):
+HISTORICAL_END = date(2025, 9, 1)
+TAPE_FEEDS = ("bridged", "point", "proxy", "futures")
+
+
+def historical_tape(days, feed="bridged"):
+    """Daily USD closes for TOKENS over the window ending ``HISTORICAL_END``.
+
+    ``bridged`` reads the frozen ``hist-*`` tapes, which interpolate monthly
+    averages. ``point`` and ``proxy`` hold published point prices from
+    ``quotes.feed`` and never interpolate.
+    """
+    if feed != "bridged":
+        from alberta_buck.sim.quotes.feed import daily_prices
+
+        if feed not in TAPE_FEEDS:
+            raise ValueError(f"feed must be one of {TAPE_FEEDS}")
+        return daily_prices(HISTORICAL_END - timedelta(days=days - 1), days, feed, "published")
     tag = f"2025-09-01-{days}d"
     manifest = json.loads((CSV_DIR / f"hist-manifest-{tag}.json").read_text())
     files = [f"hist-{sym.lower()}-{tag}.csv" for sym in TOKENS]
@@ -673,7 +689,8 @@ def _write_csv(path, rows, start=None):
 
 def run_patient_overlay_report(output: Path, equity: float, credit_fraction: float,
                                annual_cost: float, relief_rate: float, restore_band: float,
-                               trend_halflife: int, trend_band: float, redemption_fraction: float):
+                               trend_halflife: int, trend_band: float, redemption_fraction: float,
+                               feed: str = "bridged"):
     output.mkdir(parents=True)
     summary = ["# Protected quantity core with patient TOKEN/BUCK overlay", ""]
     inputs = {}
@@ -687,7 +704,7 @@ def run_patient_overlay_report(output: Path, equity: float, credit_fraction: flo
     ])
     for days in (1827, 3653):
         tag = f"2025-09-01-{days}d"
-        prices, tape = historical_tape(days)
+        prices, tape = historical_tape(days, feed)
         core, _ = marks_and_core(prices, equity)
         inputs[tag] = dict(**tape, core_units=dict(zip(TOKENS, core, strict=True)))
         for res in active_core_sweep(prices, equity, band=restore_band):
@@ -709,7 +726,7 @@ def run_patient_overlay_report(output: Path, equity: float, credit_fraction: flo
     if annual_cost == 0. and relief_rate == 0.:
         cost_cases.append((.02, 0.))
     for days in (1827, 3653):
-        prices, tape = historical_tape(days)
+        prices, tape = historical_tape(days, feed)
         start = date.fromisoformat(tape["start"])
         for a_cost, r_rate in cost_cases:
             net_r = max(0., a_cost - r_rate)
@@ -749,7 +766,7 @@ def run_patient_overlay_report(output: Path, equity: float, credit_fraction: flo
         "| Strategy | Exit mode | Final ret vs core | Max NAV/sh shift | Max debt/sh shift | Max core/sh shift | Exit cost (BUCK) |",
         "|---|---|---:|---:|---:|---:|---:|",
     ])
-    prices_10y, tape_10y = historical_tape(3653)
+    prices_10y, tape_10y = historical_tape(3653, feed)
     start_10y = date.fromisoformat(tape_10y["start"])
     burst_days = (2400, 3000)
     for strat in ("overlay-hold-100", "overlay-sell-range", "overlay-lp"):
@@ -824,6 +841,8 @@ def run_patient_overlay_report(output: Path, equity: float, credit_fraction: flo
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--feed", choices=TAPE_FEEDS, default="point",
+                        help="price tape: point or proxy (quotes.feed), or the bridged hist- tapes")
     parser.add_argument("--equity", type=float, default=1_000_000)
     parser.add_argument("--credit-fraction", type=float, default=.25)
     parser.add_argument("--annual-cost", type=float, default=0.)
@@ -844,7 +863,7 @@ def main():
         run_patient_overlay_report(
             args.output, args.equity, args.credit_fraction, args.annual_cost,
             args.relief_rate, args.restore_band, args.trend_halflife,
-            args.trend_band, args.redemption_fraction,
+            args.trend_band, args.redemption_fraction, args.feed,
         )
         return
     args.output.mkdir(parents=True)
@@ -854,7 +873,7 @@ def main():
     inputs = {}
     for days in (1827, 3653):
         tag = f"2025-09-01-{days}d"
-        prices, tape = historical_tape(days)
+        prices, tape = historical_tape(days, args.feed)
         core, _ = marks_and_core(prices, args.equity)
         start = date.fromisoformat(tape["start"])
         inputs[tag] = dict(**tape, core_units=dict(zip(TOKENS, core, strict=True)))

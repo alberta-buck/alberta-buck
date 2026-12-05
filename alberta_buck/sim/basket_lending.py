@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
-from alberta_buck.sim.basket_overlay import TOKENS, historical_tape, marks_and_core
+from alberta_buck.sim.basket_overlay import TAPE_FEEDS, TOKENS, historical_tape, marks_and_core
 
 
 TERM_DAYS = 30
@@ -189,6 +189,8 @@ def simulate(prices, equity, policy, terms, seed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--feed", choices=TAPE_FEEDS, default="point",
+                        help="price tape: point or proxy (quotes.feed), or the bridged hist- tapes")
     parser.add_argument("--seed", type=int, default=41404)
     parser.add_argument("--equity", type=float, default=1_000_000)
     args = parser.parse_args()
@@ -202,7 +204,7 @@ def main():
         "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for days in (1827, 3653):
-        prices, tape = historical_tape(days)
+        prices, tape = historical_tape(days, args.feed)
         inputs[days] = tape
         start = date.fromisoformat(tape["start"])
         for name, terms in SCENARIOS.items():

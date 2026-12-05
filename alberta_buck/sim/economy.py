@@ -178,6 +178,12 @@ def freeze(root: Path, base: Path) -> Path:
             shutil.copy2(native, partial / "core/python/buck_core" / native.name)
     for csv in (root / "alberta_buck/sim/prices").glob("*-*d.csv"):
         shutil.copy2(csv, partial / "alberta_buck/sim/prices" / csv.name)
+    # Point-price feeds read run-time downloads and write their tapes under build/ (quotes.feed).
+    for sub, pattern in (("build/quotes-cache", "*.csv"), ("build/prices", "px-*")):
+        for path in (root / sub).glob(pattern):
+            if path.suffix in (".csv", ".json"):
+                (partial / sub).mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, partial / sub / path.name)
     cache                       = root / "test/vectors/identity-cache.json"
     if cache.exists():
         shutil.copy2(cache, partial / "test/vectors" / cache.name)

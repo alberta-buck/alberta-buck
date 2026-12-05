@@ -134,7 +134,10 @@ it (see [[file:../NOTICE][NOTICE]]) -- but these two record no source, so their 
 redistribution are unknown.
 
 - Next :: record each series' source and its terms; replace it with a series whose terms permit
-  redistribution if they do not; or stop shipping it and fetch it at run time.
+  redistribution if they do not; or stop shipping it and fetch it at run time.  The point-price
+  feeds (=alberta_buck/sim/quotes/feed.py=) already fetch daily gold and the futures proxies from
+  Yahoo at run time into a cache outside the package; only the bridged =hist-= tapes still read
+  =AU-USD.csv=.
 
 * KI-7: Savings worlds are open and short-lived
 

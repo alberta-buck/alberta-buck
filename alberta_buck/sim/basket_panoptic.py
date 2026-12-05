@@ -14,7 +14,8 @@ import math
 from pathlib import Path
 
 from alberta_buck.sim.basket_overlay import (
-    TOKENS, TREND_BAND, TREND_HALFLIFE, causal_trend_and_turn, historical_tape, make_sell_range, marks_and_core,
+    TAPE_FEEDS, TOKENS, TREND_BAND, TREND_HALFLIFE, causal_trend_and_turn, historical_tape, make_sell_range,
+    marks_and_core,
 )
 
 EQUITY = 1_000_000.
@@ -67,6 +68,8 @@ def writes(prices, policy, *, equity=EQUITY, term=TERM_DAYS, cover=CORE_FRACTION
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--feed", choices=TAPE_FEEDS, default="point",
+                        help="price tape: point or proxy (quotes.feed), or the bridged hist- tapes")
     args = parser.parse_args(argv)
     args.output.mkdir(parents=True)
     summary = ["# Covered-call range fee hurdle", "",
@@ -74,7 +77,7 @@ def main(argv=None):
                "|---:|---|---:|---:|---:|---:|---:|"]
     tapes = {}
     for days in (1827, 3653):
-        prices, tapes[days] = historical_tape(days)
+        prices, tapes[days] = historical_tape(days, args.feed)
         for policy in POLICIES:
             rows = list(writes(prices, policy))
             foregone = math.fsum(r.foregone_buck for r in rows)

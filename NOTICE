@@ -37,8 +37,9 @@ FILES IN THIS REPOSITORY FROM OR DERIVED FROM OTHERS
         CPI-USD.csv
             U.S. Bureau of Labor Statistics, the CPI-U.
         M2-USD.csv, USD_CAD_1972.csv, us/*.csv
-            Federal Reserve Board and U.S. Bureau of Labor Statistics series,
-            retrieved from FRED (Federal Reserve Bank of St. Louis).
+            Federal Reserve Board, U.S. Bureau of Labor Statistics and U.S.
+            Energy Information Administration series, retrieved from FRED
+            (Federal Reserve Bank of St. Louis).
         AU-USD.csv, BTC-USD.csv
             Gold and bitcoin price histories; their sources are not recorded
             (doc/KNOWN-ISSUES.org, KI-6).

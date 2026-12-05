@@ -13,6 +13,7 @@ local =master= tip is =9351961d= and the branch before this review is
 
 [[*Open implementation tasks][Open implementation tasks]]
 [[*Basket return strategy priorities][Basket return strategy priorities]]
+[[*Review of basket return strategies (December 4)][Review of basket return strategies (December 4)]]
 
 | Work | Next change | Acceptance for the merge |
 |------+-------------+--------------------------|
@@ -1283,7 +1284,7 @@ Outputs are under =build/sim/basket-core-overlay=. Reproduce the
 default history results with a fresh output directory.
 
 #+begin_src sh
-python -m alberta_buck.sim.basket_overlay build/sim/basket-core-overlay/replay
+python -m alberta_buck.sim.basket_overlay build/sim/basket-core-overlay/replay --feed bridged
 #+end_src
 
 ** DONE Test a protected quantity core with a patient TOKEN/BUCK overlay
@@ -1347,7 +1348,7 @@ deterministic recovery, persistent-divergence, and redemption cases.
   used.
 
 #+begin_src sh
-python -m alberta_buck.sim.basket_overlay build/sim/basket-core-overlay/patient-overlay --patient-overlay
+python -m alberta_buck.sim.basket_overlay build/sim/basket-core-overlay/patient-overlay --patient-overlay --feed bridged
 #+end_src
 
 * TOKEN-denominated lending against BUCK collateral
@@ -1400,7 +1401,7 @@ They track realized interest, losses, outstanding principal,
 redemption waits, and native holdings by TOKEN.
 
 #+begin_src sh
-python -m alberta_buck.sim.basket_lending build/sim/basket-lending/replay
+python -m alberta_buck.sim.basket_lending build/sim/basket-lending/replay --feed bridged
 #+end_src
 
 * Combined basket facility: protected lending core, BuckCredit buffer, and capped AMM sleeve
@@ -1489,7 +1490,7 @@ financing rate), a 15% BuckCredit cap / 5% target BUCK buffer, and a
   scales linearly with the 5% target BUCK buffer.
 
 #+begin_src sh
-python -m alberta_buck.sim.basket_facility build/sim/basket-facility/replay
+python -m alberta_buck.sim.basket_facility build/sim/basket-facility/replay --feed bridged
 pytest alberta_buck/test/test_basket_facility.py
 #+end_src
 
@@ -1720,7 +1721,7 @@ overlay would need about 40% annual net return on that slice to add
 supplies no estimate of earned premium.
 
 #+begin_src sh
-python -m alberta_buck.sim.basket_panoptic build/sim/panoptic-fee-hurdle/replay
+python -m alberta_buck.sim.basket_panoptic build/sim/panoptic-fee-hurdle/replay --feed bridged
 pytest alberta_buck/test/test_basket_panoptic.py alberta_buck/test/test_basket_overlay.py
 #+end_src
 
@@ -1820,7 +1821,7 @@ separate realized interest, bad debt, repayments and principal scheduled
 to close within seven days.
 
 #+begin_src sh
-python -m alberta_buck.sim.basket_panoptic_lending build/sim/panoptic-lending/replay
+python -m alberta_buck.sim.basket_panoptic_lending build/sim/panoptic-lending/replay --feed bridged
 pytest alberta_buck/test/test_basket_panoptic_lending.py
 #+end_src
 
@@ -1936,3 +1937,617 @@ commodity reserve out of pledged borrowing collateral.
   completion. Re-run the existing staggered burst with late closes,
   bad debt and shared collateral shock. Keep the existing lending and
   derivatives pilots available for comparison.
+
+* Review of basket return strategies (December 4)
+
+This section reviews the ranking in [[*Basket return strategy priorities][Basket return strategy priorities]]
+against the operator's criteria, checks the evidence behind it, and
+records two follow-up experiments. The criteria are:
+
+1. The basket holds the defined native units of each commodity per
+   reference BUCK of depositor equity. It must not materially lose those
+   units when relative prices move. Raw AMM inventory fails this.
+   Unused BUCK issuance capacity may fund protection.
+2. Withdrawals may be limited for days, not weeks.
+3. Risk is low and spread across commodities, with joint impairment
+   unlikely to exceed about 10%. Lending is acceptable when
+   counterparties and collateral are not uniform in risk.
+4. 2% a year or more is a target, not a requirement.
+5. Lending is a component, limited to borrowers posting BUCK to borrow
+   commodity TOKENs. The basket does not lend BUCK against commodities.
+6. Simple, understandable contracts are preferred for production.
+
+The operator added a structural requirement for every strategy. External
+arbitrage through TOKEN/BUCK pools defines BVIB and makes the basket's own
+arbitrage possible. Deposits therefore buy the core TOKENs, the basket
+pledges them as BuckBasket credit, and part of that credit funds TOKEN/BUCK
+pool positions. Value rebalancing or covered calls may amplify the pool
+income, and the core may be lent.
+
+** What the evidence behind the ranking shows
+
+The ranked candidates rest on four replays and the five-year wheel
+campaign. Each headline depends on an input that the replay assumed
+rather than measured.
+
+| Candidate | Headline | What produces it | Realistic expectation |
+|-----------+----------+------------------+-----------------------|
+| TOKEN lending at a 15% cap | about 2.0% a year | Synthetic demand of U(0.16, 0.46) of the whole core per 30-day term, a 2% rate floor and utilization against the basket's own cap. About 14% of the core is lent at about 16% APR for ten years. | Gold lease rates were near zero for most of 2015–2024 and 3–5% during the 2025 squeeze. The largest XAUT market on Morpho had about $7M supplied. LABR, CNST, FOOD and NRGC have no outside borrowers. |
+| Patient overlay | +4.40% over ten years | 13 trades. Five PAXG trades gave 63% of the gain. Average exposure was about 2% of equity. No untimed control. | No evidence of timing skill on published prices. See [[*Timing check of the patient overlay][the timing check]]. |
+| Atomic wheel arbitrage | Ranked first | In the five-year wheel campaign the cash leg lost 0.22–0.46% of equity a year. All of the gain was the basket's own LP marked at frozen TWAP. The wheel paper measured own-pool capture at 0.02–0.16% a year of either sign (=alberta-buck-ethereum-wheel.org=, section =band=). | About zero. =BasketArb= needs basket-owned LP in the own pool. |
+| Pool fees | 1.4–1.7% of equity a year | The basket owned 59–88% of pool BUCK. In one run its rebalancing paid about 590k BUCK of fees by day 1000 and collected 529k. | Mostly self-paid. |
+| Value rebalancing of the core | — | The 1984–2025 proxy ablation added +0.3 to +1.1 percentage points cumulative over maintenance ([[file:buck-basket-findings.org::*Which sensors matter on the historical proxies?][findings]]). The quiet-flow EVM median active share return was −1.93% over five years. | About zero. |
+
+LABR, CNST, FOOD and NRGC are simulation tokens priced from monthly
+BLS and FRED series: average hourly earnings, an equal-weight construction
+PPI, three retail food prices and three retail energy prices. PAXG follows
+the monthly gold average. In the sandbox the four index TOKENs are mock
+tokens anyone can mint. No design document names an issuer or an outside
+lending, options or perpetuals market for them. Any return that depends on
+outside counterparties applies only to PAXG, which is 8.51% of the basket.
+=alberta-buck-ethereum-basket.org= still states that an earlier simulation
+ended three to five percent a year ahead of holding the commodities. The
+current evidence does not support that statement.
+
+*** The daily tapes contain future and self-reverting prices
+
+The =hist-*= tapes are built by =gen_historical= from =QuoteSource.at=.
+FRED and the gold series stamp a monthly average on the first day of its
+month, and =_TokenModel.at= interpolates from that anchor to the next
+(=alberta_buck/sim/quotes/source.py=). The tape therefore reaches each
+month's average on the first of the month, about six weeks before the
+average is published. On 2025-09-01 the PAXG close is the September 2025
+average.
+
+The daily texture between anchors is a Brownian bridge from
+=quotes/walks.py=, pinned to zero at both anchors with unit RMS, scaled by
+the trailing monthly volatility (=DEFAULT_AMP= 1.0) and drawn from 12
+shapes. Over 2015–2025 the median PAXG intra-month peak is 6.6% and the
+largest is 11%. NRGC peaks reach 12.8%, enough to cross the overlay's 8%
+band on their own. Every intra-month dip is forced back by the next
+anchor. Results that depend on daily texture, such as fee capture, signal
+timing and option pricing from daily volatility, inherit this reversion.
+[[*Point-price feeds][Point-price feeds]] replaces these tapes for analysis.
+
+** What spare issuance costs
+
+These findings come from the current contracts.
+
+- Unused capacity costs nothing. There is no commitment fee, no funding
+  reserve and no premium, because the basket's credit is self-insured with
+  a zero premium rate (=BasketCreditSetup.sol=, =BasketJubileeMath.sol=).
+  =Buck.flashIssue= mints and burns within one call with no fee.
+- Issued BUCK that the basket holds, in its wallet or as the BUCK side of
+  its pool positions, pays 2% a year demurrage. The principal accrues a
+  relief claim, so the two roughly net to zero at the relief target.
+- Issued BUCK that the basket spends stops paying demurrage, because the
+  new holder pays it. The principal keeps accruing the relief claim from
+  issuance (=BuckCredit.sol=). That is a positive carry of up to 2% of
+  principal. Household issuers earn the same carry by design.
+- Relief is not guaranteed. A credit's share of the fund is its principal
+  times age over all claim seconds, capped at 50 years. Payments and each
+  block's total are limited to 10% of fund cash. With no investment return
+  the fund holds 63.2 BUCK against a 100 BUCK target at 50 years
+  (=alberta-buck-demurrage.org=). Relief is marked into the share price and
+  realized only when principal is retired.
+- Cutting K lowers the issue limit. Purchases may not grow a shortfall and
+  the upkeep ceiling sells TOKEN, but there is no protocol margin call.
+- The 25% holdback in =BasketExitFacet.sol= applies to value above the
+  deposit decayed at 2% a year. A fixed-quantity hold therefore pays the
+  treasury a quarter of the avoided demurrage. Depositors keep roughly
+  −0.5% a year in commodity units plus three quarters of any strategy
+  return. They break even near 0.67% a year of strategy return, and a 2%
+  return gives them about +1% a year in commodity units.
+
+The basket's current exposure policy aims for zero net issued BUCK at
+parity and pairs fresh issuance into its own pools, so it collects little
+of this carry. [[file:buck-basket-findings.org::*How production handles a relative-price move][Findings]] describe the policy.
+
+** Revised ranking
+
+| Rank | Option | Units (1) | Exit in days (2) | Risk (3) | Return a year (4) | Simplicity (6) |
+|------+--------+-----------+------------------+----------+-------------------+----------------|
+| 1 | Fixed-quantity core with proportional, capped exits | Kept | Yes, at about 20% a day | None added | Benchmark | Removes value rebalancing |
+| 2 | Issuer-funded TOKEN/BUCK pool sleeve (required) | Core kept | Yes | Small. Pool drift sits on credit. | +0.17% at full relief, +0.04% at 63% (20% of equity issued) | Existing LP placement |
+| 3 | Issuer book: issued BUCK held as extra units in the core's proportions | Core kept | Yes | Relief shortfall. Parity basis on retirement. | About relief × book size | Buy and hold |
+| 4 | Fixed-term lending of core units against BUCK | Claim kept | Yes, with a ladder and an exit cap | Set by loan LTV. One BUCK collateral factor. | Lent share × APR | A small term-loan book |
+| 5 | Atomic wheel arbitrage | Kept | Yes | Low | Not measured net of circular gains | Existing |
+| — | Pool value rebalancing, covered calls, the patient overlay | Book only | Yes | Adds trades | About zero on published prices | Adds code |
+| — | Issuer-book tilt toward the CPI path ([[*Inflation-anchored reversion fitted and tested out of sample][tested]]) | Book only | Yes | 6–10% drawdowns | Zero on published prices; about 1% on futures prices, not significant | A signal and a rebalancer |
+| — | Core in AMM pools, perpetual hedges, issued BUCK in T-bills | Lost | — | Large or wrong-way | — | — |
+
+A hedge for AMM inventory has to buy back the upside the pool sells, which
+costs about what the pool earns. Restoring quantities at a 2% band lost
+5.93% over ten years. LABR, CNST, FOOD and NRGC have no hedging instruments.
+Spare issuance is more useful funding the pool sleeve, the issuer book, the
+flash leg and a redemption bridge.
+
+** Timing check of the patient overlay
+
+=alberta_buck.sim.basket_timing= replays the hold arm of the patient overlay
+with the same causal 90-day EWMA, 8% band and 7-day turn trigger, 25% credit
+cap and 10 bp trading cost per leg. It reproduces the original arm exactly
+with same-day fills: 10 trades and +3.69% on the five-year tape, 13 trades
+and +4.80% on the ten-year tape. The replay compares three tapes over the
+same dates.
+
+- =bridged=: the frozen =hist-*= tape.
+- =lagged=: the same bridges, delayed by 62 days plus each TOKEN's
+  publication lag, so every bridge ends on a published average. The daily
+  texture is unchanged.
+- =causal=: the latest published monthly average, held until the next one.
+  Publication lags are 7 days after month end for LABR, 14 for CNST, FOOD
+  and NRGC, and 1 for PAXG.
+
+Fills occur at the signal close or the next close. Relief is excluded,
+because it accrues on any open exposure regardless of timing.
+
+The null replaces each TOKEN's monthly anchors from January 2013 with a
+correlated random walk. Each walk keeps the TOKEN's monthly volatility and
+the TOKENs' correlation over the replay window, and the null builds the
+same three tapes from those anchors with the same bridge library. A random
+walk has no reversion, so the null mean is the gain the tape construction
+alone gives the overlay. Each tape kind has 200 null worlds with next-day
+fills.
+
+| Tape | Prices | Fill | Trades | Overlay return | Average exposure | Null mean | Null sd | Null mean trades | Null share at or above |
+|------+--------+------+--------+----------------+------------------+-----------+---------+------------------+------------------------|
+| 5y | bridged | same day | 10 | +3.69% | 3.37% | | | | |
+| 5y | bridged | next day | 10 | +3.04% | 3.37% | +1.48% | 1.33% | 7.8 | 0.14 |
+| 5y | lagged | next day | 10 | +2.55% | 3.59% | +1.79% | 1.51% | 7.5 | 0.29 |
+| 5y | causal | next day | 0 | 0.00% | 0.00% | +0.05% | 0.69% | 1.7 | 0.65 |
+| 10y | bridged | same day | 13 | +4.80% | 1.95% | | | | |
+| 10y | bridged | next day | 13 | +4.69% | 1.95% | +2.41% | 2.05% | 11.1 | 0.10 |
+| 10y | lagged | next day | 14 | +4.94% | 3.03% | +2.95% | 2.32% | 11.2 | 0.19 |
+| 10y | causal | next day | 3 | +0.61% | 1.30% | +0.03% | 0.94% | 2.2 | 0.30 |
+
+With random-walk anchors the bridged construction gives the overlay
++2.41% over ten years on average, about 0.24% a year. The lagged
+construction gives more, +2.95%, because each bridge now ends on an average
+that is already public. The causal tape gives +0.03%. On every tape, 10–30%
+of random-walk worlds earn at least as much as the historical replay.
+Delaying the bridges removes the future anchors, but the intra-month
+excursions still return to them. Five of six lagged PAXG trades last 6–41
+days and four of seven NRGC trades last 11–25 days, which matches the
+monthly bridge. On the published values the trigger never fires in five
+years and fires three times in ten, once for PAXG and twice for NRGC. The
+tapes provide no evidence of reversion the trigger can time. A test on
+real daily prices would need a daily series for each TOKEN, which the index
+TOKENs do not have.
+
+An earlier version of this check redrew each trade's entry date while
+keeping its holding time. That control favours the overlay, because the
+overlay exits when the price regains its target, so a closed trade's
+holding time already encodes a gain. On 20 unpinned random-walk tapes the
+overlay averaged +0.02% but still ranked at a median 76th percentile of
+that control. The null worlds above replace it.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_timing build/sim/basket-timing/replay
+pytest alberta_buck/test/test_basket_timing.py
+#+end_src
+
+** Credit-funded strategies on a fixed-quantity core
+
+=python -m alberta_buck.sim.basket_facility --strategies= adds
+=simulate_strategy= beside the earlier facility model. The earlier
+=simulate_facility= and its documented replay are unchanged.
+
+- Depositor equity buys the defined units. Exits take their core units in
+  kind from idle inventory, so lent claims stay with remaining holders and
+  units per share do not change.
+- Every strategy except the =core-only= control issues BUCK into
+  full-range TOKEN/BUCK positions. Half the issued BUCK buys TOKEN in the
+  core's value weights and the other half is the BUCK side. Outside
+  arbitrage moves each pool to the day's close within its fee and the
+  outside cost. TOKEN fees join the book and BUCK fees join the wallet.
+  Optional uninformed flow pays the 30 bp fee on a stated share of pool
+  value each day without moving the price.
+- The issuer book spends issued BUCK on extra units in the core's
+  proportions. In this model BUCK is defined as the opening basket, so
+  those units always equal their principal and the book adds no market risk.
+- Relief accrues daily on all issued principal at 2% times the relief
+  coverage. Demurrage of 2% applies only to BUCK held in the wallet and on
+  the pools' BUCK sides. Wallet BUCK retires principal at each close,
+  because holding it costs at least as much as the relief it would forgo.
+- Value rebalancing restores each pool to its weight of total pool value
+  when any pool drifts more than 10% from it, paying the outside cost on
+  the TOKEN traded.
+- Covered calls are written every 30 days after the first year on 10% of
+  the core's units, covered by book units. They are struck 10% out of the
+  money for 30 days and priced by Black-Scholes at trailing one-year
+  volatility of the daily BUCK marks times one plus the volatility premium.
+  Calls exercised at expiry pay the intrinsic value plus the outside cost
+  of buying back the units. Open calls are marked at model value.
+- Lending keeps a target share of each core TOKEN on fixed-term loans.
+  Each day it originates at most one term's share of the target, so
+  maturities form a ladder. Loans are fully demanded at the stated APR,
+  collateralized in BUCK at the scenario's initial LTV, liquidated after
+  the scenario's delay above 80% LTV, and paused while exits are queued.
+- Exits queue and pay a prorated batch each day of at most the exit cap
+  of outstanding shares, limited by idle core units. Each paid share
+  takes its proportional pools, book, open calls and principal. The basket
+  sells the TOKEN at the outside cost, and the principal costs the stated
+  basis premium to retire. Exiting shares bear those costs.
+- The base scenario has biweekly 0.02% exits and a 12% exit at two thirds
+  of the tape. K is fixed at 0.75.
+
+The default market is 2% relief at full coverage, 2% demurrage, 30 bp pool
+fee, 10 bp outside cost, a 20% daily exit cap, 7-day loans at 1% APR and
+10% out-of-the-money calls with a 10% volatility premium. The =causal= tape
+is the published-average tape above. The =bridged= tape is the frozen
+ten-year tape. Flows are BUCK per 1M opening equity per year.
+
+| Strategy | Causal, full relief | Causal, 63% relief | Bridged, full relief | Relief | Demurrage | Pool fees | Pools vs hold | Lending | Calls | Min headroom |
+|----------+---------------------+--------------------+----------------------+--------+-----------+-----------+---------------+---------+-------+--------------|
+| core-only | 0.00% | 0.00% | 0.00% | 0 | 0 | 0 | 0 | 0 | 0 | 0.75 |
+| pool-20 | +0.17% | +0.04% | +0.18% | 3,573 | −1,867 | 17 | −120 | 0 | 0 | 0.72 |
+| pool-20-rebal | +0.17% | +0.04% | +0.18% | 3,573 | −1,870 | 16 | −70 | 0 | 0 | 0.72 |
+| pool-20-book-50 | +1.02% | +0.61% | +1.03% | 12,088 | −1,867 | 17 | −120 | 0 | 0 | 0.60 |
+| pool-20-book-50-calls-10 | +1.02% | +0.61% | +1.23% | 12,088 | −1,867 | 17 | −120 | 0 | +5 | 0.60 |
+| pool-20-lend-45 | +0.60% | +0.48% | +0.61% | 3,573 | −1,867 | 17 | −120 | +4,206 | 0 | 0.72 |
+| all | +1.43% | +1.03% | +1.63% | 12,088 | −1,870 | 16 | −70 | +4,206 | +5 | 0.60 |
+
+The flow columns are for the causal tape at full relief. Every row keeps
+the core within 0.01% of its units. No base run waited for an exit. Pools
+vs hold compares the pool positions with holding the tokens and BUCK they
+were opened with.
+
+| Pool BUCK issued | Uninformed turnover a day | Annualized | Pool fees | Pools vs hold |
+|------------------+---------------------------+------------+-----------+---------------|
+| 10% | 0% | +0.08% | 8 | −60 |
+| 10% | 1% | +0.18% | 1,032 | −60 |
+| 10% | 5% | +0.56% | 5,124 | −60 |
+| 20% | 0% | +0.17% | 17 | −120 |
+| 20% | 1% | +0.36% | 2,063 | −120 |
+| 20% | 5% | +1.10% | 10,248 | −120 |
+| 50% | 0% | +0.41% | 42 | −299 |
+| 50% | 1% | +0.88% | 5,158 | −299 |
+| 50% | 5% | +2.58% | 25,621 | −299 |
+
+| Book (with pool-20) | Full relief | 63% relief | No relief | Min headroom |
+|---------------------+-------------+------------+-----------+--------------|
+| 25% | +0.60% | +0.32% | −0.22% | 0.66 |
+| 50% | +1.02% | +0.61% | −0.22% | 0.60 |
+| 100% | +1.82% | +1.15% | −0.23% | 0.47 |
+
+| Calls (pool-20, book-50, calls-10) | Causal calls net | Bridged calls net |
+|------------------------------------+------------------+-------------------|
+| 5% out of the money, no premium over realized | +10 | +3,848 |
+| 5% out of the money, 10% premium | +78 | +4,973 |
+| 5% out of the money, 25% premium | +214 | +6,793 |
+| 10% out of the money, no premium over realized | +2 | +1,551 |
+| 10% out of the money, 10% premium | +5 | +2,116 |
+| 10% out of the money, 25% premium | +14 | +3,110 |
+
+| Lending APR (pool-20-lend-45) | Annualized | Lending net |
+|-------------------------------+------------+-------------|
+| 0.25% | +0.28% | +1,051 |
+| 1.00% | +0.60% | +4,206 |
+| 4.00% | +1.81% | +16,827 |
+
+The stress runs use the causal tape and the earlier =stress-gap= terms: a
+60% PAXG USD jump lasting 14 days at two thirds of the tape, together with
+a 78% exit request. Loans start at 76% LTV with a five-day liquidation
+delay, an 8% liquidation cost and 2% collateral decay. Relief is paid at
+63% of target and each retired BUCK of principal costs a 7.8% premium,
+the worst BUCK/basket gap reported in the wheel paper. The last rows open
+loans at 55% LTV. Exit costs are BUCK per 1M opening equity borne by the
+exiting shares. The largest share that can stay lent without delaying a
+burst is (1−c)^T, for a daily cap c and term T days, if every loan is
+fresh when the burst arrives.
+
+| Strategy | Loan LTV | Cap a day | Term | (1−c)^T | Annualized | Drawdown | Worst core deficit | Bad debt | Max wait | Exit costs |
+|----------+----------+-----------+------+---------+------------+----------+--------------------+----------+----------+------------|
+| pool-20 | — | 20% | — | — | +0.04% | −0.12% | 0.00% | 0 | 6 d | 12,209 |
+| pool-20 | — | 10% | — | — | +0.04% | −0.12% | 0.00% | 0 | 14 d | 12,209 |
+| pool-20-book-50 | — | 20% | — | — | +0.61% | −0.11% | 0.00% | 0 | 6 d | 41,026 |
+| pool-20-lend-25 | 76% | 20% | 3 d | 51.2% | +0.21% | −0.84% | −3.04% | 7,142 | 6 d | 12,209 |
+| pool-20-lend-25 | 76% | 20% | 7 d | 21.0% | +0.21% | −0.84% | −3.03% | 7,115 | 6 d | 12,209 |
+| pool-20-lend-45 | 76% | 20% | 3 d | 51.2% | +0.35% | −1.41% | −5.47% | 12,855 | 7 d | 12,209 |
+| pool-20-lend-45 | 76% | 20% | 7 d | 21.0% | +0.35% | −1.40% | −5.46% | 12,807 | 7 d | 12,209 |
+| pool-20-lend-45 | 76% | 10% | 7 d | 47.8% | +0.34% | −1.40% | −5.46% | 12,807 | 14 d | 12,209 |
+| all | 76% | 20% | 7 d | 21.0% | +0.95% | −1.82% | −5.46% | 12,807 | 7 d | 41,024 |
+| pool-20-lend-45 | 55% | 20% | 3 d | 51.2% | +0.47% | −0.11% | 0.00% | 0 | 8 d | 12,209 |
+| pool-20-lend-45 | 55% | 20% | 7 d | 21.0% | +0.47% | −0.11% | 0.00% | 0 | 8 d | 12,209 |
+
+The proportional exits left the remaining holders' NAV per share unchanged
+in every run, to the reported 0.0001%. =summary.md= has the full matrix,
+including the five-year replays and the intermediate cases omitted here.
+
+*** Reading the results
+
+- *Relief carry is the return.* The pool sleeve and the issuer book earn
+  relief on their principal, and the book pays no demurrage. At full
+  relief each 0.1 of equity in the book adds about 0.16% a year after
+  costs. At 63% relief it adds about 0.1%, and with no relief the
+  strategies lose the pools' demurrage. Relief is a transfer from BUCK
+  holders through the Jubilee fund. The basket's claim dilutes household
+  issuers unless the BUCK it issues is held by new demand. This model
+  fixes the coverage instead of measuring it.
+- *The issuer book's risk is BUCK parity at retirement.* The model defines
+  BUCK as the opening basket, so the book cannot lose against its
+  principal here. In the stress run, retiring the exiting shares' principal
+  at a 7.8% premium cost them 41k BUCK per 1M with a 50% book, compared
+  with 12k for the pool sleeve alone. That is about six years of the
+  book's carry at 63% relief. A large exit forces the basket to buy BUCK to retire
+  principal, which can itself push BUCK toward a premium. A BUCK discount
+  would reverse the sign.
+- *The required pool sleeve costs little.* With arbitrage flow only, fees
+  and divergence nearly offset: 17 against −120 BUCK a year on the causal
+  tape and 179 against −152 on the bridged tape. Net carry is positive at
+  full relief and near zero at 63%. Pool income needs uninformed flow:
+  each 1% a day of turnover adds about 0.1% a year per 10% of equity
+  issued into pools. Measure that flow before relying on it.
+- *Value rebalancing does not amplify pool income.* It changed the pool
+  result by about +50 BUCK a year and added trades.
+- *Covered calls earn nothing on published prices.* Monthly averages
+  rarely cross a 10% strike in 30 days, so premiums and payouts are both
+  small. On the bridged tape the calls earn 1.5k to 6.8k BUCK a year even
+  with no volatility premium. Daily bridge noise inflates the trailing
+  volatility, while the pinned bridges keep 30-day moves small, so the
+  calls are overpriced. No option buyers exist for the index TOKENs.
+- *Lending returns the assumed rate, and LTV sets its loss.* At 76%
+  initial LTV the PAXG jump cost 1.3% of equity and 5.5% of PAXG units.
+  At 55% it cost nothing. With a laddered 3–7 day term, lending 45% of
+  each TOKEN added at most two days to a 78% burst at a 20% daily cap. The
+  (1−c)^T bound is conservative for a ladder. A 10% daily cap takes 14 days
+  to clear the same burst with or without lending, so exits within a week
+  need a cap near 20% a day.
+- *The 2% target is reachable only through relief and lending demand.* The
+  combined arm earned 1.43% a year at full relief and 1.03% at 63%, of
+  which about 1.0 and 0.6 percentage points were relief and 0.42 was
+  lending at an assumed 1% APR on 45% of each TOKEN. A 100% book at full
+  relief plus that lending would pass 2%. Both depend on system-level
+  conditions this model does not produce.
+
+These tables were produced on the =causal= published-average tape. That
+tape is superseded by the point feed in [[*Point-price feeds][Point-price feeds]]. The
+command below now runs the =point=, =proxy= and =bridged= feeds. On the
+point feed every row above is within a few BUCK a year of the causal row,
+because the returns are dominated by relief.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_facility build/sim/basket-strategies/replay --strategies
+pytest alberta_buck/test/test_basket_facility.py
+#+end_src
+
+** Point-price feeds
+
+The =hist-*= tapes priced every TOKEN from monthly values, several of them
+monthly averages, placed on the first of their month and joined by pinned
+bridges. =alberta_buck.sim.quotes.feed= replaces them for analysis. Each
+source value is an observation with the date its price was taken, the date
+it became public and the value. A tape holds the latest observation at each
+close, by publication date unless =timing="observed"= is requested, and
+never interpolates.
+
+| TOKEN | =point= | =proxy= | =futures= |
+|-------+---------+---------+-----------|
+| LABR | Average hourly earnings (AHETPI) for the pay period including the 12th, public on the first Friday of the next month on or after its 3rd | Same | Same |
+| CNST | PPI steel, lumber, cement and gravel, priced on the Tuesday of the week containing the 13th, public on the 14th of the next month | Steel becomes COMEX hot-rolled coil (~HRC=F~) | As =proxy= |
+| FOOD | CPI average prices of beef, bread and bananas, dated the 15th, public on the 13th of the next month | Beef becomes CME live cattle (~LE=F~), bread becomes CBOT wheat (~ZW=F~) | As =proxy= |
+| NRGC | Gasoline from EIA's Monday retail survey (=GASREGW=), public the next day; electricity and utility gas as CPI average prices | Gasoline becomes NY Harbor spot (=DGASNYH=), utility gas becomes Henry Hub spot (=DHHNGSP=) | NYMEX RBOB (~RB=F~) and natural gas (~NG=F~) front-month futures |
+| PAXG | COMEX front-month gold (~GC=F~) | Same | Same |
+
+LABR is in dollars per hour and PAXG in dollars per ounce. CNST, FOOD and
+NRGC are equal-weight indices, each component set to 100 on 2010-01-04.
+Daily lumber is unavailable before August 2022, so lumber stays a point
+observation in every feed. The publication rules approximate the BLS
+release calendars.
+
+- *Sources.* FRED's BLS and EIA series are public domain and are vendored
+  under =quotes/data/us=. =fetch_feedstock= gained the three EIA series and
+  now refreshes only the series it is given, so existing pulls are not
+  revised. Yahoo futures are fetched at run time into =build/quotes-cache=
+  (or =$ALBERTA_BUCK_QUOTES_CACHE=, else =~/.cache/alberta-buck/quotes=)
+  and are never vendored or shipped. Each tape's manifest records the
+  SHA-256 of every source file, and a window is regenerated when any source
+  changes.
+- *Tapes.* =px-<feed>-<timing>-<sym>-<end>-<N>d.csv= and a manifest are
+  written under =build/prices=, outside the package. The bitcoin tape for
+  the EVM scenarios is passed through from the vendored daily series.
+- *Experiments.* =[scenario] feed = "point"=, ="proxy"= or ="futures"=
+  selects a feed through =scenario.build_*= and =gen_historical.gen=. The
+  default stays ="bridged"=, so every existing TOML and frozen campaign
+  reproduces. =Prices= finds a =px= manifest beside its files, revert and
+  three-phase twins of =px= tapes are written beside them, and
+  =economy.freeze= copies the quote cache and =px= tapes into a campaign
+  snapshot.
+- *Analytical modules.* The ROI modules take =--feed= and default to
+  =point=. The commands recorded in earlier sections now pass
+  =--feed bridged= to reproduce their tables.
+
+Daily volatility, 30-day variance ratio and the number of price changes
+over the ten-year window (a random walk has a ratio of about 1):
+
+| Tape | LABR | CNST | FOOD | NRGC | PAXG |
+|------+------+------+------+------+------|
+| bridged | 4.9%, 0.26, 3,643 | 20.3%, 0.27, 3,652 | 13.5%, 0.27, 3,652 | 28.1%, 0.24, 3,652 | 35.1%, 0.26, 3,652 |
+| point | 1.8%, 0.65, 117 | 7.5%, 0.98, 120 | 4.4%, 0.97, 120 | 5.9%, 1.80, 623 | 15.2%, 0.81, 2,500 |
+| proxy | 1.8%, 0.65, 117 | 10.2%, 1.21, 1,769 | 12.8%, 0.87, 2,543 | 41.8%, 0.35, 2,523 | 15.2%, 0.81, 2,500 |
+| futures | 1.8%, 0.65, 117 | 10.2%, 1.21, 1,769 | 12.8%, 0.87, 2,543 | 20.7%, 0.86, 2,541 | 15.2%, 0.81, 2,500 |
+
+Gold's 15.2% matches its usual volatility. The proxy NRGC is dominated by
+Henry Hub spot spikes: $30.72 on 2026-01-23, $23.86 on 2021-02-17 and
+$13.20 on 2024-01-12, each back near $3 within days. The futures feed keeps
+the daily texture without those untradable one-day prints.
+
+#+begin_src sh
+python -m alberta_buck.sim.quotes.fetch_feedstock energy_gasoline_weekly energy_gasoline_nyh energy_natgas_hh
+python -m alberta_buck.sim.quotes.feed --years 10 --feed point
+pytest alberta_buck/test/test_quotes_feed.py
+#+end_src
+
+** ROI modules on the point-price feeds
+
+Every module was rerun on the ten-year window with each feed. Returns are
+cumulative over ten years at 1M opening BUCK unless marked annual.
+
+| Result | Bridged | Point | Proxy | Futures |
+|--------+---------+-------+-------+---------|
+| All core in direct pools, return vs fixed quantities | −0.03% | −1.28% | −0.53% | −0.64% |
+| Same, worst PAXG unit deficit | −30.3% | −29.4% | −29.0% | −29.0% |
+| Pools restored at 2% quantity drift | −5.93% | −1.19% | −11.88% | −3.76% |
+| Patient overlay, hold arm, 0% financing | +4.80% | +1.29% | +2.99% | +0.30% |
+| Patient overlay, next-day fills, shuffled-return null share at or above | (construction artifact) | 0.13 | 0.39 | 0.73 |
+| Covered-call principal hurdle, periodic writes (BUCK foregone) | 64 | 9 | 511 | 204 |
+| Lending at a 15% cap, synthetic base demand | +23.1% | +23.1% | +23.0% | — |
+| Panoptic-style lending, 15% lent, 5% daily exits | +22.0% | +22.0% | +22.0% | — |
+| Facility =lend-15-wheel=, base demand | +23.1% | +23.1% | +23.0% | — |
+| Strategy =pool-20-book-50=, annual, full relief | +1.03% | +1.02% | +1.03% | — |
+| Strategy =pool-20-book-50-calls-10=, calls net BUCK a year | +2,116 | +28 | +2,353 | — |
+| Strategy =all=, annual, full relief | +1.63% | +1.43% | +1.70% | — |
+
+The conclusions of the earlier sections hold on real prices. Core pool
+positions still lose about 29% of PAXG units. Lending returns are set by
+the assumed demand, not by prices. Relief carries the strategies. The
+patient overlay's gain fell from 4.8% to 0.3–3.0% over ten years and is
+within its shuffled-return null on every feed. Covered calls earn only
+where daily prices swing and revert faster than 30-day moves, which is the
+spot gas spikes on the proxy feed. An options market would price that into
+implied volatility.
+
+#+begin_src sh
+for feed in point proxy futures; do
+  python -m alberta_buck.sim.basket_overlay build/sim/roi-$feed/overlay --feed $feed
+  python -m alberta_buck.sim.basket_overlay build/sim/roi-$feed/patient-overlay --patient-overlay --feed $feed
+  python -m alberta_buck.sim.basket_lending build/sim/roi-$feed/lending --feed $feed
+  python -m alberta_buck.sim.basket_panoptic build/sim/roi-$feed/panoptic --feed $feed
+  python -m alberta_buck.sim.basket_panoptic_lending build/sim/roi-$feed/panoptic-lending --feed $feed
+  python -m alberta_buck.sim.basket_facility build/sim/roi-$feed/facility --feed $feed
+done
+python -m alberta_buck.sim.basket_facility build/sim/roi-strategies --strategies --feed point
+python -m alberta_buck.sim.basket_timing build/sim/roi-timing
+#+end_src
+
+** Inflation-anchored reversion fitted and tested out of sample
+
+=alberta_buck.sim.basket_reversion= tests the premise that each commodity
+reverts toward the CPI path with a commodity-specific delay. For TOKEN i,
+x_i(t) = log p_i(t) − log CPI(month of t − L_i), using only CPI values
+published by t. The mean of x_i is either fixed from the training window or
+a trailing three- or five-year average. BUCK is the basket, so only a
+TOKEN's gap relative to the basket can earn BUCK. The relative gap d_i
+subtracts the basket-weighted average gap.
+
+Each strategy keeps 20% of equity in issuer-funded pools and a 50% issuer
+book. The book's weights are the core's current value shares times
+exp(−k d_i), held within [1 − cap, 1 + cap]. It trades when a holding
+drifts more than the band from its target, measured against the untilted
+share, using the previous close's signal. Optional covered calls are
+written only where d_i exceeds 0.10. The pools can rebalance to the same
+weights. A constant-mix control rebalances the book to the opening value
+weights with no CPI signal, which isolates gains from rebalancing among
+volatile TOKENs. Relief is paid in full and there are no exit shocks.
+
+The grid has 390 settings:
+- k ∈ {1, 2, 4, 8}, cap ∈ {0.5, 1} and band ∈ {0.05, 0.25};
+- the mean fixed, or a trailing three- or five-year average;
+- lags fitted or zero;
+- covered calls on or off, and pools tilted or not;
+- six untilted and constant-mix controls.
+
+Each lag L_i is the 0–24 month lag whose CPI year-over-year growth best
+matches the TOKEN's own over the training window. A mean fixed from later
+data is excluded when testing an earlier period.
+
+| Training window | LABR | CNST | FOOD | NRGC | PAXG |
+|-----------------+------+------+------+------+------|
+| Point, 2004–2014 | 24 | 1 | 5 | 0 | 0 |
+| Point, 2015–2026 | 4 | 0 | 7 | 0 | 24 |
+| Proxy and futures, 2011–2018 | 0 | 0 | 13 | 0 | 0 |
+| Proxy and futures, 2018–2026 | 4 | 0 | 0 | 0 | 24 |
+
+FOOD lags CPI by five to seven months on point prices in both halves. CNST
+and NRGC track CPI with no delay. LABR and PAXG move to the end of the
+range in one half each, which is not a stable delay. Settings with fitted
+lags and with zero lags returned almost the same.
+
+The walk-forward test refits on all data from the training start to each
+two-year block and tests on the block. It is the out-of-sample measure.
+
+| Feed | Blocks | Chosen setting over untilted | Best tilt over constant-mix | Constant-mix over untilted |
+|------+--------+------------------------------+-----------------------------+----------------------------|
+| Point | 2008–2026, 10 | −0.02% a year, 6/10 positive, t −0.1 | −0.01%, 5/10, t −0.0 | −0.02%, 2/10, t −0.6 |
+| Futures | 2014–2026, 7 | +0.99%, 5/7, t +1.3 | +0.85%, 5/7, t +1.2 | +0.14%, 5/7, t +1.3 |
+| Proxy | 2014–2026, 7 | +10.35%, 6/7, t +1.6 | +8.88%, 6/7, t +1.5 | +1.48%, 7/7, t +1.7 |
+
+The single forward splits agree. On point prices the winner trained on
+2004–2014 returned 0.06% a year less than the untilted book on 2015–2026.
+Its shuffled-return null was at or above it in 88% of draws. Tilting PAXG
+alone cost 0.32% a year, and the other TOKENs moved it by under 0.1% each.
+On the futures feed the winner trained on 2011–2018 beat the untilted book
+by 1.14% a year on 2018–2026, but its shuffled-return null averaged more
+(2.73% against 2.19%, share at or above 0.85). Its gain comes from
+rebalancing among volatile TOKENs, which works in any order, not from
+timing a return to the CPI path. On the proxy feed NRGC supplied 5.2 of
+the 10.5 percentage points, from the Henry Hub spikes. Every trained
+winner used the strongest tilt and widest cap in the grid, with test
+drawdowns of 6–10%.
+
+- *Inflation-anchored reversion is not supported on published prices.*
+  Ten walk-forward blocks over 2008–2026 show no gain, and the fitted lags
+  add nothing over zero lags.
+- *Rebalancing among daily-volatile TOKENs earns something, but not from
+  reversion.* On tradable futures prices an aggressive tilt added about 1%
+  a year out of sample, with t near 1.3 and drawdowns of 6–10%. It requires
+  TOKENs whose on-chain price moves daily with a traded market. The
+  index-priced TOKENs move once a month.
+- *The highest historical return comes from untradable prints.* The proxy
+  feed's 10% a year rests on Henry Hub spot spikes that last a day.
+- *The robust return is still relief.* An issuer book of 50–100% of equity
+  returns about 1.0–1.8% a year at full relief, 0.6–1.15% at 63%,
+  independent of the price feed.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_reversion build/sim/basket-reversion --jobs 28
+#+end_src
+
+** What this implies for the contracts
+
+If the qualification work below confirms these results, the production
+basket can be simpler than the current one.
+
+- *Keep:* a fixed-quantity core with in-kind exits at a capped, prorated
+  daily rate, issuance, relief marking and retirement, and full-range
+  placement of issuer-funded TOKEN/BUCK positions.
+- *Add:* an issuer book that buys and holds units in the core's
+  proportions and sets its size from a standing target plus the existing
+  parity response. Add a fixed-term lending ladder only once borrowers are
+  identified.
+- *Remove after qualification:* core value rebalancing (=PairSignals=,
+  =PairRebalancePolicy= and the rebalance math, about 1,500 lines), pool
+  rebalancing, the overlay trigger and the Panoptic call sidecar.
+  =MiniMorpho= pool lending is optional, because perpetual pool loans have
+  no recall.
+- *Keep the wheel's arbitrage* only as maintenance of the basket's own
+  pool sleeve, and score it with an arbitrage-off control.
+
+** Next qualification work
+
+- [ ] Run the issuer book in the EVM economy with the Jubilee fund live.
+  Measure realized relief coverage, the dilution of household relief,
+  where the issued BUCK ends up and its effect on BVIB. Compare book sizes
+  against a no-book control on the same seed.
+- [ ] Add a BUCK/basket price path from recorded BVIB to the Python model.
+  Retire principal at that price on exits and measure the exiting cohort's
+  outcome. Test exit rules that retire principal over several days or pay
+  the credit side in kind.
+- [X] Replace the bridged tapes for analysis with published point prices
+  ([[*Point-price feeds][Point-price feeds]]) and rerun the analytical ROI modules on them.
+- [ ] Run the EVM studies on the point or futures feed
+  (=[scenario] feed=): pool fees, rebalancing signals, wheel arbitrage and
+  the five-year campaigns. Decide what each index TOKEN's on-chain price
+  follows, since that sets the daily texture the basket trades against.
+- [ ] Measure uninformed TOKEN/BUCK turnover from household flows in the
+  economy runs before using pool fees in a return estimate.
+- [ ] Qualify lending only with identified borrowers: relative-value
+  shorts, and producers forward-selling output against BuckCredit-issued
+  collateral. Use laddered 3–7 day terms, an initial LTV near 55% and
+  per-TOKEN limits.
+
+Sources for the lending calibration:
+[[https://www.bullionvault.com/gold-news/gold-price-news/gold-trump-comex-lease-rate-012020251][BullionVault on 2025 lease rates]],
+[[https://www.monetary-metals.com/insights/articles/why-are-companies-paying-more-than-ever-to-lease-gold/][Monetary Metals on gold leasing]],
+[[https://defiearns.com/XAUT][DeFiEarns XAUT lending rates]].

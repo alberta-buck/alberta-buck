@@ -28,7 +28,7 @@ and the Cantillon lag check run reproducibly offline.
         M2SL     (money supply)   CPIAUCSL (all-items CPI)
 
 Run ``python -m alberta_buck.sim.quotes.fetch_feedstock`` to (re)download every
-series and rewrite the vendored CSVs.  Add ``--lag`` for the M2 Cantillon check.
+series and rewrite the vendored CSVs, or name the series to refresh only those.  Add ``--lag`` for the M2 Cantillon check.
 Pure stdlib (urllib / csv / datetime).
 """
 
@@ -60,6 +60,10 @@ SERIES: dict[str, str] = {
     "energy_gasoline": "APU000074714",     # gasoline, $/gal          (1976+)
     "energy_electricity": "APU000072610",  # electricity, $/kWh    (1978-11+)
     "energy_natgas": "APU000072620",       # utility gas, $/therm  (1978-11+)
+    # -- NRGC point and daily prices (EIA, public domain) for quotes.feed --
+    "energy_gasoline_weekly": "GASREGW",   # retail regular, Monday survey, $/gal (1990-08+)
+    "energy_gasoline_nyh": "DGASNYH",      # NY Harbor conventional regular spot, $/gal (1986-06+)
+    "energy_natgas_hh": "DHHNGSP",         # Henry Hub natural gas spot, $/MMBtu (1997+)
     # -- FOOD US retail food composite (avg price, monthly) --
     "food_beef": "APU0000703112",          # ground beef, $/lb        (1984+)
     "food_bread": "APU0000702111",         # white bread, $/lb        (1980+)
@@ -105,10 +109,12 @@ def _write_csv(path: Path, series: list[tuple[date, float]]) -> None:
             w.writerow([d.isoformat(), f"{v:g}"])
 
 
-def main() -> None:
+def main(names: list[str] | None = None) -> None:
+    """Fetch every vendored series, or only ``names`` so the others keep their pull."""
     US_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"fetching {len(SERIES)} FRED series -> {US_DIR}")
-    for name, sid in SERIES.items():
+    selected = {n: SERIES[n] for n in names} if names else SERIES
+    print(f"fetching {len(selected)} FRED series -> {US_DIR}")
+    for name, sid in selected.items():
         series = fetch_fred(sid)
         _write_csv(US_DIR / f"{name}.csv", series)
         print(f"  {name:20} {sid:15} {len(series):5} rows  "
@@ -195,4 +201,4 @@ if __name__ == "__main__":
     if "--lag" in sys.argv:
         m2_lag_report()
     else:
-        main()
+        main([a for a in sys.argv[1:] if not a.startswith("-")])

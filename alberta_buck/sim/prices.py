@@ -55,19 +55,24 @@ class Prices:
         # Window-stamped files carry a manifest with the intended length;
         # a complete file that is SHORTER than the manifest is the silent
         # failure (a 1093-frame vector from a 1827-day window).
-        if files:
-            m = _WINDOW_TAG.search(files[0])
-            if m:
+        first = CSV_DIR / files[0] if files else None
+        m = _WINDOW_TAG.search(first.name) if first else None
+        if m:
+            # <prefix>-<sym>-<tag>.csv pairs with <prefix>-manifest-<tag>.json beside it;
+            # twins and the hist- tapes fall back to the hist- manifest.
+            prefix = first.name[:m.start()].rsplit("-", 1)[0]
+            manifest = first.parent / f"{prefix}-manifest-{m.group(1)}.json"
+            if not manifest.exists():
                 manifest = CSV_DIR / f"hist-manifest-{m.group(1)}.json"
-                if manifest.exists():
-                    try:
-                        want = int(json.loads(manifest.read_text()).get("n_days", 0))
-                    except Exception:
-                        want = 0
-                    if want and lengths and lengths[0] != want:
-                        raise PricesIncomplete(
-                            f"{files[0]}: {lengths[0]} rows but the window's "
-                            f"manifest says {want}; regenerate and rerun")
+            if manifest.exists():
+                try:
+                    want = int(json.loads(manifest.read_text()).get("n_days", 0))
+                except Exception:
+                    want = 0
+                if want and lengths and lengths[0] != want:
+                    raise PricesIncomplete(
+                        f"{files[0]}: {lengths[0]} rows but the window's "
+                        f"manifest says {want}; regenerate and rerun")
         self.days = min(lengths) if lengths else 0
 
     def ref(self, token_idx: int, day: int) -> int:

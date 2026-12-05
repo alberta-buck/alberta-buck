@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from alberta_buck.sim.basket_lending import SCENARIOS, TERM_DAYS, Loan, Terms, inventory, settle
-from alberta_buck.sim.basket_overlay import TOKENS, historical_tape, marks_and_core
+from alberta_buck.sim.basket_overlay import TAPE_FEEDS, TOKENS, historical_tape, marks_and_core
 
 
 # Panoptic v2 RiskEngine.sol at 7db40a3c, with the blue-chip lower bound.
@@ -213,6 +213,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--seed", type=int, default=41404)
+    parser.add_argument("--feed", choices=TAPE_FEEDS, default="point",
+                        help="price tape: point or proxy (quotes.feed), or the bridged hist- tapes")
     args = parser.parse_args(argv)
     args.output.mkdir(parents=True)
     policies = {"15lend-5exit": Policy(), "25lend-5exit": Policy(.25), "25lend-20exit": Policy(.25, .20),
@@ -225,7 +227,7 @@ def main(argv=None):
                "| Days | Scenario | Policy | Share return | Mean utilization | Peak TOKEN locked | Longest wait | Liquidity-bound days | Queue at end |",
                "|---:|---|---|---:|---:|---:|---:|---:|---:|"]
     for days in (1827, 3653):
-        prices, tapes[days] = historical_tape(days)
+        prices, tapes[days] = historical_tape(days, args.feed)
         start = date.fromisoformat(tapes[days]["start"])
         for case, (terms, delay) in cases.items():
             for name, policy in policies.items():

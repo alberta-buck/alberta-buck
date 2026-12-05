@@ -211,7 +211,7 @@ SCENARIOS = {ROUTING.name: ROUTING,
 
 
 def build_historical(start=None, end=None, years=5.0, ticks_per_day=1,
-                     seed=0xA1BC):
+                     seed=0xA1BC, feed="bridged"):
     """Rebalancing-style scenario backed by REAL historical data.
 
     Generates daily CSVs (gen_historical) for a window (default: the last
@@ -224,7 +224,7 @@ def build_historical(start=None, end=None, years=5.0, ticks_per_day=1,
     Imported lazily so importing this module never requires the quote source.
     """
     from alberta_buck.sim.gen_historical import gen
-    files, n_days, _s, _e = gen(start=start, end=end, years=years)
+    files, n_days, _s, _e = gen(start=start, end=end, years=years, feed=feed)
     return Scenario(
         name="historical",
         tokens=[("LABR", "Labour (US wage)", 18),
@@ -261,7 +261,7 @@ EQUILIBRIUM_TOKENS = (("LABR", "Labour (US wage)", 18, 2400),
 
 
 def build_equilibrium(start=None, end=None, years=None, ticks_per_day=48,
-                      seed=0xA1BC):
+                      seed=0xA1BC, feed="bridged"):
     """The BUCK-K feedback experiment on REAL historical price feeds.
 
     Same six tokens + real CSVs as build_historical -- but recomposed toward
@@ -295,7 +295,7 @@ def build_equilibrium(start=None, end=None, years=None, ticks_per_day=48,
     eqm.BuckCreditDebtorAgent._arrival_seq = 0
     from alberta_buck.sim.gen_historical import gen
     files, n_days, _s, _e = gen(start=start, end=end,
-                                years=1.5 if years is None else years)
+                                years=1.5 if years is None else years, feed=feed)
     return Scenario(
         name="equilibrium",
         # (sym, name, decimals, weightBp) -- recomposed M2-laggard basket.
@@ -317,7 +317,7 @@ def build_equilibrium(start=None, end=None, years=None, ticks_per_day=48,
 
 
 def build_rebalancing_eq(start=None, end=None, years=None, ticks_per_day=1,
-                         seed=0xA1BC):
+                         seed=0xA1BC, feed="bridged"):
     """The equilibrium financial structure, observed through the
     rebalancing machinery.
 
@@ -339,7 +339,7 @@ def build_rebalancing_eq(start=None, end=None, years=None, ticks_per_day=1,
     judged with eqmetrics like any equilibrium run.
     """
     sc = build_equilibrium(start=start, end=end, years=years,
-                           ticks_per_day=ticks_per_day, seed=seed)
+                           ticks_per_day=ticks_per_day, seed=seed, feed=feed)
     return Scenario(
         name="rebalancing-eq",
         tokens=sc.tokens,

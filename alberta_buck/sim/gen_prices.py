@@ -127,18 +127,29 @@ def gen_three_phase(start: float, k: int, n: int, days: int, amplitude: float = 
     return out
 
 
+def _twin_names(files: list[str], prefix: str) -> list[str]:
+    """Twin file names: ``<prefix><name>`` with any ``hist-`` stripped, beside an absolute source."""
+    out = []
+    for f in files:
+        path = Path(f)
+        name = path.name[len("hist-"):] if path.name.startswith("hist-") else path.name
+        out.append(str(path.parent / f"{prefix}{name}") if path.is_absolute() else f"{prefix}{name}")
+    return out
+
+
 def three_phase_like(files: list[str], amplitude: float = 0.12, period_days: float = 30.0,
                      walk: float = 0.0, walk_sigma: float = 0.01, seed: int = 0,
                      out_dir: Path = OUT_DIR) -> list[str]:
     """A price window's three-phase twin (scenario.prices = "three-phase"): each series replaced by
     gen_three_phase from its own first price, for as many days. Written beside the originals as
-    tp-<settings hash>-<name> on first use, under a lock and atomically, like revert_like."""
+    tp-<settings hash>-<name> on first use, under a lock and atomically, like revert_like. A
+    source given as an absolute path gets its twin in the same directory."""
     import fcntl
     import hashlib
     import os
 
     key = hashlib.sha256(repr((amplitude, period_days, walk, walk_sigma, seed)).encode()).hexdigest()[:10]
-    want = [f"tp-{key}-" + (f[len("hist-"):] if f.startswith("hist-") else f) for f in files]
+    want = _twin_names(files, f"tp-{key}-")
     lock = out_dir / (want[0] + ".lock")
     with lock.open("a+") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
@@ -172,11 +183,12 @@ def revert_like(files: list[str], out_dir: Path = OUT_DIR) -> list[str]:
     trend removed, each ending where it began.  Written beside the originals
     as rev-<name> (hist-labr-...csv -> rev-labr-...csv) on first use, under
     the window's lock and atomically, like gen_historical's (WAVE3.org
-    decision 21); returns the reverting file names."""
+    decision 21); returns the reverting file names. A source given as an
+    absolute path gets its twin in the same directory."""
     import fcntl
     import os
 
-    want = [("rev-" + f[len("hist-"):]) if f.startswith("hist-") else f"rev-{f}" for f in files]
+    want = _twin_names(files, "rev-")
     lock = out_dir / (want[0] + ".lock")
     with lock.open("a+") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)

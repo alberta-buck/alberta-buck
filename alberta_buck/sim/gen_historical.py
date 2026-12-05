@@ -78,14 +78,21 @@ def resolve_window(start, end, years, data_start, data_end):
     return s, e
 
 
-def gen(start=None, end=None, years=5.0, out_dir=CSV_DIR):
+def gen(start=None, end=None, years=5.0, out_dir=CSV_DIR, feed="bridged"):
     """Write the historical CSVs (one per BINDINGS token); return
     (filenames, n_days, start, end).
+
+    ``feed="point"`` or ``"proxy"`` delegates to ``quotes.feed.gen_window``,
+    which writes published point prices outside the package and returns
+    absolute paths. The default keeps the bridged ``hist-`` tapes.
 
     Samples two USD QuoteSources -- the default (gold) and a US real-economy
     source (CNST/LABR/NRGC/FOOD) -- plus the real daily BTC series, once per
     calendar day over the shared window.
     """
+    if feed != "bridged":
+        from alberta_buck.sim.quotes.feed import gen_window
+        return gen_window(start, end, years, feed)
     qs_xau = QuoteSource(Unit.USD)                       # default TOKENS (gold)
     qs_us = QuoteSource(Unit.USD, tokens=US_TOKENS)      # US real-economy feeds
     btc_at, btc_lo, btc_hi = _daily_carry(ingest.load_btc())
