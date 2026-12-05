@@ -2955,3 +2955,14 @@ five constituents through close 423.
 These are cumulative BUCK share returns from close 29 to close 423.
 The sleeve's relative BUCK share mark also experienced peak-to-trough
 declines of 5.26% and 4.76% against maintenance through close 445.
+
+** Savings and untraced replay qualification
+
+The current Solidity build measures 24,414 runtime bytes for
+=BasketUpkeepAccumulation= and 24,164 for =BasketUpkeepMaintenanceControl=.
+The traced accumulation facet in the running campaign is 28,773 bytes
+and requires the research VM's larger contract limit. The smallest
+shared deployment uses the untraced facet in Savings and in the new
+pyrevm comparison mode. Both use the same accumulation module and
+TOKEN custody contract. Foundry's focused regressions passed (26 tests).
+The short paired replay and browser deployment checks are in progress.
