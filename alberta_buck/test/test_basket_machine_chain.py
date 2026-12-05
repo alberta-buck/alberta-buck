@@ -184,6 +184,10 @@ def test_the_accumulation_sleeve_buys_with_issue_and_counts_in_the_basket(tmp_pa
         for i, token in enumerate(d.tokens):
             assert token.functions.balanceOf(sleeve.address).call() == held[i]
             assert d.basket.functions.constituentInventory(i).call()[1] == held[i]
+            stock = frames[-1]["eq_native_inventory"][i]
+            assert stock["token"] == token.address and int(stock["sleeve_units"]) == held[i]
+            assert int(stock["core_units"]) == int(stock["idle_units"]) + int(stock["lp_units"])
+            assert 0 <= int(stock["lp_units"]) <= token.functions.balanceOf(d.pool_buck[i]).call()
         # The sleeve's principal is netted out of the book's issue: the book never sells to pay for it.
         assert not frames[-1].get("wh_eq_sell_n")
         assert frames[-1]["eq_lien"] > frames[1]["eq_lien"]

@@ -12,4 +12,7 @@ contract BasketUpkeepMaintenanceControl is BasketUpkeepFacet {
         BasketUpkeepFacet(policy, parity_, parityGain_, parityGainDear_) {}
 
     function _rate(uint256, bool, uint256, uint256) internal pure override returns (uint256) { return 0; }
+
+    // A previous resize can leave an allowance in motion mode even at a zero rate.
+    function _pairShare(uint256, uint256) internal pure override returns (uint256) { return 0; }
 }

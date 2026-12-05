@@ -130,7 +130,9 @@ def decision_stage(decision, arm):
 
 
 def replay(arm, *, experiment_path, days, warmup_days, settings, price_files, on_day_start, on_frame, recorder,
-           trace_days=None, trace_peers=False, expected_daily=None, fund_opening=None):
+           trace_days=None, trace_peers=False, expected_daily=None, fund_opening=None, signal_decisions=True):
+    if trace_days is not None and not signal_decisions:
+        raise ValueError("a trace window requires a facet that emits signal decisions")
     exp = experiment.load(experiment_path, sets=settings)
     if exp.cfg.get("machine", {}).get("upkeep", "BasketUpkeepFacet") != "BasketUpkeepFacet":
         raise ValueError("the shared prefix requires ordinary BasketUpkeepFacet upkeep")
@@ -178,6 +180,8 @@ def replay(arm, *, experiment_path, days, warmup_days, settings, price_files, on
         if recorder is not None:
             recorder.intervene(day, "set_upkeep_facet", {"arm": arm, **result["switch"]},
                               source="experiment", replay=False)
+        if not signal_decisions:
+            return
         decoder = d.equity_upkeep.events.SignalDecision()
         topic = d.w3.keccak(text=decoder.signature)
         send = d.chain.send
@@ -260,11 +264,12 @@ def replay(arm, *, experiment_path, days, warmup_days, settings, price_files, on
 
     def capture(frame):
         owners_frame(frame)
+        trace_available = signal_decisions or frame["day"] < warmup_days
         close = dict(day=frame["day"], prices=frame["refUsd"], share=frame["eq_share_price"],
                      hold=frame["eq_hold"], total_issued=frame["net"]["total_issued"],
-                     jubilee=frame["net"]["jubilee"], decision_count=len(decisions),
-                     pair_asks=sum(amount > 0 for amount, _ in decisions),
-                     pair_changes=sum(changed for _, changed in decisions))
+                     jubilee=frame["net"]["jubilee"], decision_count=len(decisions) if trace_available else None,
+                     pair_asks=sum(amount > 0 for amount, _ in decisions) if trace_available else None,
+                     pair_changes=sum(changed for _, changed in decisions) if trace_available else None)
         if expected_daily is not None and close != expected_daily[frame["day"]]:
             baseline = expected_daily[frame["day"]]
             fields = ", ".join(k for k in close if close[k] != baseline.get(k))
@@ -282,15 +287,20 @@ def replay(arm, *, experiment_path, days, warmup_days, settings, price_files, on
     run_recorder, capture_frame = (ownership_script.dashboard_recorder(recorder, capture, ownership)
                                    if recorder is not None else (None, capture))
     try:
-        with TemporaryDirectory(prefix="basket-patient-identity-") as cache, PyrevmAnvil(code_size_limit=65536) as backend:
+        # The traced diagnostics can exceed the chain's runtime code limit.
+        code_size_limit = 65536 if signal_decisions else None
+        with TemporaryDirectory(prefix="basket-patient-identity-") as cache, PyrevmAnvil(
+                code_size_limit=code_size_limit) as backend:
             identity._CACHE_PATH = Path(cache) / "registry.json"
             startup = {"on_startup": fund_opening} if scenario.startup_days and fund_opening is not None else {}
             run(scenario, backend, on_day_start=start, on_frame=capture_frame, recorder=run_recorder, **startup)
     finally:
         identity._CACHE_PATH = previous_cache
 
-    if len(daily) != days or sum(row["decision_count"] for row in daily[warmup_days:]) == 0:
-        raise ValueError("capture missed the requested horizon or post-switch decisions")
+    if len(daily) != days:
+        raise ValueError("capture missed the requested horizon")
+    if signal_decisions and sum(row["decision_count"] for row in daily[warmup_days:]) == 0:
+        raise ValueError("capture missed post-switch decisions")
     if trace_days is not None:
         captured = {day: 0 for day in range(trace_days[0], trace_days[1] + 1)}
         for response in result["decision_trace"]:

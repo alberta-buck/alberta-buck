@@ -3,11 +3,12 @@ accumulation sleeve (alberta_buck.sim.basket_accumulate on the EVM), one arm per
 
 Both arms replay the cell's frozen experiment, price tape and opening endowment, deploy the same
 contracts at the upkeep switch and switch in the same block. The sleeve arm then attaches an
-AccumulationSleeve, its means seeded from the feed's history before the switch, and its facet
-(BasketUpkeepSignalTraceAccumulation) trades it after every response.
+AccumulationSleeve, its means seeded from the feed's history before the switch. Its facet
+trades the sleeve after every response.
+Use --facet-mode untraced for the BasketUpkeepAccumulation contract used by WebEVM Savings.
 
     python scripts/run-basket-sleeve-pair.py OUT --campaign DIR --study stock-5y-discount \\
-        --cell ID --arm sleeve --record-root DIR/runs --set machine.sleeve_size=4
+        --cell ID --arm sleeve --facet-mode untraced --record-root DIR/runs --run-id ID --set machine.sleeve_size=4
     python scripts/run-basket-sleeve-pair.py OUT --compare
 """
 
@@ -25,7 +26,10 @@ from alberta_buck.sim.chain import load_artifact
 from alberta_buck.sim.runrecord import RunRecorder
 
 HERE = Path(__file__).resolve().parent
-FACETS = {"maintenance": "BasketUpkeepSignalTraceMaintenance", "sleeve": "BasketUpkeepSignalTraceAccumulation"}
+FACETS = {
+    "traced": {"maintenance": "BasketUpkeepSignalTraceMaintenance", "sleeve": "BasketUpkeepSignalTraceAccumulation"},
+    "untraced": {"maintenance": "BasketUpkeepMaintenanceControl", "sleeve": "BasketUpkeepAccumulation"},
+}
 HISTORY_START = date(2009, 1, 1)
 
 
@@ -47,7 +51,7 @@ def seed_means(feed, first_day, warmup_days, weights, neutral_days):
     return onchain_means(prices, weights, neutral_days)
 
 
-def installer(machine, means):
+def installer(machine, means, contracts):
     def install_treatment(d, arm, peer_window=None):
         upkeep = d.equity_upkeep.functions
         constructor = (upkeep.pairPolicy().call(), upkeep.parity().call(), upkeep.parityGain().call(),
@@ -55,7 +59,7 @@ def installer(machine, means):
         libraries = d.upkeep_libraries if hasattr(d, "upkeep_libraries") else d.net_basket.libraries
         module = basket_machine.deploy_sleeve_module(d, libraries)
         facets = {}
-        for name, contract in FACETS.items():
+        for name, contract in contracts.items():
             args = constructor + ((module.address,) if name == "sleeve" else ())
             abi, code = load_artifact(contract, libraries=libraries)
             facets[name] = d.chain.deploy(contract, *args, abi=abi, bytecode=code)
@@ -65,14 +69,17 @@ def installer(machine, means):
         if d.basket.functions.equityWheel().call() != chosen.address:
             raise ValueError("governance switch failed")
         d.equity_upkeep = chosen
+        d.record_core_inventory = True
         if arm == "sleeve":
             basket_machine.attach_sleeve(d, machine, means)
-        return dict(deployed={name: f.address for name, f in facets.items()}, module=module.address,
-                    selected=chosen.address, block=int(receipt["blockNumber"]))
+        return dict(deployed={name: f.address for name, f in facets.items()}, contracts=contracts,
+                    module=module.address, selected=chosen.address, block=int(receipt["blockNumber"]))
     return install_treatment
 
 
 def run_arm(args):
+    facet_mode = args.facet_mode or "traced"
+    contracts = FACETS[facet_mode]
     patient = script("run-basket-patient-holder")
     grid = script("run-basket-stock-grid")
     endow = script("basket_jubilee_endowment").apply_opening_endowment
@@ -88,8 +95,8 @@ def run_arm(args):
     weights = [w for *_, w in scenario.tokens]
     means = seed_means(exp.scenario.get("feed", "bridged"), first_day, cell["warmup_days"], weights,
                        int(machine["sleeve_neutral_days"]))
-    patient.FACETS = FACETS
-    patient.install_treatment = installer(machine, means)
+    patient.FACETS = contracts
+    patient.install_treatment = installer(machine, means, contracts)
     audit = []
 
     def opening(deployment):
@@ -100,12 +107,14 @@ def run_arm(args):
         result = patient.replay(args.arm, experiment_path=manifest["experiment"], days=cell["days"],
                                 warmup_days=cell["warmup_days"], settings=settings,
                                 price_files=[folder / "prices" / name for name in cell["files"]],
-                                on_day_start=None, on_frame=None, recorder=recorder, fund_opening=opening)
+                                on_day_start=None, on_frame=None, recorder=recorder, fund_opening=opening,
+                                signal_decisions=facet_mode == "traced")
     except (Exception, KeyboardInterrupt) as error:
         if recorder.manifest:
             recorder.close(status="failed", error=str(error))
         raise
     recorder.manifest["settings"] = dict(arm=args.arm, study=args.study, cell=args.cell, warmup_days=cell["warmup_days"],
+                                        facet_mode=facet_mode, facet_contract=contracts[args.arm],
                                         switch=result["switch"], price_files=result["price_files"],
                                         sleeve={k: v for k, v in machine.items() if k.startswith("sleeve_")},
                                         seed_means=means)
@@ -121,14 +130,26 @@ def _annual(first, last, days):
 
 
 def compare(args):
-    arms = {arm: json.loads((args.output / f"{arm}.json").read_text()) for arm in FACETS}
+    arms = {arm: json.loads((args.output / f"{arm}.json").read_text()) for arm in FACETS["traced"]}
     base, sleeve = arms["maintenance"], arms["sleeve"]
+    mode = base["sleeve_settings"].get("facet_mode", "traced")
+    if sleeve["sleeve_settings"].get("facet_mode", "traced") != mode:
+        raise ValueError("the arms used different facet modes")
+    if args.facet_mode is not None and args.facet_mode != mode:
+        raise ValueError("the arms used a different facet mode from the requested comparison")
+    if (base["cell"]["fingerprint"] != sleeve["cell"]["fingerprint"]
+            or any(base[key] != sleeve[key] for key in ("study", "config", "endowment_audit"))):
+        raise ValueError("the arms used different cells, configurations or opening endowments")
+    if any(base["switch"][key] != sleeve["switch"][key] for key in ("block", "deployed", "module")):
+        raise ValueError("the arms used different upkeep deployments or switch blocks")
     warmup = base["cell"]["warmup_days"]
     if base["opening"] != sleeve["opening"] or base["daily"][:warmup] != sleeve["daily"][:warmup]:
         raise ValueError("the arms diverged before the upkeep switch")
     if [r["prices"] for r in base["daily"]] != [r["prices"] for r in sleeve["daily"]]:
         raise ValueError("the arms used different price tapes")
     lines = [f"# Accumulation sleeve on the EVM: {base['study']} {base['cell']['id']}", "",
+             f"Facet mode {mode}. Maintenance uses `{FACETS[mode]['maintenance']}` "
+             f"and the sleeve uses `{FACETS[mode]['sleeve']}`.",
              f"Switch at close {warmup}; {len(base['daily']) - warmup} treatment closes.", "",
              "| Arm | Share return (annualized) | Worst drawdown | Final share mark |", "|---|---:|---:|---:|"]
     for arm, data in arms.items():
@@ -151,7 +172,8 @@ def main():
     parser.add_argument("--campaign", type=Path)
     parser.add_argument("--study")
     parser.add_argument("--cell")
-    parser.add_argument("--arm", choices=sorted(FACETS))
+    parser.add_argument("--arm", choices=sorted(FACETS["traced"]))
+    parser.add_argument("--facet-mode", choices=sorted(FACETS), help="upkeep artifacts (default traced)")
     parser.add_argument("--set", dest="settings", action="append", default=[], help="machine.sleeve_*=VALUE")
     parser.add_argument("--record-root", type=Path)
     parser.add_argument("--run-id")

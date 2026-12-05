@@ -165,6 +165,25 @@ def sleeve_frame(d):
     return out
 
 
+def core_inventory_frame(d, idle_units, sleeve_frame=None):
+    """Native TOKEN balances and estimated LP principal at the pool's spot price."""
+    from alberta_buck.sim.gauge import pool_state
+    from alberta_buck.sim.seeder_agent import position_amounts
+
+    basket = d.basket.functions
+    rows = []
+    for i, idle in enumerate(idle_units):
+        token, decimals, basket_amount, _, _, pool, lo, hi, buck_is_token0, _, _ = basket.constituents(i).call()
+        liquidity = basket.liquidityOf(i).call()
+        sqrt_price, *_ = pool_state(d.chain, pool)
+        amounts = position_amounts(liquidity, sqrt_price, lo, hi)
+        lp = amounts[1 if buck_is_token0 else 0]
+        sleeve_units = sleeve_frame["tokens"][i]["units"] if sleeve_frame else "0"
+        rows.append(dict(token=token, decimals=decimals, basket_amount_wad=str(basket_amount),
+                         idle_units=str(idle), lp_units=str(lp), core_units=str(idle + lp), sleeve_units=sleeve_units))
+    return rows
+
+
 def sizing(s) -> tuple:
     """PairRebalancePolicy's Sizing: a braking release on the rate's own scale, the whole capped at
     half the remaining gap each half life, and the urgency's slack and patience."""

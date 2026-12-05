@@ -114,7 +114,7 @@ contract AccumulationSleeve is ILendingSleeve {
     }
 
     function _setParams(Params memory p) private {
-        if (p.spanDays == 0 || p.release > RELEASE_NEVER) revert BadParams();
+        if (p.spanDays == 0 || p.release > RELEASE_NEVER || p.credit > uint256(ONE)) revert BadParams();
         params = p;
         emit ParamsSet(p);
     }

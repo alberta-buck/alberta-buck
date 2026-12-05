@@ -134,6 +134,12 @@ contract AccumulationSleeveTest is Test {
         assertApproxEqRel(sleeve.value(), 20_000e6, 1e15);
     }
 
+    function test_credit_share_cannot_exceed_all_headroom() public {
+        _deploy(5, 1e18);
+        vm.expectRevert(AccumulationSleeve.BadParams.selector);
+        sleeve.setParams(_params(5, 1e18 + 1));
+    }
+
     function test_the_basket_alone_moves_units_and_exits_take_them_pro_rata() public {
         _deploy(1, 1e18);
         tok[0].mint(address(this), 10e18);

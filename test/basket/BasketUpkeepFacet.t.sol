@@ -8,6 +8,7 @@ import {IBuckBasketVenue} from "../../src/basket/IBuckBasketVenue.sol";
 import {BasketVenueFacet} from "../../src/basket/BasketVenueFacet.sol";
 import {PairRebalancePolicy} from "../../src/basket/PairRebalancePolicy.sol";
 import {BasketUpkeepMaintenanceControl} from "../harness/BasketUpkeepMaintenanceControl.sol";
+import {BasketUpkeepAccumulation} from "../harness/BasketUpkeepAccumulation.sol";
 import {BasketUpkeepSignalTraceMaintenance} from "../harness/BasketUpkeepSignalTraceMaintenance.sol";
 import {ControlledPairIntent} from "../harness/BasketIntent.sol";
 
@@ -152,6 +153,13 @@ contract BasketUpkeepFacetTest is BuckBasketEquityFixture {
         address maintenance = address(new BasketUpkeepSignalTraceMaintenance(address(intent), address(parity), 0, 0));
         vm.prank(GOV);
         b.setEquityWheel(maintenance);
+        assertEq(_response(), 0);
+        assertEq(b.liquidityOf(0), placed[0]);
+
+        // The deployable accumulation facet must enforce the same strict control.
+        address accumulation = address(new BasketUpkeepAccumulation(address(intent), address(parity), 0, 0, address(0)));
+        vm.prank(GOV);
+        b.setEquityWheel(accumulation);
         assertEq(_response(), 0);
         assertEq(b.liquidityOf(0), placed[0]);
 
