@@ -1227,6 +1227,7 @@ sim-report:
 # alone does not redirect them. Use a separate worktree for isolated builds.
 sim-build:	$(ROUTING_ARTIFACT) $(PERMIT2_ARTIFACT) $(ROUTING_PRICES) stage-uniswap
 	forge build --skip test --skip script $(FORGE_THREADS) $(FORGE_SKIP_GENERATED)
+	forge build test/harness/BasketUpkeepAccumulation.sol $(FORGE_OPTS)
 
 sim-run:	sim-build
 	python -m $(SIM_PKG) --scenario routing --days $(SIM_DAYS) --ticks-per-day $(SIM_TICKS) \
@@ -2154,7 +2155,6 @@ $(SANDBOX_ADAPTER):
 	forge build src/adapters/UniswapV3BindingAdapter.sol $(FORGE_OPTS)
 
 sandbox-artifacts:	sandbox-deps sim-build $(SANDBOX_ADAPTER)
-	forge build test/harness/BasketUpkeepAccumulation.sol $(FORGE_OPTS)
 	@test -f out/UniswapV3Factory.sol/UniswapV3Factory.json || node scripts/stage-uniswap.mjs
 	node core/js/bin/bundle-artifacts.mjs sandbox
 	node core/js/bin/bundle-artifacts.mjs
