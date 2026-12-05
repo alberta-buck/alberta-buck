@@ -2053,6 +2053,7 @@ of this carry. [[file:buck-basket-findings.org::*How production handles a relati
 | 4 | Fixed-term lending of core units against BUCK | Claim kept | Yes, with a ladder and an exit cap | Set by loan LTV. One BUCK collateral factor. | Lent share × APR | A small term-loan book |
 | 5 | Atomic wheel arbitrage | Kept | Yes | Low | Not measured net of circular gains | Existing |
 | — | Pool value rebalancing, covered calls, the patient overlay | Book only | Yes | Adds trades | About zero on published prices | Adds code |
+| — | Credit-funded sleeve buying under-weight TOKENs ([[*Accumulating under-weight TOKENs with spare credit][tested]]; on the EVM pending) | Sleeve only | Yes; lent units on a ladder | 5–7% drawdowns at 0.25–0.5 of headroom; cheapens BUCK as it issues | About +2.4% before relief on futures prices out of sample, t 1.6; zero on point prices | A sleeve contract and a module |
 | — | Issuer-book tilt toward the CPI path ([[*Inflation-anchored reversion fitted and tested out of sample][tested]]) | Book only | Yes | 6–10% drawdowns | Zero on published prices; about 1% on futures prices, not significant | A signal and a rebalancer |
 | — | Core in AMM pools, perpetual hedges, issued BUCK in T-bills | Lost | — | Large or wrong-way | — | — |
 
@@ -2504,6 +2505,201 @@ drawdowns of 6–10%.
 python -m alberta_buck.sim.basket_reversion build/sim/basket-reversion --jobs 28
 #+end_src
 
+** Accumulating under-weight TOKENs with spare credit
+
+The operator proposed a more direct reversion rule. When a TOKEN falls
+below its value share, the basket buys more of it with spare BUCK credit.
+It sells those units once the TOKEN is back at or above its share and its
+rise is slowing. The units may be lent while held, on terms short enough to
+unwind. =alberta_buck.sim.basket_accumulate= tests the rule on the
+credit-funded strategy model. A separate sleeve holds the extra units,
+outside the fixed-quantity core.
+
+For each TOKEN the gap g is its log BUCK price less a neutral level. The
+neutral level is the opening price (=fixed=), or an exponential average of
+the log price with the centre of mass of a one-, three- or five-year mean
+(=ema1=, =ema3=, =ema5=). The gap is smoothed over =span= days. Velocity
+is the same average of that path's daily change, and acceleration the same
+average of velocity's daily change. Every signal is a running average, as a
+contract would keep it. Trades use the previous close.
+
+- *Entry:* buy while g < −entry, optionally only while the decline is
+  slowing (=turn=). Hold at least =size= times the units the core lacks at
+  neutral: size × core units × (e^−g − 1).
+- *Budget:* the sleeve holds at most =credit= of the basket's credit
+  headroom, measured without the sleeve. Purchases are scaled down to fit;
+  held units are never forced out.
+- *Release:* =neutral= sells at g ≥ 0, =slowing= at g ≥ 0 with negative
+  acceleration, =overshoot= at g ≥ band with negative acceleration, and
+  =trail= once g has reached zero and fallen band from its peak. =gradual=
+  holds size × the current deficit, so it sells as the gap closes. =never=
+  is the carry control.
+- *Lending:* the sleeve's units go on a ladder of fixed-term loans. No new
+  loans start while a TOKEN is being sold down, and lent units are sold as
+  their loans mature.
+
+Every run keeps the 20% issuer-funded pools. Relief is excluded (coverage
+0): any BUCK the sleeve issues would earn the same relief whatever it buys,
+so the study measures what the timing earns. Excess is the annualized share
+return in BUCK over the same basket without the sleeve. The grid has 2,880
+settings per feed:
+- neutral: the four above;
+- entry ∈ {0, 0.05, 0.10}, with and without =turn=;
+- size ∈ {1, 4, 16} and credit ∈ {0.1, 0.25, 0.5, 1};
+- the six release rules, with span ∈ {10, 30} days and band 0.05.
+
+The walk-forward test refits on everything from 2010 (futures) or 2002
+(point) before each two-year block. It chooses the best training excess
+among settings whose training drawdown stayed within 10%, and tests that
+setting on the block. The same procedure is repeated on six shuffled
+tapes, which keep each day's volatility and cross-TOKEN correlation but
+remove serial dependence.
+
+| Feed | Walk-forward test excess | Same procedure on shuffled tapes | Settings with positive excess |
+|------+--------------------------+----------------------------------+-------------------------------|
+| Futures, 7 blocks 2014–2026 | +2.39% a year, 5/7 positive, t +1.6 | mean +0.82%, range −1.99% to +3.22%; 1 of 6 at or above | 89% |
+| Point, 10 blocks 2008–2026 | +0.08%, 5/10, t +0.1 | mean +1.45%; 6 of 6 at or above | 36% |
+
+On the futures feed the setting chosen on 2010–2019 was =ema3 e0.05 x16
+c0.5 slowing s30=. The next three refits chose it again.
+- Test excess: +5.04% in 2020–2021, +3.26% in 2022–2023 and −2.08% in
+  2024–2025.
+- Test drawdowns: 3.7–5.6%.
+- Over the whole span: +2.25% a year with a 7.2% drawdown. The sleeve
+  averaged 42% of equity and trading costs were 0.08% a year.
+- On the point feed the same setting returned −0.06% a year with a 12.6%
+  drawdown.
+
+The best settings in hindsight show how the rules and the credit share
+trade off:
+
+| Futures feed | Best setting | Excess | Drawdown | Mean sleeve |
+|--------------+--------------+--------+----------+-------------|
+| Release neutral | ema5 e0.1 turn x16 c1 | +3.22% | −17.8% | 55% |
+| Release slowing | ema5 e0.1 turn x16 c1 s10 | +2.94% | −16.7% | 57% |
+| Release trail | ema5 e0.1 turn x16 c1 s10 | +2.63% | −14.1% | 57% |
+| Release overshoot | fixed e0.1 x16 c1 s30 | +2.54% | −20.5% | 92% |
+| Release gradual | ema5 e0.1 x16 c1 | +2.00% | −16.5% | 36% |
+| Never release | ema1 e0.1 turn x16 c1 s10 | +1.87% | −16.9% | 54% |
+| Credit 0.1 | ema3 e0.05 x16 slowing s30 | +0.60% | −1.8% | 8% |
+| Credit 0.25 | ema3 e0.05 x16 slowing s30 | +1.52% | −4.7% | 21% |
+| Credit 0.5 | ema3 e0.05 x16 slowing s30 | +2.25% | −7.2% | 42% |
+| Credit 1 | ema5 e0.1 turn x16 neutral s10 | +3.22% | −17.8% | 55% |
+
+The lending runs use the last refit's choice, =ema3 e0.1 turn x16 c1
+slowing s30=, over the whole futures span (+2.37% a year unlent):
+
+| Lent share | Term | Over unlent at 0% APR | Over unlent at 1% | Over unlent at 4% |
+|-----------+------+-----------------------+-------------------+-------------------|
+| 25% | 3–30 d | +0.00% to +0.03% | +0.08% to +0.10% | +0.29% to +0.31% |
+| 50% | 3–30 d | +0.01% to +0.06% | +0.15% to +0.20% | +0.57% to +0.61% |
+| 100% | 3–30 d | +0.02% to +0.12% | +0.30% to +0.40% | +1.12% to +1.20% |
+
+- *The rule works on daily-traded prices, and the evidence is suggestive,
+  not conclusive.* On the futures feed it beat the basket without a sleeve
+  out of sample in five of seven blocks, by 2.4% a year before relief. With
+  rebalancing gains held equal by the shuffled tapes, only one of six
+  shuffled walk-forwards did as well. On point prices, where four TOKENs
+  move once a month, it earned nothing.
+- *The credit share sets the risk.* The excess and the drawdown both rise
+  with it, roughly in step. A share of 0.25–0.5 keeps drawdowns near 5–7%,
+  within the 10% criterion. A share of 1 doubles them.
+- *Release timing matters less than the gap.* Selling at neutral, when the
+  rise slows, or on a trailing stop all returned within 0.6% a year of each
+  other. A linear recovery in price already decelerates in log terms, so
+  the acceleration turns negative close to where the gap crosses zero.
+  Holding forever or selling gradually returned least.
+- *Lending the sleeve costs nothing in timing.* Unwinding through maturing
+  loans of up to 30 days lost nothing against immediate sales. The income
+  is the lent share × the sleeve × the APR, so it rests entirely on
+  borrowers who do not yet exist for the index TOKENs.
+- *Relief comes on top.* The chosen setting's sleeve averages about 42% of
+  equity in issued principal, worth about 0.8% a year at full relief.
+
+#+begin_src sh
+python -m alberta_buck.sim.basket_accumulate build/sim/basket-accumulate --feeds futures point --nulls 6 --jobs 14
+#+end_src
+
+** The accumulation sleeve on the EVM
+
+The sleeve is implemented in the basket and tested in the EVM economy.
+
+- =src/basket/AccumulationSleeve.sol= holds the units and the policy. It
+  implements the lending-sleeve interface, so the basket's existing code
+  treats it as follows.
+  - Its units count in the basket's gross value and credit mark.
+  - Exits withdraw it pro rata, in kind or sold.
+  - It reports no lending market, so the lending adjustment leaves it
+    alone. It takes the basket's single lending-sleeve slot.
+  - Once a day =plan= updates the signals and returns the units to hold.
+    The signals are the same exponential averages as the Python study.
+  - Governance can =seed= the means from history before the first
+    observation.
+- =src/basket/BasketSleeveModule.sol= runs on the basket's storage by
+  delegatecall and declares no state.
+  - It sends the plan the TWAP prices, the book's holdings and the budget.
+    The budget is the issuable room plus (1 − K) of the sleeve's value.
+  - After every response it works toward the plan, one swap per TOKEN and
+    side, each within the wheel's swap cap. Larger swaps revert with
+    =Slippage()=.
+  - A sale's proceeds retire principal through =retireCredit=.
+  - A purchase is new issue paid into the pool as the swap's BUCK.
+- =test/harness/BasketUpkeepAccumulation.sol= is the maintenance control
+  plus a delegatecall to the module after each response. It is 24,567
+  bytes, within the 24,576-byte EIP-170 limit; both hooks are written in
+  assembly to fit.
+  - The production facet gains =wheelDue= as virtual and an
+    =_outsideBook= hook that returns zero. Its bytecode size is unchanged.
+  - The hook removes the sleeve's value from the book's issue. Without it
+    the book saw the sleeve's principal as its own and sold core TOKEN to
+    repay it.
+- =BasketUpkeepSignalTraceAccumulation= adds the same hooks to the traced
+  maintenance facet used by the patient-holder studies.
+- Machine settings =sleeve_*= configure it, with
+  =upkeep = "BasketUpkeepAccumulation"=.
+
+Tests:
+- Seven Foundry tests (=test/basket/AccumulationSleeve.t.sol=) cover the
+  release rules, the credit cap, once-a-day planning, holdings and exits,
+  and the fixed-point =ln= and =exp=.
+- Two pyrevm tests compare the contract's gaps and accelerations with
+  =basket_accumulate.onchain_signals= to 1e-12, with and without seeded
+  means. A third checks the requested units against the deficit to 1e-9.
+- A chain test runs the facet in the routing world. The sleeve buys with
+  new issue, its units sit in the sleeve contract, and the basket's
+  inventory reports them. With the parity lean off, the book sells nothing.
+
+Short runs show two effects the Python model cannot show, because its
+prices are exogenous.
+- *The sleeve's issue cheapens BUCK.* In the six-day routing world with
+  the parity lean off, buying about 590k BUCK of TOKEN with new issue
+  moved BUCK to $0.94, against $1.01 in the control.
+- *The basket's response offsets it.* With the parity lean on, BUCK held
+  near $0.99, but the book sold 429k BUCK of core TOKEN by day 5, against
+  97k in the control. That offsets more than half of the sleeve's 596k of
+  purchases.
+
+The long runs measure both in the household economy on the futures
+feed.
+
+The long run replays two funded cells of the futures-feed discount study
+(=stock-history-j2000000-i30=, seeds 41404 and 41405, 1,825 days from
+2020-09-01). Each cell runs as the traced maintenance arm and as the same
+arm plus the sleeve, each in its own process.
+- At close 30 both arms switch upkeep in the same block. The sleeve arm
+  then attaches the sleeve with the 2010–2019 walk-forward choice:
+  =ema3 e0.05 x16 c0.5 slowing s30=.
+- Its means are seeded from the futures feed since 2009, as the Python
+  study measured them. It waits 60 observations for its averages to settle.
+- The runs use a pinned snapshot: HEAD =e6b82626= plus =snapshot.diff=.
+  The window 2020-09 to 2025-09 lies after the setting's training data.
+
+#+begin_src sh
+build/sim/sleeve-evm-c12c70be/launch.sh   # four arms, then --compare per cell
+python scripts/run-basket-sleeve-pair.py build/sim/sleeve-evm-c12c70be/<cell> --compare
+make nix-venv-dashboard-lan SIM_RUNS="$PWD/build/sim/sleeve-evm-c12c70be/runs"
+#+end_src
+
 ** What this implies for the contracts
 
 If the qualification work below confirms these results, the production
@@ -2540,6 +2736,11 @@ basket can be simpler than the current one.
   (=[scenario] feed=): pool fees, rebalancing signals, wheel arbitrage and
   the five-year campaigns. Decide what each index TOKEN's on-chain price
   follows, since that sets the daily texture the basket trades against.
+- [ ] Judge the accumulation sleeve's five-year EVM pairs
+  (=build/sim/sleeve-evm-c12c70be=) against their maintenance arms and the
+  futures campaign's. Measure the sleeve's excess, its effect on BUCK's
+  price and on the book through the parity lean, and the relief on its
+  principal.
 - [ ] Measure uninformed TOKEN/BUCK turnover from household flows in the
   economy runs before using pool fees in a return estimate.
 - [ ] Qualify lending only with identified borrowers: relative-value

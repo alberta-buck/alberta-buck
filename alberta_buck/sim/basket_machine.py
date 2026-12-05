@@ -75,7 +75,21 @@ DEFAULTS = {
     "lending_slope1_bp": 800,
     "lending_slope2_bp": 5000,
     "lending_kink_bp": 8000,
+    # The accumulation sleeve (AccumulationSleeve, BasketSleeveModule; upkeep
+    # BasketUpkeepAccumulation): TOKEN bought with the basket's issue while it is cheap against the
+    # others and sold once its recovery slows (alberta_buck.sim.basket_accumulate).
+    "sleeve_neutral_days": 1095,    # EMA span of each TOKEN's mean relative log price; 0 the first price
+    "sleeve_span_days": 20,         # EMA span of the gap, its velocity and acceleration
+    "sleeve_warmup_days": 30,       # observations before the first trade
+    "sleeve_release": "slowing",    # neutral, slowing, overshoot, trail, gradual or never
+    "sleeve_turn": False,           # buy only while the decline is slowing
+    "sleeve_entry": .05,            # buy while the gap is below -entry
+    "sleeve_band": .05,             # the overshoot level, or the trail's distance
+    "sleeve_size": 4.,              # units held, as a multiple of the core's deficit
+    "sleeve_credit": .5,            # the most of the headroom the sleeve may hold
 }
+SLEEVE_RELEASES = ("neutral", "slowing", "overshoot", "trail", "gradual", "never")
+SLEEVE_FACETS = ("BasketUpkeepAccumulation", "BasketUpkeepSignalTraceAccumulation")
 ENVIRONMENT = {"interval": "SIM_MACHINE_INTERVAL", "max_age": "SIM_MACHINE_MAX_AGE", "dt_max": "SIM_MACHINE_DT_MAX",
                "leash_bp": "SIM_MACHINE_LEASH_BP", "tilt": "SIM_MACHINE_TILT", "lean_cap_bp": "SIM_MACHINE_LEAN_CAP_BP",
                "desk_capital_usd": "SIM_OPS_CAPITAL_USD", "desk_leg_bp": "SIM_OPS_LEG_BP",
@@ -106,6 +120,48 @@ def settings(given=None) -> dict:
         out["lending_enabled"] = enabled == "true"
     elif not isinstance(enabled, bool):
         raise ValueError("machine.lending_enabled must be true or false")
+    if out["sleeve_release"] not in SLEEVE_RELEASES:
+        raise ValueError(f"machine.sleeve_release must be one of {SLEEVE_RELEASES}")
+    if out["upkeep"] in SLEEVE_FACETS and out["lending_enabled"]:
+        raise ValueError("the accumulation sleeve takes the basket's lending-sleeve slot")
+    return out
+
+
+def sleeve_params(s) -> tuple:
+    """AccumulationSleeve.Params from the machine settings."""
+    return (int(s["sleeve_neutral_days"]), int(s["sleeve_span_days"]), int(s["sleeve_warmup_days"]),
+            SLEEVE_RELEASES.index(s["sleeve_release"]), bool(s["sleeve_turn"]), round(s["sleeve_entry"] * 10**18),
+            round(s["sleeve_band"] * 10**18), round(s["sleeve_size"] * 10**18), round(s["sleeve_credit"] * 10**18))
+
+
+def deploy_sleeve_module(d, libraries):
+    abi, code = load_artifact("BasketSleeveModule", libraries=libraries)
+    return d.chain.deploy("BasketSleeveModule", abi=abi, bytecode=code)
+
+
+def attach_sleeve(d, s, means=None):
+    """Deploy an AccumulationSleeve for the basket's constituents and give it the lending-sleeve
+    slot (nothing lent, every waiting TOKEN may still be placed). ``means`` seeds its signals."""
+    basket = d.basket
+    gov = basket.functions.governance().call()
+    held = [basket.functions.constituents(i).call() for i in range(len(d.tokens))]
+    sleeve = d.chain.deploy("AccumulationSleeve", basket.address, gov, [t.address for t in d.tokens],
+                            [int(c[1]) for c in held], [int(c[9]) for c in held], sleeve_params(s))
+    if means is not None:
+        d.chain.send(sleeve.functions.seed([round(m * 10**18) for m in means]), sender=gov)
+    d.chain.send(basket.functions.setLendingSleeve(sleeve.address, (0, 0, 10000)), sender=gov)
+    d.accumulation_sleeve = sleeve
+    return sleeve
+
+
+def sleeve_frame(d):
+    """At the daily close: the sleeve's units, value and signals, in base units and 1e18."""
+    sleeve = d.accumulation_sleeve.functions
+    out = {"value": str(sleeve.value().call()), "observed": sleeve.observed().call(), "tokens": []}
+    for i, token in enumerate(d.tokens):
+        mean, smooth, vel, acc, gap, peak, state = sleeve.signals(i).call()
+        out["tokens"].append(dict(units=str(sleeve.units(token.address).call()), gap=str(gap), acc=str(acc),
+                                  mean=str(mean), state=state))
     return out
 
 
@@ -374,6 +430,7 @@ def activate(d, given=None, turn_seconds=0) -> None:
     wanted = next((e["inputs"] for e in load_artifact(s["upkeep"])[0] if e.get("type") == "constructor"), [])
     given_to = {"policy": policy.address, "parity_": signals.address, "parityGain_": round(s["parity_gain"] * 10**18),
                 "parityGainDear_": round(s["parity_gain_dear"] * 10**18)}
+    sleeved = s["upkeep"] in SLEEVE_FACETS
     if s["upkeep"] == "BasketUpkeepSignalSizing":
         modes = ("velocity", "excursion", "both")
         if s["signal_mode"] not in modes:
@@ -393,6 +450,8 @@ def activate(d, given=None, turn_seconds=0) -> None:
     rebalance_math = chain.deploy("BasketRebalanceMath")
     links["src/basket/BasketRebalanceMath.sol:BasketRebalanceMath"] = rebalance_math.address
     d.upkeep_libraries = links
+    if sleeved:
+        given_to["module_"] = deploy_sleeve_module(d, links).address
     abi, bytecode = load_artifact(s["upkeep"], libraries=links)
     response = chain.deploy(s["upkeep"], *(given_to[i["name"]] for i in wanted), abi=abi, bytecode=bytecode)
     # Preserve an explicitly configured integration horizon. The otherwise
@@ -433,6 +492,8 @@ def activate(d, given=None, turn_seconds=0) -> None:
         chain.send(basket.functions.setEquityParams(tuple(params)), sender=gov)
     if s.get("lending_enabled"):
         _wire_lending(d, s, window)
+    if sleeved:
+        attach_sleeve(d, s)
     chain.send(wheel.functions.setController(d.kctrl.address), sender=gov)
     d.venue, d.signals, d.pair_signals, d.pair_policy = venue, signals, observer, policy
     d.equity_upkeep = response

@@ -162,3 +162,28 @@ def test_a_scenario_narrowed_to_fewer_tokens_shares_the_departed_weight():
     assert five.csv_files == files[:5] and five.agents == {"TokenAccumulatorAgent": 5, "MarketMakerWhale": 1}
     with pytest.raises(ValueError, match="scenario.tokens"):
         keep_tokens(five, ["WETH"])
+
+
+def test_the_accumulation_sleeve_buys_with_issue_and_counts_in_the_basket(tmp_path):
+    # A fixed mean and no entry band: from the second plan whichever TOKEN fell against the others
+    # is bought with the basket's issue into the sleeve, outside the book. No parity lean, so
+    # nothing but the sleeve's netting decides whether the book trades.
+    machine = {"upkeep": "BasketUpkeepAccumulation", "sleeve_neutral_days": 0, "sleeve_warmup_days": 1,
+               "sleeve_entry": 0., "sleeve_size": 4., "sleeve_credit": .2, "sleeve_release": "never",
+               "parity_gain": 0., "parity_gain_dear": 0.}
+    with simulated(tmp_path, "equity-machine", machine, days=6) as (d, frames):
+        sleeve = d.accumulation_sleeve
+        assert d.basket.functions.lendingSleeve().call() == sleeve.address
+        assert d.equity_upkeep.functions.sleeveModule().call() != "0x" + "00" * 20
+        # A failed step reverts its plan, so the count of observations shows every day's step ran.
+        assert frames[-1]["basket_sleeve"]["observed"] >= 4  # responses run from the third day
+        held = [int(t["units"]) for t in frames[-1]["basket_sleeve"]["tokens"]]
+        assert any(held)
+        assert sleeve.functions.value().call() > 0
+        # The units are the sleeve's, never the basket's wallet, and the basket counts them.
+        for i, token in enumerate(d.tokens):
+            assert token.functions.balanceOf(sleeve.address).call() == held[i]
+            assert d.basket.functions.constituentInventory(i).call()[1] == held[i]
+        # The sleeve's principal is netted out of the book's issue: the book never sells to pay for it.
+        assert not frames[-1].get("wh_eq_sell_n")
+        assert frames[-1]["eq_lien"] > frames[1]["eq_lien"]

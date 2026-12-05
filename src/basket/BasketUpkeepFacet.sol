@@ -98,7 +98,7 @@ contract BasketUpkeepFacet is BasketCreditSetup {
     }
     function _spendable() private view returns (uint256) { return _liquidityS(_snap()); }
 
-    function wheelDue(uint8 kind, uint256 i) public view returns (bool) {
+    function wheelDue(uint8 kind, uint256 i) public view virtual returns (bool) {
         if (kind == 0) return block.timestamp / 1 days > lastDay;
         if (kind == 1) {
             if (i >= constituents.length || block.timestamp / 1 days <= lastSyncDay[i]) return false;
@@ -241,6 +241,7 @@ contract BasketUpkeepFacet is BasketCreditSetup {
         // affects receipt prices, not the ceiling or collateral for new debt.
         b.issued = netAccounting ? int256(s.lien) - int256(s.cash) - int256(held)
                                 : -s.buckEq - int256(held);
+        b.issued -= int256(_outsideBook(s));
         int256 equity = int256(token) - b.issued;
         if (equity < 0) equity = 0;
         uint256 effectiveK = PM.min(s.k, 1e18) * (10000 - KAPPA_BP) / 10000;
@@ -261,6 +262,10 @@ contract BasketUpkeepFacet is BasketCreditSetup {
         b.target = _targets(s, b.total);
         b.grain = _grainS(s);
     }
+
+    /// @dev TOKEN held outside the book and bought with the basket's own issue, in BUCK. Its
+    /// principal is left out of the book's issue, so the book keeps its size. None here.
+    function _outsideBook(Snap memory) internal view virtual returns (uint256) { return 0; }
 
     /// @dev How fast constituent i may be worked: the policy's rate for it
     /// against each of the others, weighed by their declared weights. Sold,

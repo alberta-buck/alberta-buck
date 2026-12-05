@@ -330,7 +330,8 @@ STRATEGIES = (
     Strategy("all", book=.50, rebalance_band=.10, calls=.10, lend=.45),
 )
 COUNTERS = ("relief", "demurrage", "arb_fees", "noise_fees", "interest", "bad_debt", "premium",
-            "payout", "exec_cost", "rebalance_cost", "exit_cost", "exit_credit", "tilt_cost")
+            "payout", "exec_cost", "rebalance_cost", "exit_cost", "exit_credit", "tilt_cost",
+            "acc_cost", "acc_pnl", "acc_interest", "acc_bad_debt")
 
 
 def full_range(tokens: float, price: float) -> RangePosition:
@@ -350,7 +351,8 @@ def call_price(spot: float, strike: float, years: float, vol: float) -> float:
 
 
 def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market = Market(),
-                      terms: Terms = SCENARIOS["base"], tilt=None, gate=None, pool_tilt=False):
+                      terms: Terms = SCENARIOS["base"], tilt=None, gate=None, pool_tilt=False,
+                      accumulate=None):
     """Simulate one credit-funded strategy on a daily tape; yield one row per day.
 
     ``tilt(day)`` may return a multiplier per TOKEN on the core's current
@@ -358,6 +360,15 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
     drifts more than ``strategy.tilt_band`` from them, never below the units
     its open calls cover. With ``pool_tilt`` the pool rebalancing targets the
     same weights. ``gate(day, i)`` decides whether TOKEN ``i`` may be written.
+
+    ``accumulate`` holds a separate sleeve of TOKENs bought with issued BUCK.
+    Each day ``accumulate.targets(day, mark, held, budget)`` returns the units
+    to own, given the units owned and the BUCK value the sleeve may hold:
+    ``budget`` is the basket's credit headroom with the sleeve itself removed.
+    Purchases issue BUCK at the close. Sales come from idle units at once and
+    from loans as they mature; ``accumulate.lend`` of the owned units is kept
+    on ``accumulate.term``-day loans, originated as a ladder and never while
+    the TOKEN is being sold down.
 
     The core holds the published units per share. Pool and book TOKENs are
     bought with issued BUCK, so they carry no quantity obligation. Exits are
@@ -379,6 +390,8 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
     hold = [(0., 0.)] * n
     calls: list[tuple[float, float, int, float] | None] = [None] * n  # units, strike, expiry, vol
     logs: list[list[float]] = [[] for _ in range(n)]
+    acc = [0.] * n
+    acc_books: list[list[Loan]] = [[] for _ in range(n)]
     cash = debt = 0.
     shares = 1.
     queue: list[list[float]] = []
@@ -444,6 +457,16 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
             cum["interest"] += income
             cum["bad_debt"] += loss
             liquidations += count
+            if accumulate is not None:
+                if day:
+                    owned = acc[i] + math.fsum(loan.owed for loan in acc_books[i])
+                    cum["acc_pnl"] += owned * (mark[i] - marks[day - 1][i])
+                acc_books[i], returned, income, loss, count = settle_loans(
+                    acc_books[i], day, mark[i], market.lend_apr, terms)
+                acc[i] += returned
+                cum["acc_interest"] += income
+                cum["acc_bad_debt"] += loss
+                liquidations += count
 
         for i, call in enumerate(calls):
             if call is not None and day >= call[2]:
@@ -501,6 +524,35 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
                 cum["rebalance_cost"] += cost
                 rebalances += 1
 
+        if accumulate is not None:
+            held = lending_inventory(acc, acc_books, mark, terms)
+            sleeve = math.fsum(q * p for q, p in zip(held, mark, strict=True))
+            tokens = [q + e + (pools[i].amounts()[0] if pools[i] else 0.) + h for i, (q, e, h) in enumerate(
+                zip(lending_inventory(idle, books, mark, terms), extra, held, strict=True))]
+            pool_buck = math.fsum(pos.amounts()[1] for pos in pools if pos)
+            headroom = market.k * math.fsum(q * p for q, p in zip(tokens, mark, strict=True)) + pool_buck + cash - debt
+            targets = accumulate.targets(day, mark, held, max(0., headroom + (1. - market.k) * sleeve))
+            for i in range(n):
+                units = targets[i] - held[i]
+                if units > 1e-12:
+                    cost = units * mark[i] * OUTSIDE_COST
+                    charge(units * mark[i] + cost)
+                    cum["acc_cost"] += cost
+                    acc[i] += units
+                elif units < -1e-12:
+                    sold = min(-units, acc[i])
+                    acc[i] -= sold
+                    cash += sold * mark[i] * (1. - OUTSIDE_COST)
+                    cum["acc_cost"] += sold * mark[i] * OUTSIDE_COST
+                outstanding = math.fsum(loan.principal for loan in acc_books[i])
+                target = accumulate.lend * targets[i]
+                if units >= -1e-12 and target > outstanding:
+                    amount = min(target - outstanding, target / accumulate.term, acc[i])
+                    if amount > 1e-12:
+                        acc[i] -= amount
+                        acc_books[i].append(Loan(amount, amount, amount * mark[i] / terms.initial_ltv,
+                                                 day + accumulate.term))
+
         # Exits: queue requests, pay a prorated batch within the cap and idle core units.
         requested = .0002 if day and day % 14 == 0 else 0.
         if day == shock_day:
@@ -516,7 +568,7 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
             paid = min(pending, market.exit_cap * shares, liquid)
             if paid > 1e-12:
                 nav_ps_before = _strategy_nav(idle, books, extra, pools, calls, cash, debt, mark, terms,
-                                              day) / shares
+                                              day, acc, acc_books) / shares
                 r = paid / shares
                 for q in queue:
                     q[1] -= q[1] * paid / pending
@@ -530,8 +582,15 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
                         released += tok * mark[i] * (1. - OUTSIDE_COST) + buck
                         cum["exit_cost"] += tok * mark[i] * OUTSIDE_COST
                         hold[i] = (hold[i][0] * (1. - r), hold[i][1] * (1. - r))
-                    units = extra[i] * r
-                    extra[i] -= units
+                    units = extra[i] * r + acc[i] * r
+                    extra[i] -= extra[i] * r
+                    acc[i] -= acc[i] * r
+                    for loan in acc_books[i]:
+                        # The exiting share takes its part of each sleeve loan as a sold claim.
+                        units += loan.owed * r
+                        loan.principal *= 1. - r
+                        loan.owed *= 1. - r
+                        loan.collateral *= 1. - r
                     released += units * mark[i] * (1. - OUTSIDE_COST)
                     cum["exit_cost"] += units * mark[i] * OUTSIDE_COST
                     if calls[i] is not None:
@@ -580,11 +639,12 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
         retire = min(cash, debt)
         cash -= retire
         debt -= retire
-        nav = _strategy_nav(idle, books, extra, pools, calls, cash, debt, mark, terms, day)
+        nav = _strategy_nav(idle, books, extra, pools, calls, cash, debt, mark, terms, day, acc, acc_books)
         nav_ps = nav / shares
         peak = max(peak, nav_ps)
         owned = lending_inventory(idle, books, mark, terms)
-        tokens = [owned[i] + extra[i] + (pools[i].amounts()[0] if pools[i] else 0.) for i in range(n)]
+        held = lending_inventory(acc, acc_books, mark, terms)
+        tokens = [owned[i] + extra[i] + held[i] + (pools[i].amounts()[0] if pools[i] else 0.) for i in range(n)]
         pool_buck = math.fsum(pos.amounts()[1] for pos in pools if pos)
         headroom = market.k * math.fsum(q * p for q, p in zip(tokens, mark, strict=True)) + pool_buck + cash - debt
         min_headroom = min(min_headroom, headroom / (equity * shares))
@@ -597,6 +657,9 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
             pool_buck=pool_value, pool_vs_hold_buck=pool_value - math.fsum(
                 u * mark[i] + b for i, (u, b) in enumerate(hold)),
             book_buck=math.fsum(q * p for q, p in zip(extra, mark, strict=True)),
+            acc_buck=math.fsum(q * p for q, p in zip(held, mark, strict=True)),
+            acc_lent_buck=math.fsum(math.fsum(loan.owed for loan in acc_books[i]) * mark[i] for i in range(n)),
+            **{f"acc_{sym}": held[i] for i, sym in enumerate(TOKENS)},
             lent_share=lent / math.fsum(q * p for q, p in zip(owned, mark, strict=True)),
             headroom_per_equity=headroom / (equity * shares), min_headroom=min_headroom,
             pending_shares=math.fsum(q[1] for q in queue), max_wait=max_wait,
@@ -607,9 +670,12 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
         )
 
 
-def _strategy_nav(idle, books, extra, pools, calls, cash, debt, mark, terms, day):
+def _strategy_nav(idle, books, extra, pools, calls, cash, debt, mark, terms, day, acc=None, acc_books=None):
     owned = lending_inventory(idle, books, mark, terms)
     value = math.fsum((owned[i] + extra[i]) * mark[i] for i in range(len(mark)))
+    if acc is not None:
+        held = lending_inventory(acc, acc_books, mark, terms)
+        value += math.fsum(q * p for q, p in zip(held, mark, strict=True))
     for i, pos in enumerate(pools):
         if pos is not None:
             tok, buck = pos.amounts()
