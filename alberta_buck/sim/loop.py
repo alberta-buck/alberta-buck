@@ -21,6 +21,7 @@ from alberta_buck.sim.direct_mint import (
     BootstrapDMAgent, DirectMintAgent, DirectMintBuckAgent,
 )
 from alberta_buck.sim.snapshot import Snapshotter
+from alberta_buck.sim.operating_economy import OperatingEconomy, operating_settings
 from alberta_buck.sim.timeline import DAY_SECONDS, tick_timestamp
 from alberta_buck.sim.wheel_revenue import WheelRevenue
 from alberta_buck.sim.markout import MarkoutLedger, PoolProbe, actor_tag  # WP-1
@@ -30,7 +31,7 @@ import alberta_buck.sim.seeder_agent  # noqa: F401  WP-8  triggers @_register
 import alberta_buck.sim.pusher_agent  # noqa: F401  WP-15  @_register PusherAgent, LpExitAgent
 import alberta_buck.sim.bookloader  # noqa: F401  WP-15  @_register BookLoaderAgent
 import alberta_buck.sim.household_agents as households  # T15  @_register ExternalDebtRetireeAgent
-import alberta_buck.sim.credit_households  # noqa: F401  portable household and arrival population
+from alberta_buck.sim.credit_households import HouseholdPopulationAgent
 import alberta_buck.sim.basket_wheel_agent  # noqa: F401  BASKET-WHEEL  @_register BasketWheelAgent
 import alberta_buck.sim.shock_agent  # noqa: F401  CONVERGENCE 7a  @_register ShockAgent
 
@@ -123,7 +124,7 @@ def warm_start(d, anvil, scenario, whales, agents, days):
 def run(scenario, anvil, out_path=None, verbose=True, basket_impl="equity-machine",
         on_day_start=None, on_frame=None,
         controller_impl="direct", recorder=None, on_boot=None, journal=None, on_bootstrap=None,
-        on_startup=None) -> dict:
+        on_startup=None, *, record_only=False) -> dict:
     """on_boot(d): read the bootstrapped world before any daily activity.
     on_day_start(day, d, agents, ctr): a mutation window before the
     day's ticks (the sim server applies population/knob controls here).
@@ -133,9 +134,10 @@ def run(scenario, anvil, out_path=None, verbose=True, basket_impl="equity-machin
     day; the caller closes it (complete or failed).
     journal: optional chain transaction journal, owned by the caller.
     on_bootstrap(d): called after agent setup, before the opening deposits.
-    on_startup(d): called after seed liquidity is placed, before demurrage accrual."""
+    on_startup(d): called after seed liquidity is placed, before demurrage accrual.
+    record_only: skip vector and PDF output while keeping callbacks and run records."""
     from alberta_buck.sim import report
-    out_path = report.output_path(out_path, scenario.days)
+    out_path = None if record_only else report.output_path(out_path, scenario.days)
     if out_path and scenario.days >= report.FIVE_YEARS:
         report.preflight()
     w3 = anvil.w3
@@ -239,8 +241,13 @@ def run(scenario, anvil, out_path=None, verbose=True, basket_impl="equity-machin
     # LIVE agent/arb lists (population changes mutate them in place).
     exp = getattr(scenario, "experiment", None)
     iv = None
+    operating = None
     if exp is not None:
         from alberta_buck.sim.experiment import Interventions, PriceOverlay
+        settings = operating_settings(exp.scenario,
+                                      [a.pop for a in agents if isinstance(a, HouseholdPopulationAgent)])
+        if settings is not None:
+            operating = OperatingEconomy(settings)
         if not isinstance(scenario.prices, PriceOverlay):
             scenario.prices = PriceOverlay(scenario.prices)
         iv = Interventions(exp, d, scenario, agents, arbs, ctr, rng)
@@ -374,11 +381,15 @@ def run(scenario, anvil, out_path=None, verbose=True, basket_impl="equity-machin
             else:
                 order = arbs[:]
                 prng.shuffle(order)
+            if operating is not None and tick == 0 and day >= operating.settings.start_day:
+                order.append(operating)
             reserves = probe.read()
             for a in order:
                 s0 = sent[0]
                 d.chain.actor = a
                 try:
+                    if a is operating and day == operating.settings.start_day:
+                        operating.setup(d, scenario, rng)
                     a.act(d, scenario, day, tick, ctr)
                 finally:
                     d.chain.actor = None
@@ -400,6 +411,9 @@ def run(scenario, anvil, out_path=None, verbose=True, basket_impl="equity-machin
             pass
         snap.capture(day, ctr, agents, init_val, reb_init, dm_init,
                      ledger=ledger)
+        if operating is not None and day >= operating.settings.start_day:
+            snap.frames[-1]["operating_economy"] = operating.frame(d, day)
+            acts_mod.drain(operating)
         if revenue is not None:
             snap.frames[-1]["wheel_revenue"], snap.frames[-1]["wheel_operations"] = revenue.close_day()
         if day == 0 and startup is not None:

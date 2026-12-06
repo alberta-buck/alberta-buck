@@ -40,7 +40,7 @@ def replay_inputs(days, seed, *, lending=False):
         "opening_fields": OPENING_FIELDS,
         "sets": {"scenario.seed": scenario.seed, "scenario.ticks_per_day": scenario.ticks_per_day,
                  "scenario.borrower": "",
-                 # The matched Python economy has no aggregate operating wallets.
+                 # This fixture compares the household-only worlds.
                  "scenario.citizens_per_household": 0, "scenario.citizen_arrival_rate": 0,
                  **{f"{POP}.{key}": value for key, value in household_settings.items()}},
         "deployment": {
