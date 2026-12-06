@@ -2999,3 +2999,20 @@ still shows positive cumulative BUCK share returns from day 29 for the
 sleeve (+4.68%, +4.67%) and maintenance (+1.38%, +0.25%) in seed order
 41404, 41405. Variation over eight more closes reinforces the value of
 retaining the full matched runs.
+
+** Starting K and operating demand in Savings
+
+Review of =household-calendar.js= and =net-household.js= shows that
+detailed households already have mortgage payments, insurance, a cash
+buffer and, for lifecycle agents, an optional external USD fund.
+Investor agents have zero modeled living expense. Household living
+expenses do not create a corresponding business payroll and supplier
+cycle. Increasing the count of those agents alone therefore cannot
+reproduce demand for operating balances.
+
+Qualify two independent experiments: a user-selected initial controller
+K within the deployed rails, and a funded aggregate citizen/business
+population expressed per opening detailed household. Count the amounts
+held overnight separately from gross payments circulated over a period.
+Keep population and opening capital visible so a change in headcount
+can be distinguished from injecting additional purchasing power.
