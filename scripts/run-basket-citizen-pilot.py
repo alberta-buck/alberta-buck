@@ -9,9 +9,10 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from alberta_buck.sim import basket_machine, experiment, identity
+from alberta_buck.sim import basket_machine, experiment, household_policy, identity
 from alberta_buck.sim.gauge import active_reserves
 from alberta_buck.sim.loop import run
+from alberta_buck.sim.operating_economy import operating_settings
 from alberta_buck.sim.prices import Prices
 from alberta_buck.sim.pyrevm_backend import PyrevmAnvil
 from alberta_buck.sim.runrecord import RunRecorder, _jsonable
@@ -67,20 +68,23 @@ def plan(args):
     means = sleeve.seed_means(exp.scenario["feed"], first_day, cell["warmup_days"],
                              [w for *_, w in scenario.tokens], int(machine["sleeve_neutral_days"]))
     target_pool = exp.cfg["deploy"]["target_buck_lp_m"] * 1_000_000
-    pop = exp.cfg["agents"]["HouseholdPopulationAgent"]
-    initial_citizens = 10 * sum(pop[f"initial_{role}"] for role in ("debtors", "savers", "investors"))
-    arrival_rate = 10 * (pop["debtor_rate"] + pop["investor_rate"])
+    population_class = "HouseholdPopulationAgent"
+    pop = household_policy.population(exp.cfg["agents"][population_class])
+    populations = [pop] * scenario.agents[population_class]
     arms = {}
     for name, fraction in (("zero", 0), ("low", .01), ("high", .05)):
         capital = round(fraction * target_pool)
         arm_settings = [f"scenario.operating_start_day={cell['warmup_days'] + 1}",
-                        f"scenario.citizens_per_household={10 if capital else 0}",
-                        f"scenario.citizen_arrival_rate={arrival_rate if capital else 0}"]
+                        f"scenario.citizens_per_household={10 if capital else 0}"]
         if capital:
             arm_settings.append(f"scenario.operating_capital_usd={capital}")
+        else:
+            arm_settings.append("scenario.citizen_arrival_rate=0")
+        operating = operating_settings(experiment.load(exp_path, sets=settings + arm_settings).scenario, populations)
+        initial_citizens = operating.initial_citizens if operating else 0
         arms[name] = dict(run_id=f"{root.name}-{name}", settings=arm_settings, opening_usdc=capital,
-                          opening_citizens=initial_citizens if capital else 0,
-                          arrival_rate_per_year=arrival_rate if capital else 0,
+                          opening_citizens=initial_citizens,
+                          arrival_rate_per_year=operating.annual_micros / 10**6 if operating else 0,
                           opening_usdc_per_citizen=capital / initial_citizens if capital else 0,
                           fraction_of_configured_pool_target=fraction)
 
