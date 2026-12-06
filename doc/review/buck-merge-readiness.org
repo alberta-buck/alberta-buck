@@ -3037,3 +3037,11 @@ The Chromium test selected 1,000 citizens per detailed household and a
 $450k explicit seed, started the browser worker, observed a BUCK purchase
 and verified the displayed capital and business breakdown. The longer
 on-chain payroll and basket contribution check is in progress.
+
+At =a0dba7cf= the 15-close WebEVM test represented 2,000 citizens for two
+detailed households. It reconciled aggregate wallet USDC at each close
+against opening funding and actual market purchases and sales. All three
+business groups circulated BUCK and the savings wallet obtained a real
+basket receipt. Two Chromium settings tests passed against the rebuilt
+worker. These experiments run in local Savings. Existing pyrevm campaign
+results exclude the new population.
