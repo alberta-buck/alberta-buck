@@ -13,6 +13,7 @@ import { fill, h, parseAmount, prefs } from "./dom.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
 import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS } from "../../../src/scenarios/savings-presets.js";
+import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
 import { householdStatementView } from "../../../dashboard/src/household-statement.js";
 import { MAX_DEVIATION_BP, Saver } from "../savings/wallet.js";
@@ -155,6 +156,10 @@ export function mountSavings(ctx) {
     h("option", { value: "true" }, "Accumulation sleeve (research)"));
   const accumulationField = h("label", { class: "field" },
     h("span", { class: "field-label" }, "Basket treatment"), accumulationSel);
+  const defaultK = Number(DEPLOY_DEFAULTS.k0) / 1e18;
+  const kIn = h("input", { type: "number", min: Number(DEPLOY_DEFAULTS.kmin) / 1e18,
+    max: Number(DEPLOY_DEFAULTS.kmax) / 1e18, step: "any", required: true, value: defaultK });
+  const kField = priceField("Starting K", kIn);
   const seedIn = h("input", { type: "text", "aria-label": "seed", placeholder: "default", size: 8,
                               dataset: { key: "savings:seed" } });
   // Ticks a simulated day: the whales re-pin the TOKEN/USDC pools and the arbitrageurs and the wheel
@@ -175,6 +180,18 @@ export function mountSavings(ctx) {
     [key, h("select", { "aria-label": label }, ...choices.map(([value, text]) => h("option", { value: String(value) }, text)))]));
   const householdFields = Object.entries(householdChoices).map(([key, [label]]) =>
     h("label", { class: "field" }, h("span", { class: "field-label" }, label), householdSelects[key]));
+  const citizensIn = h("input", { type: "number", min: 0, max: 100000, step: 1, value: 0, required: true,
+    "aria-label": "Citizens per household" });
+  const capitalIn = h("input", { type: "number", min: 1, step: 1, value: 500000, required: true,
+    "aria-label": "Opening operating capital (USD)" });
+  const operatingSettings = h("fieldset", {},
+    h("legend", {}, "Citizen and business economy"),
+    h("div", { class: "row" },
+      priceField("Citizens per household", citizensIn),
+      priceField("Opening operating capital (USD)", capitalIn),
+      h("button", { type: "button", onclick: () => { citizensIn.value = "1000"; } }, "Use 1,000 per household")),
+    h("p", { class: "hint" }, "Set citizens to zero to omit these groups. One pool of opening capital "
+      + "funds their payroll, spending and supplier payments. Population scale and funding can be adjusted independently."));
   const worldLink = h("code", { class: "wrap" });
   const newWorldHint = h("p", { class: "hint" });
   const worldSettings = h("details", {});
@@ -188,11 +205,11 @@ export function mountSavings(ctx) {
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Prices"), pricesSel),
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Seed"), seedIn),
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Ticks / day"), ticksSel), rebalanceField,
-        accumulationField),
+        accumulationField, kField),
       h("div", { class: "row" }, noiseField), sineFields, priceAction,
       h("h3", { class: "grid-title" }, "Simulated households"),
       h("div", { class: "row" }, ...householdFields),
-      borrowerField, customFields,
+      borrowerField, customFields, operatingSettings,
       h("div", { class: "row" },
         h("button", { type: "button", class: "danger", onclick: () => newWorld() }, "New world")),
       newWorldHint, worldLink));
@@ -271,6 +288,14 @@ export function mountSavings(ctx) {
     booksStatus, reportBox);
   const forecastBox = h("div", { class: "card", hidden: true });
   const rebalancesBox = h("div", { class: "card", hidden: true });
+  const operatingPopulation = h("p", { class: "hint" });
+  const operatingBalances = h("dl", { class: "kv" });
+  const operatingFlows = h("dl", { class: "kv" });
+  const operatingCard = h("section", { class: "card", hidden: true, "aria-labelledby": "operating-economy-title" },
+    h("h3", { id: "operating-economy-title" }, "Citizen and business economy"),
+    operatingPopulation,
+    h("h4", {}, "Operating balances"), operatingBalances,
+    h("h4", {}, "Cumulative flows"), operatingFlows);
   // How a saving works on the world's basket (the equity basket; the pro-rata one is retired).
   const HOW = {
     equity: ["Saving mints the TOKEN at its market price (the world's TOKENs are faucets), ",
@@ -386,7 +411,8 @@ export function mountSavings(ctx) {
       h("div", { class: "stack" }, worldCard, walletCard, householdCard),
       h("div", { class: "stack" },
         forecastBox, rebalancesBox,
-        h("div", { class: "chart-grid" }, charts.buck.el, charts.index.el, charts.wheel.el, charts.k.el)),
+        h("div", { class: "chart-grid" }, charts.buck.el, charts.index.el, charts.wheel.el, charts.k.el),
+        operatingCard),
       h("section", { class: "stack", id: "household-summary", "aria-labelledby": "household-summary-title" },
         h("h3", { class: "grid-title", id: "household-summary-title" }, "Households: refinancing and investing"),
         charts.householdNet.el, charts.householdMortgage.el, charts.householdFlows.el, charts.householdBasket.el),
@@ -480,13 +506,18 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.price_noise_pct"];
     }
     borrowerField.hidden = !S.local;
+    operatingSettings.hidden = !S.local;
+    citizensIn.value = S.sets["scenario.citizens_per_household"] ?? 0;
+    capitalIn.value = S.sets["scenario.operating_capital_usd"] ?? 500000;
     accumulationField.hidden = !S.local;
+    kField.hidden = !S.local;
     tokenField.hidden = S.local;
     walletScope.textContent = S.local
       ? "Use the selected opening household’s USD cash to buy BUCK and save it in the basket."
       : "Make deposits and withdrawals from your own simulated wallet.";
     rebalanceSel.value = S.sets["machine.rebalance_mode"] ?? "motion";
     accumulationSel.value = String(S.sets["machine.accumulation_enabled"] ?? "false");
+    kIn.value = S.sets["deploy.k0"] ?? defaultK;
     cycleOption.hidden = cycleOption.disabled = !S.local;
     sineOption.hidden = sineOption.disabled = !S.local;
     noise.value = S.sets["scenario.price_noise_pct"] ?? 0;
@@ -504,6 +535,8 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.borrower"];
       delete S.sets["scenario.custom_borrower"];
       delete S.sets["machine.accumulation_enabled"];
+      delete S.sets["scenario.citizens_per_household"];
+      delete S.sets["scenario.operating_capital_usd"];
       if (["three-phase", "sine"].includes(S.sets["scenario.prices"])) delete S.sets["scenario.prices"];
       for (const key of Object.keys(S.sets)) {
         if (/^scenario\.(price_noise_pct|usd_inflation_pct|sine_)/.test(key)) delete S.sets[key];
@@ -745,6 +778,15 @@ export function mountSavings(ctx) {
 
   function newWorld() {
     const sets = priceSettings();
+    if (sets && S.local) {
+      if (!citizensIn.reportValidity()) return;
+      if (citizensIn.valueAsNumber > 0) {
+        if (!capitalIn.reportValidity()) return;
+        sets["scenario.citizens_per_household"] = citizensIn.value;
+        sets["scenario.operating_capital_usd"] = capitalIn.value;
+      }
+    }
+    if (S.local && !kIn.reportValidity()) return;
     if (S.local && borrowerSel.value === "custom") {
       if (Object.values(customInputs).some((input) => !input.reportValidity())) return;
       if (sets) sets["scenario.custom_borrower"] = Object.fromEntries(Object.entries(customInputs)
@@ -756,6 +798,7 @@ export function mountSavings(ctx) {
     if (S.local && borrowerSel.value) sets["scenario.borrower"] = borrowerSel.value;
     if (rebalanceSel.value !== "motion") sets["machine.rebalance_mode"] = rebalanceSel.value;
     if (S.local && accumulationSel.value === "true") sets["machine.accumulation_enabled"] = "true";
+    if (S.local) sets["deploy.k0"] = kIn.valueAsNumber;
     if (seedIn.value.trim()) sets["scenario.seed"] = seedIn.value.trim();
     sets["scenario.ticks_per_day"] = ticksSel.value;
     const chain = S.status?.chain;
@@ -923,6 +966,7 @@ export function mountSavings(ctx) {
       stat("Rebalance", { motion: "Full motion", gap: "Persistent gap", turn: "Gap and price turn" }[S.info?.rebalance_mode] ?? "–"),
     ] : [h("span", { class: "hint" }, S.link ? STATES[S.link.state] : "")]);
     drawControls();
+    drawOperatingEconomy(last?.operatingEconomy);
     borrowerCard.hidden = !S.local;
     const additionalHousehold = SAVINGS_BORROWERS[S.info?.borrower ?? S.sets["scenario.borrower"]];
     householdScope.textContent = additionalHousehold
@@ -961,6 +1005,29 @@ export function mountSavings(ctx) {
       c.update(xs, [p.map((v) => v.ref || null), p.map((v) => v.usdc || null), p.map((v) => v.viaBuck || null)]);
     });
     drawWallet();
+  }
+
+  function drawOperatingEconomy(economy) {
+    operatingCard.hidden = !economy;
+    if (!economy) return;
+    operatingPopulation.textContent = `${Number(economy.citizens).toLocaleString("en-US")} citizens and `
+      + `${Number(economy.businesses).toLocaleString("en-US")} businesses represented by shared wallets. `
+      + `${usdAmount(economy.opening_usdc)} in opening operating capital.`;
+    const entries = (fields) => fields.flatMap(([label, key, format]) =>
+      [h("dt", {}, label), h("dd", {}, format(economy[key]))]);
+    fill(operatingBalances, entries([
+      ["Citizen BUCK", "citizen_buck", buckAmount],
+      ["Business BUCK", "business_buck", buckAmount],
+      ["USDC reserves", "banked_usdc", usdAmount],
+    ]));
+    fill(operatingFlows, entries([
+      ["USDC spent buying BUCK", "bought_usdc", usdAmount],
+      ["USDC received from BUCK sales", "sold_usdc", usdAmount],
+      ["Payroll", "payroll_buck", buckAmount],
+      ["Citizen spending", "spending_buck", buckAmount],
+      ["Supplier payments", "supplier_buck", buckAmount],
+      ["Long-term basket savings", "basket_usdc", usdAmount],
+    ]));
   }
 
   function clearHouseholdBooks() {

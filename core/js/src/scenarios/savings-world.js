@@ -11,10 +11,10 @@
 // (evm_sendRawTransactionAs) to register its identity and approve the basket; the visitor's own
 // transactions arrive signed (eth_sendRawTransaction) and are recovered as usual.
 
-import { encodeFunctionData } from "viem";
+import { encodeFunctionData, parseUnits } from "viem";
 import { generatePrivateKey, privateKeyToAccount, toAccount } from "viem/accounts";
 
-import { DAY, fundAccount, onboard } from "../buckworld.js";
+import { DAY, DEPLOY_DEFAULTS, fundAccount, onboard } from "../buckworld.js";
 import { buildEquilibriumWorld, DayClock, PidKeeper, WheelKeeper } from "./eqworld.js";
 import { PinWhale } from "../agents/whale.js";
 import { ParityArb } from "../agents/arb.js";
@@ -159,7 +159,7 @@ export class SavingsWorld {
    * @param deps.urArtifact the UniversalRouter artifact
    * @param deps.sets       the page's settings: agents.HouseholdPopulationAgent.<key>,
    *                        scenario.seed, scenario.ticks_per_day, scenario.prices, scenario.borrower,
-   *                        machine.rebalance_mode
+   *                        machine.rebalance_mode, deploy.k0
    * @param deps.days      population scheduling horizon, 3650 for an interactive world
    * @param deps.bootstrapDeposits ordered TOKEN endowments supplied by a paired replay
    * @param deps.prices     the economy's TOKENs and price paths (alberta_buck.sim.savings_prices:
@@ -179,6 +179,7 @@ export class SavingsWorld {
     this.openingDebtor = borrower ? { ...borrowerSettings(borrower, sets["scenario.custom_borrower"]),
       pay_day: 1, divest_rate: 0 } : null;
     this.rebalanceMode = sets["machine.rebalance_mode"] ?? "motion";
+    this.openingK = sets["deploy.k0"];
     const lendingEnabled = sets["machine.lending_enabled"] ?? false;
     if (![true, false, "true", "false"].includes(lendingEnabled)) {
       throw new Error("machine.lending_enabled must be true or false");
@@ -212,6 +213,16 @@ export class SavingsWorld {
   }
 
   async boot({ beforeFirstDeposit, deployment, firstTickTimestamp } = {}) {
+    let params = deployment?.params;
+    if (this.openingK !== undefined) {
+      const { kmin, kmax } = { ...DEPLOY_DEFAULTS, ...params };
+      const value = (typeof this.openingK === "number" ||
+        (typeof this.openingK === "string" && this.openingK.trim())) ? Number(this.openingK) : NaN;
+      if (!Number.isFinite(value) || value < Number(kmin) / 1e18 || value > Number(kmax) / 1e18) {
+        throw new Error(`Starting K must be between ${Number(kmin) / 1e18} and ${Number(kmax) / 1e18}`);
+      }
+      params = { ...params, k0: parseUnits(String(value), 18) };
+    }
     this.actAs = installActAs(this.session);
     let given = {};
     if (this.prices) {
@@ -224,7 +235,7 @@ export class SavingsWorld {
       turnSeconds: Math.floor(DAY / this.ticksPerDay), withDesk: true, rebalanceMode: this.rebalanceMode,
       lending: this.lending,
       accumulation: this.accumulation,
-      ...deployment, ...given });
+      ...deployment, params, ...given });
     if (firstTickTimestamp !== undefined) w.householdEpoch = firstTickTimestamp;
     w.householdCloseMarks = true;
     const T = this.ticksPerDay;

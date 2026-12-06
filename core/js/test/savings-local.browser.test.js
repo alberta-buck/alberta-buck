@@ -46,6 +46,9 @@ test("world settings start a local worker with the accumulation sleeve", { skip,
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   await page.getByText("World settings", { exact: true }).click();
+  const openingK = page.getByLabel("Starting K", { exact: true });
+  assert.equal(await openingK.inputValue(), "0.75");
+  await openingK.fill("0.55");
   const treatment = page.getByLabel("Basket treatment", { exact: true });
   assert.equal(await treatment.inputValue(), "false");
   await treatment.selectOption({ label: "Accumulation sleeve (research)" });
@@ -59,7 +62,8 @@ test("world settings start a local worker with the accumulation sleeve", { skip,
     null, { timeout: WORLD_MS });
   assert.equal(await treatment.inputValue(), "true");
 
-  const abi = parseAbi(["function lendingSleeve() view returns (address)", "function observed() view returns (uint64)"]);
+  const abi = parseAbi(["function lendingSleeve() view returns (address)", "function observed() view returns (uint64)",
+    "function buckK() view returns (address)", "function buckK0() view returns (uint256)"]);
   const call = async (to, functionName) => {
     const data = encodeFunctionData({ abi, functionName });
     const result = await page.evaluate(({ to, data }) => globalThis.savings.link.call("eth_call", [{ to, data }, "latest"]),
@@ -69,6 +73,8 @@ test("world settings start a local worker with the accumulation sleeve", { skip,
   const basket = await page.evaluate(() => globalThis.savings.info.basket);
   const sleeve = await call(basket, "lendingSleeve");
   assert.ok(await call(sleeve, "observed") >= 2n);
+  const buck = await page.evaluate(() => globalThis.savings.info.buck);
+  assert.equal(await call(await call(buck, "buckK"), "buckK0"), 550_000_000_000_000_000n);
   assert.deepEqual(errors, []);
 });
 
