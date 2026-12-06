@@ -3016,3 +3016,9 @@ population expressed per opening detailed household. Count the amounts
 held overnight separately from gross payments circulated over a period.
 Keep population and opening capital visible so a change in headcount
 can be distinguished from injecting additional purchasing power.
+
+At =3d747374= the local World settings form accepts initial K from 0.10
+to 0.90, with 0.75 as the default. Chromium started an accumulation
+world at 0.55, advanced two closes and read the actual controller's
+=buckK0()= as 550000000000000000. Subsequent K changes belong to the
+controller. Use a new world for each initial condition.
