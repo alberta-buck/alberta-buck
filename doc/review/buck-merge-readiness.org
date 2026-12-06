@@ -3073,3 +3073,22 @@ arrivals at =e03f1800=. The local sandbox now represents liquid balances
 and expected population growth. The classes of people these balances
 represent share a policy; there are no individual student, renter or
 retiree life histories in this aggregate.
+
+** Five-year test of standing citizen demand
+
+Compare the same funded futures cell with zero citizen wallets and with
+two levels of citizen operating capital. Hold the price tape, household
+arrival policy, starting K, basket policy and starting Jubilee funding
+fixed. Preserve the campaigns already in progress. Investor/debtor arrival
+rates determine the expected citizen count. Funding per citizen is a
+separate assumption that determines how much purchasing power joins.
+
+Evaluate (1) daily net spendable BUCK carried between closes by citizens
+and businesses, (2) gross payroll, spending and supplier turnover over a
+stated window, and (3) net USDC spent purchasing BUCK. The same currency
+can finance several payments. Scale stock comparisons to outstanding
+BUCK or equity, and flow comparisons to actual investment, debt or arb
+volume over the same window wherever recorded. Judge a better equilibrium
+by smaller sustained parity deviations, time at the K rails, and the
+cost to holders and core inventory. A higher basket share mark alone
+does not establish improved currency stability.
