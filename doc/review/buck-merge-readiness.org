@@ -3092,3 +3092,19 @@ volume over the same window wherever recorded. Judge a better equilibrium
 by smaller sustained parity deviations, time at the K rails, and the
 cost to holders and core inventory. A higher basket share mark alone
 does not establish improved currency stability.
+
+For the two matched sleeve pairs, daily closes 30–1091 inclusive gave
+the following checkpoint. BVIB above 1.02 means the reference basket
+costs more than 1.02 BUCK on the controller's marks.
+
+| Seed | Upkeep | Median BVIB | Days BVIB > 1.02 | Median K | K at close 1091 |
+|------+--------+-------------+------------------+----------+-----------------|
+| 41404 | Maintenance | 1.014 | 25.6% | 0.478 | 0.468 |
+| 41404 | Sleeve | 1.015 | 34.0% | 0.448 | 0.381 |
+| 41405 | Maintenance | 1.015 | 26.9% | 0.505 | 0.486 |
+| 41405 | Sleeve | 1.016 | 33.0% | 0.432 | 0.407 |
+
+Existing non-investor households already maintain working wallets. Their
+primary account alone omits this custody. The proposed intervention tests
+additional recurring business and citizen operating demand. The historical
+association between sleeve issuance, BVIB and K does not identify its effect.
