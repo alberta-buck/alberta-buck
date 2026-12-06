@@ -236,6 +236,7 @@ test("funded operating wallets settle successive payrolls and report their net m
     sets: {
       "scenario.ticks_per_day": "1", "scenario.borrower": "",
       "scenario.citizens_per_household": "1000", "scenario.operating_capital_usd": "500000",
+      "scenario.citizen_arrival_rate": "36.525",
       "agents.HouseholdPopulationAgent.initial_debtors": 0,
       "agents.HouseholdPopulationAgent.initial_savers": 0,
       "agents.HouseholdPopulationAgent.initial_investors": 2,
@@ -247,9 +248,14 @@ test("funded operating wallets settle successive payrolls and report their net m
   const frames = [];
   for (let day = 0; day <= 14; day++) {
     const frame = (await world.step()).operating_economy;
-    assert.equal(frame.citizens, 2000);
-    assert.equal(BigInt(frame.opening_usdc) + BigInt(frame.sold_usdc) - BigInt(frame.bought_usdc), BigInt(frame.banked_usdc));
+    assert.equal(frame.initial_citizens, 2000);
+    assert.equal(frame.arrived_citizens, day >= 10 ? 1 : 0);
+    assert.equal(frame.citizens, day >= 10 ? 2001 : 2000);
+    assert.equal(frame.entrant_usdc, day >= 10 ? "250000000" : "0");
+    assert.equal(BigInt(frame.opening_usdc) + BigInt(frame.entrant_usdc)
+      + BigInt(frame.sold_usdc) - BigInt(frame.bought_usdc), BigInt(frame.banked_usdc));
     assert.ok(BigInt(frame.business_buck) > 0n && BigInt(frame.citizen_buck) > 0n);
+    assert.equal(BigInt(frame.citizen_buck), BigInt(frame.citizen_short_buck) + BigInt(frame.citizen_mid_buck));
     assert.equal(frame.business_cohorts.length, 3);
     frames.push(frame);
   }
@@ -260,4 +266,55 @@ test("funded operating wallets settle successive payrolls and report their net m
   assert.ok(BigInt(close.supplier_buck) > BigInt(open.supplier_buck));
   assert.ok(BigInt(close.basket_usdc) > 0n || BigInt(close.pending_savings_buck) > 0n);
   assert.ok(world.operatingEconomy.receipts.length > 0, "some long-term saving is deposited into the basket");
+});
+
+test("ordinary citizens hold separate spending and reserve balances on WebEVM", { skip }, async () => {
+  const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
+  const prices = existsSync(pricesPath) ? JSON.parse(readFileSync(pricesPath, "utf8")) : null;
+  const world = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, prices,
+    urArtifact: JSON.parse(readFileSync(urPath, "utf8")),
+    sets: {
+      "scenario.ticks_per_day": "1", "scenario.borrower": "",
+      "agents.HouseholdPopulationAgent.initial_debtors": 0,
+      "agents.HouseholdPopulationAgent.initial_savers": 1,
+      "agents.HouseholdPopulationAgent.initial_investors": 1,
+      "agents.HouseholdPopulationAgent.debtor_rate": 0,
+      "agents.HouseholdPopulationAgent.saver_rate": 0,
+      "agents.HouseholdPopulationAgent.investor_rate": 0,
+    } });
+  await world.boot();
+  const frame = (await world.step()).operating_economy;
+  assert.equal(frame.citizens, 10);
+  assert.equal(frame.opening_usdc, "500000000");
+  assert.equal(frame.entrant_usdc, "0");
+  assert.ok(BigInt(frame.citizen_short_buck) > 0n && BigInt(frame.citizen_mid_buck) > 0n);
+  assert.ok(BigInt(frame.spending_buck) > 0n && BigInt(frame.payroll_buck) > 0n);
+  assert.equal(world.operatingEconomy.receipts.length, 0);
+});
+
+test("a citizen population can grow from an empty opening cohort on WebEVM", { skip }, async () => {
+  const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
+  const prices = existsSync(pricesPath) ? JSON.parse(readFileSync(pricesPath, "utf8")) : null;
+  const world = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, prices,
+    urArtifact: JSON.parse(readFileSync(urPath, "utf8")),
+    sets: {
+      "scenario.ticks_per_day": "1", "scenario.borrower": "",
+      "scenario.citizens_per_household": 0, "scenario.citizen_arrival_rate": 365.25,
+      "agents.HouseholdPopulationAgent.initial_debtors": 0,
+      "agents.HouseholdPopulationAgent.initial_savers": 0,
+      "agents.HouseholdPopulationAgent.initial_investors": 0,
+      "agents.HouseholdPopulationAgent.debtor_rate": 0,
+      "agents.HouseholdPopulationAgent.saver_rate": 0,
+      "agents.HouseholdPopulationAgent.investor_rate": 0,
+    } });
+  await world.boot();
+  const open = (await world.step()).operating_economy;
+  assert.equal(open.citizens, 0);
+  assert.equal(open.opening_usdc, "0");
+  assert.equal(open.bought_usdc, "0");
+  const frame = (await world.step()).operating_economy;
+  assert.equal(frame.citizens, 1);
+  assert.equal(frame.arrived_citizens, 1);
+  assert.equal(frame.entrant_usdc, "50000000");
+  assert.ok(BigInt(frame.citizen_short_buck) > 0n && BigInt(frame.citizen_mid_buck) > 0n);
 });

@@ -189,7 +189,6 @@ export class SavingsWorld {
       throw new Error("machine.accumulation_enabled must be true or false");
     }
     this.accumulation = accumulationEnabled === true || accumulationEnabled === "true";
-    this.operatingSettings = operatingSettings(sets);
     this.day = 0;
     this.seed = Number(sets["scenario.seed"] ?? 41404) || 41404;
     this.priceTape = prices ? savingsPriceTape(prices, this.priceMode, sets, this.seed) : null;
@@ -207,6 +206,7 @@ export class SavingsWorld {
       if (POPULATION_KEYS.has(m[1])) this.population[m[1]] = v;
       else this.settings[m[1]] = v;
     }
+    this.operatingSettings = operatingSettings(sets, this.population);
     this.enrolled = new Map();
   }
 
@@ -270,7 +270,12 @@ export class SavingsWorld {
       for (const a of this.cast) await a.act(w, d, k);
       if (!k && this.operatingSettings) {
         if (!this.operatingEconomy) {
-          this.operatingEconomy = new OperatingEconomy(this.operatingSettings, this.pop.members.length);
+          // Use the opening investor and debtor wallets. Retirees enter as
+          // investors and the optional featured household is a distinct debtor.
+          const settings = this.pop.pop;
+          const opening = settings.initial_investors + settings.initial_debtors
+            + settings.initial_retirees + Number(Boolean(this.pop.featured));
+          this.operatingEconomy = new OperatingEconomy(this.operatingSettings, opening);
           await this.operatingEconomy.setup(w);
         }
         await this.operatingEconomy.act(w, d, k);
