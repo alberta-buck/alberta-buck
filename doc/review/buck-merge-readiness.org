@@ -3159,3 +3159,13 @@ The pinned =manifest.json= identifies source, artifact hashes and the
 frozen tape. The three dashboard-compatible records live under =runs/=.
 The recorder keeps daily aggregate frames and omits the bulky individual
 household logs. Pass this directory as =SIM_RUNS= to the dashboard.
+
+The first two complete closes were identical across all three arms
+(combined frames SHA256 =74cb867836b6141357b741eb524c049d35c493f986297122ba6dc2629442f5bc=).
+Use the following command for the latest common treatment interval. It
+checks all pre-treatment closes and the external price tape before
+reporting parity, operating balances, flows, K rails and drawdowns.
+
+#+begin_src sh
+.venv/bin/python scripts/compare-basket-citizen-pilot.py build/sim/citizen-futures-pilot-20261206
+#+end_src
