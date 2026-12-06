@@ -227,3 +227,37 @@ test("the local world runs the campaign's accumulation sleeve within the EVM cod
   assert.equal((await world.step()).day, 1);
   assert.equal(await call(sleeve, "observed"), observed + 1n);
 });
+
+test("funded operating wallets settle successive payrolls and report their net market demand", { skip }, async () => {
+  const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
+  const prices = existsSync(pricesPath) ? JSON.parse(readFileSync(pricesPath, "utf8")) : null;
+  const world = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, prices,
+    urArtifact: JSON.parse(readFileSync(urPath, "utf8")),
+    sets: {
+      "scenario.ticks_per_day": "1", "scenario.borrower": "",
+      "scenario.citizens_per_household": "1000", "scenario.operating_capital_usd": "500000",
+      "agents.HouseholdPopulationAgent.initial_debtors": 0,
+      "agents.HouseholdPopulationAgent.initial_savers": 0,
+      "agents.HouseholdPopulationAgent.initial_investors": 2,
+      "agents.HouseholdPopulationAgent.debtor_rate": 0,
+      "agents.HouseholdPopulationAgent.saver_rate": 0,
+      "agents.HouseholdPopulationAgent.investor_rate": 0,
+    } });
+  await world.boot();
+  const frames = [];
+  for (let day = 0; day <= 14; day++) {
+    const frame = (await world.step()).operating_economy;
+    assert.equal(frame.citizens, 2000);
+    assert.equal(BigInt(frame.opening_usdc) + BigInt(frame.sold_usdc) - BigInt(frame.bought_usdc), BigInt(frame.banked_usdc));
+    assert.ok(BigInt(frame.business_buck) > 0n && BigInt(frame.citizen_buck) > 0n);
+    assert.equal(frame.business_cohorts.length, 3);
+    frames.push(frame);
+  }
+  const [open, close] = [frames[0], frames.at(-1)];
+  assert.ok(BigInt(close.bought_usdc) > 0n);
+  assert.ok(BigInt(close.payroll_buck) > BigInt(open.payroll_buck));
+  assert.ok(BigInt(close.spending_buck) > BigInt(open.spending_buck));
+  assert.ok(BigInt(close.supplier_buck) > BigInt(open.supplier_buck));
+  assert.ok(BigInt(close.basket_usdc) > 0n || BigInt(close.pending_savings_buck) > 0n);
+  assert.ok(world.operatingEconomy.receipts.length > 0, "some long-term saving is deposited into the basket");
+});

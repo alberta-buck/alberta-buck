@@ -24,6 +24,7 @@ import { borrowerSettings, SAVINGS_BORROWERS } from "./savings-presets.js";
 import { readHouseholdWallet, actOnHouseholdWallet } from "./savings-household-wallet.js";
 import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
+import { OperatingEconomy, operatingSettings } from "../agents/operating-economy.js";
 
 const E6 = 10n ** 6n;
 const E18 = 10n ** 18n;
@@ -192,6 +193,7 @@ export class SavingsWorld {
       throw new Error("machine.accumulation_enabled must be true or false");
     }
     this.accumulation = accumulationEnabled === true || accumulationEnabled === "true";
+    this.operatingSettings = operatingSettings(sets);
     this.day = 0;
     this.seed = Number(sets["scenario.seed"] ?? 41404) || 41404;
     this.priceTape = prices ? savingsPriceTape(prices, this.priceMode, sets, this.seed) : null;
@@ -258,6 +260,7 @@ export class SavingsWorld {
       this.pop,
     ];
     for (const a of this.cast) if (a.setup) await a.setup(w);
+    this.operatingEconomy = null;
     this.frames = [];
     this.holdBasis = null;
     return this.cast.length;
@@ -269,6 +272,13 @@ export class SavingsWorld {
     const fills = [];
     for (let k = 0; k < this.ticksPerDay; k++) {
       for (const a of this.cast) await a.act(w, d, k);
+      if (!k && this.operatingSettings) {
+        if (!this.operatingEconomy) {
+          this.operatingEconomy = new OperatingEconomy(this.operatingSettings, this.pop.members.length);
+          await this.operatingEconomy.setup(w);
+        }
+        await this.operatingEconomy.act(w, d, k);
+      }
       fills.push(...rebalanceFills(w, d, k));
       onTick?.(d + k / this.ticksPerDay);
     }
@@ -316,6 +326,7 @@ export class SavingsWorld {
       shk_bought_usd: this.shock.boughtUsd, shk_sold_usd: this.shock.soldUsd, shk_active: this.shock.active,
       wh_turns: this.keeper.turns, wh_work: Number(this.keeper.work), wh_settled: this.keeper.settled,
     };
+    if (this.operatingEconomy) frame.operating_economy = await this.operatingEconomy.frame(w);
     if (w.lending) {
       const inventory = await Promise.all(w.tokens.map(async (_, i) => {
         const [idle, lent, recoverable, amm] = (await s.call(b, "constituentInventory", [BigInt(i)])).map(String);
