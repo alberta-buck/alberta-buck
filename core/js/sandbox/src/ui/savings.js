@@ -12,7 +12,7 @@ import { lineChart } from "./chart.js";
 import { fill, h, parseAmount, prefs } from "./dom.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
-import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS } from "../../../src/scenarios/savings-presets.js";
+import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
 import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
 import { householdStatementView } from "../../../dashboard/src/household-statement.js";
@@ -180,18 +180,32 @@ export function mountSavings(ctx) {
     [key, h("select", { "aria-label": label }, ...choices.map(([value, text]) => h("option", { value: String(value) }, text)))]));
   const householdFields = Object.entries(householdChoices).map(([key, [label]]) =>
     h("label", { class: "field" }, h("span", { class: "field-label" }, label), householdSelects[key]));
-  const citizensIn = h("input", { type: "number", min: 0, max: 100000, step: 1, value: 0, required: true,
-    "aria-label": "Citizens per household" });
+  const citizensIn = h("input", { type: "number", min: 0, max: 100000, step: 1, value: 10, required: true,
+    "aria-label": "Opening citizens per investor or debtor" });
+  const citizenArrivalsIn = h("input", { type: "number", min: 0, max: 10000000, step: "any",
+    "aria-label": "New citizens per year" });
   const capitalIn = h("input", { type: "number", min: 1, max: 100000000, step: 1, placeholder: "$50 per citizen",
     "aria-label": "Opening operating capital (USD)" });
+  function drawCitizenArrivalDefault() {
+    const rate = citizensIn.valueAsNumber > 0
+      ? 10 * (Number(householdSelects.investor_rate.value) + Number(householdSelects.debtor_rate.value)) : 0;
+    citizenArrivalsIn.placeholder = String(rate);
+  }
+  citizensIn.addEventListener("input", drawCitizenArrivalDefault);
+  for (const key of ["investor_rate", "debtor_rate"]) {
+    householdSelects[key].addEventListener("change", drawCitizenArrivalDefault);
+  }
   const operatingSettings = h("fieldset", {},
     h("legend", {}, "Citizen and business economy"),
     h("div", { class: "row" },
-      priceField("Citizens per household", citizensIn),
+      priceField("Opening citizens per investor or debtor", citizensIn),
+      priceField("New citizens per year", citizenArrivalsIn),
       priceField("Opening operating capital (USD)", capitalIn),
-      h("button", { type: "button", onclick: () => { citizensIn.value = "1000"; } }, "Use 1,000 per household")),
-    h("p", { class: "hint" }, "Set citizens to zero to omit these groups. Leave capital blank to start them with "
-      + "$50 USDC per represented citizen, or enter a fixed total for comparison across populations."));
+      h("button", { type: "button", onclick: () => { citizensIn.value = "1000"; drawCitizenArrivalDefault(); } },
+        "Use 1,000 per investor or debtor")),
+    h("p", { class: "hint" }, "With opening citizens, blank arrivals use ten times the combined investor and debtor "
+      + "arrival rates. Enter zero for no arrivals. "
+      + "Blank capital provides $50 USDC for each opening citizen."));
   const worldLink = h("code", { class: "wrap" });
   const newWorldHint = h("p", { class: "hint" });
   const worldSettings = h("details", {});
@@ -513,7 +527,8 @@ export function mountSavings(ctx) {
     }
     borrowerField.hidden = !S.local;
     operatingSettings.hidden = !S.local;
-    citizensIn.value = S.sets["scenario.citizens_per_household"] ?? 0;
+    citizensIn.value = S.sets["scenario.citizens_per_household"] ?? 10;
+    citizenArrivalsIn.value = S.sets["scenario.citizen_arrival_rate"] ?? "";
     capitalIn.value = S.sets["scenario.operating_capital_usd"] ?? "";
     accumulationField.hidden = !S.local;
     kField.hidden = !S.local;
@@ -542,6 +557,7 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.custom_borrower"];
       delete S.sets["machine.accumulation_enabled"];
       delete S.sets["scenario.citizens_per_household"];
+      delete S.sets["scenario.citizen_arrival_rate"];
       delete S.sets["scenario.operating_capital_usd"];
       if (["three-phase", "sine"].includes(S.sets["scenario.prices"])) delete S.sets["scenario.prices"];
       for (const key of Object.keys(S.sets)) {
@@ -549,8 +565,10 @@ export function mountSavings(ctx) {
       }
     }
     for (const [key, select] of Object.entries(householdSelects)) {
-      select.value = String(S.sets[`agents.HouseholdPopulationAgent.${key}`] ?? householdDefaults[key]);
+      const fallback = (S.local ? SAVINGS_POPULATION[key] : undefined) ?? householdDefaults[key];
+      select.value = String(S.sets[`agents.HouseholdPopulationAgent.${key}`] ?? fallback);
     }
+    drawCitizenArrivalDefault();
     pricesSel.value = S.sets["scenario.prices"] || "history";
     drawPriceOptions();
     seedIn.value = S.sets["scenario.seed"] ?? "";
@@ -622,6 +640,7 @@ export function mountSavings(ctx) {
           for (const [key, select] of Object.entries(householdSelects)) {
             select.value = String(info.households?.[key] ?? householdDefaults[key]);
           }
+          drawCitizenArrivalDefault();
           ticksSel.value = String(info.ticks_per_day ?? S.sets["scenario.ticks_per_day"] ?? (S.local ? 4 : 2));
           if (prefs.get("savings:seconds", "") !== "") setPace();
           buildCommodities();
@@ -785,12 +804,10 @@ export function mountSavings(ctx) {
   function newWorld() {
     const sets = priceSettings();
     if (sets && S.local) {
-      if (!citizensIn.reportValidity()) return;
-      if (citizensIn.valueAsNumber > 0) {
-        if (!capitalIn.reportValidity()) return;
-        sets["scenario.citizens_per_household"] = citizensIn.value;
-        if (capitalIn.value) sets["scenario.operating_capital_usd"] = capitalIn.value;
-      }
+      if (![citizensIn, citizenArrivalsIn, capitalIn].every((input) => input.reportValidity())) return;
+      sets["scenario.citizens_per_household"] = citizensIn.value;
+      if (citizenArrivalsIn.value !== "") sets["scenario.citizen_arrival_rate"] = citizenArrivalsIn.value;
+      if (capitalIn.value !== "") sets["scenario.operating_capital_usd"] = capitalIn.value;
     }
     if (S.local && !kIn.reportValidity()) return;
     if (S.local && borrowerSel.value === "custom") {
@@ -1016,13 +1033,20 @@ export function mountSavings(ctx) {
   function drawOperatingEconomy(economy) {
     operatingCard.hidden = !economy;
     if (!economy) return;
-    operatingPopulation.textContent = `${Number(economy.citizens).toLocaleString("en-US")} citizens and `
-      + `${Number(economy.businesses).toLocaleString("en-US")} businesses represented by shared wallets. `
-      + `${usdAmount(economy.opening_usdc)} in opening operating capital.`;
+    const count = (value) => Number(value).toLocaleString("en-US");
+    operatingPopulation.textContent = `${count(economy.citizens)} citizens and `
+      + `${count(economy.businesses)} businesses represented by shared wallets.`;
     const entries = (fields) => fields.flatMap(([label, key, format]) =>
-      [h("dt", {}, label), h("dd", {}, format(economy[key]))]);
+      [h("dt", {}, label), h("dd", {}, economy[key] == null ? "–" : format(economy[key]))]);
     fill(operatingBalances, entries([
-      ["Citizen BUCK", "citizen_buck", buckAmount],
+      ["Opening citizens", "initial_citizens", count],
+      ["Citizens added", "arrived_citizens", count],
+      ["Opening capital", "opening_usdc", usdAmount],
+      ["Capital from new citizens", "entrant_usdc", usdAmount],
+      ["Citizen short-term spending", "citizen_short_buck", buckAmount],
+      ["Citizen short-term spending target", "citizen_short_target_buck", buckAmount],
+      ["Citizen mid-term savings", "citizen_mid_buck", buckAmount],
+      ["Citizen mid-term savings target", "citizen_mid_target_buck", buckAmount],
       ["Business BUCK", "business_buck", buckAmount],
       ["USDC reserves", "banked_usdc", usdAmount],
       ["BUCK awaiting deposit", "pending_savings_buck", buckAmount],

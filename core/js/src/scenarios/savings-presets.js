@@ -1,5 +1,11 @@
 // Opening profiles for the local Savings world. Currency amounts are in
 // thousands of USD, as in the shared household policy.
+export const SAVINGS_POPULATION = {
+  initial_debtors: 2, initial_savers: 2, initial_investors: 6,
+  debtor_rate: 2.0, saver_rate: 2.0, investor_rate: 6.0,
+  growth: "steady", gain: 200.0, gain_cap: 8.0, k_ref: 0.75, signal_halflife_days: 30.0,
+};
+
 export const SAVINGS_BORROWERS = {
   farm: { label: "Farm land mortgage", settings: {
     home_k: 4000, ltv: 0.75, income_frac: 0.125, living_frac: 0.35,

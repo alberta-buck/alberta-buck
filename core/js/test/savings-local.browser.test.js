@@ -88,10 +88,16 @@ test("settings fund a local citizen and business economy", { skip, timeout: 360_
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   await page.getByText("World settings", { exact: true }).click();
-  const citizens = page.getByLabel("Citizens per household", { exact: true });
-  assert.equal(await citizens.inputValue(), "0");
-  await page.getByRole("button", { name: "Use 1,000 per household" }).click();
+  const citizens = page.getByLabel("Opening citizens per investor or debtor", { exact: true });
+  assert.equal(await citizens.inputValue(), "10");
+  const arrivals = page.getByLabel("New citizens per year", { exact: true });
+  assert.equal(await arrivals.inputValue(), "");
+  assert.equal(await arrivals.getAttribute("placeholder"), "80");
+  await page.getByLabel("New debtors / year", { exact: true }).selectOption("12");
+  assert.equal(await arrivals.getAttribute("placeholder"), "180");
+  await page.getByRole("button", { name: "Use 1,000 per investor or debtor" }).click();
   assert.equal(await citizens.inputValue(), "1000");
+  await arrivals.fill("365.25");
   await page.getByLabel("Opening operating capital (USD)", { exact: true }).fill("450000");
   await page.getByLabel("ticks per day", { exact: true }).selectOption("1");
   for (const role of ["debtors", "savers", "investors"]) {
@@ -99,15 +105,23 @@ test("settings fund a local citizen and business economy", { skip, timeout: 360_
   }
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "New world", exact: true }).click();
-  await page.waitForFunction(() => Number(globalThis.savings?.rows.at(-1)?.operatingEconomy?.bought_usdc) > 0,
-    null, { timeout: WORLD_MS });
+  await page.waitForFunction(() => {
+    const economy = globalThis.savings?.rows.at(-1)?.operatingEconomy;
+    return economy?.arrived_citizens >= 1 && Number(economy.bought_usdc) > 0;
+  }, null, { timeout: WORLD_MS });
   const economy = page.getByRole("region", { name: "Citizen and business economy" });
-  await economy.getByText(/1,000 citizens and [\d,]+ businesses represented by shared wallets/).waitFor();
+  await economy.getByText(/1,[\d,]+ citizens and [\d,]+ businesses represented by shared wallets/).waitFor();
+  await economy.getByText("Citizens added", { exact: true }).waitFor();
+  await economy.getByText("Citizen short-term spending", { exact: true }).waitFor();
+  await economy.getByText("Citizen mid-term savings target", { exact: true }).waitFor();
   await economy.getByText("USDC spent buying BUCK").waitFor();
   await economy.getByText("Payroll", { exact: true }).waitFor();
   await economy.getByText("Business groups", { exact: true }).click();
   await economy.getByRole("rowheader", { name: "Small businesses" }).waitFor();
-  assert.equal(await page.evaluate(() => globalThis.savings.rows.at(-1).operatingEconomy.opening_usdc), "450000000000");
+  const frame = await page.evaluate(() => globalThis.savings.rows.at(-1).operatingEconomy);
+  assert.equal(frame.initial_citizens, 1000);
+  assert.equal(frame.opening_usdc, "450000000000");
+  assert.ok(Number(frame.entrant_usdc) > 0);
   assert.deepEqual(errors, []);
 });
 

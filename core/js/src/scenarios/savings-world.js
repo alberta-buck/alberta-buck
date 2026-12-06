@@ -20,7 +20,7 @@ import { PinWhale } from "../agents/whale.js";
 import { ParityArb } from "../agents/arb.js";
 import { HouseholdPopulationAgent } from "../agents/credit-household.js";
 import { POPULATION as HOUSEHOLD_POPULATION } from "../agents/household-policy.js";
-import { borrowerSettings, SAVINGS_BORROWERS } from "./savings-presets.js";
+import { borrowerSettings, SAVINGS_BORROWERS, SAVINGS_POPULATION as POPULATION } from "./savings-presets.js";
 import { readHouseholdWallet, actOnHouseholdWallet } from "./savings-household-wallet.js";
 import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
@@ -38,11 +38,7 @@ export const SAVINGS_NODE_OPTIONS = { senderMode: "trusted", baseFeePerGas: 0n, 
 // economy.toml's population ([agents.HouseholdPopulationAgent]), scaled down by default: a tab
 // carries tens of households a day at an interactive pace (plan step S5 measures it). The page's
 // own settings (agents.HouseholdPopulationAgent.<key>) override these.
-export const POPULATION = {
-  initial_debtors: 2, initial_savers: 2, initial_investors: 6,
-  debtor_rate: 2.0, saver_rate: 2.0, investor_rate: 6.0,
-  growth: "steady", gain: 200.0, gain_cap: 8.0, k_ref: 0.75, signal_halflife_days: 30.0,
-};
+export { POPULATION };
 export const HOUSEHOLD_SETTINGS = {
   surplus_policy: "adaptive", divest_rate: 0.1, money_months: 1.0, adopt_start: 0.1, adopt_years: 1.0,
   carry_utilization: 0.3,
