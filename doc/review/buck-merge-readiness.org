@@ -3045,3 +3045,14 @@ business groups circulated BUCK and the savings wallet obtained a real
 basket receipt. Two Chromium settings tests passed against the rebuilt
 worker. These experiments run in local Savings. Existing pyrevm campaign
 results exclude the new population.
+
+** Citizen arrivals and liquid savings
+
+The opening population previously included saver households and stayed
+fixed for the full run. The revised default counts ten citizens per
+opening investor or debtor household. Its annual arrival rate follows
+ten times the sum of the configured investor and debtor arrival rates,
+with a separate user override. This gives the sandbox a population
+that can grow alongside its detailed household economy. The matched
+Python/WebEVM parity fixture explicitly selects zero citizens and zero
+arrivals because the Python side has no aggregate operating wallets.
