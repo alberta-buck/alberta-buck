@@ -78,6 +78,39 @@ test("world settings start a local worker with the accumulation sleeve", { skip,
   assert.deepEqual(errors, []);
 });
 
+test("settings fund a local citizen and business economy", { skip, timeout: 360_000 }, async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+  await page.getByText("World settings", { exact: true }).click();
+  const citizens = page.getByLabel("Citizens per household", { exact: true });
+  assert.equal(await citizens.inputValue(), "0");
+  await page.getByRole("button", { name: "Use 1,000 per household" }).click();
+  assert.equal(await citizens.inputValue(), "1000");
+  await page.getByLabel("Opening operating capital (USD)", { exact: true }).fill("450000");
+  await page.getByLabel("ticks per day", { exact: true }).selectOption("1");
+  for (const role of ["debtors", "savers", "investors"]) {
+    await page.getByLabel(`Opening ${role}`, { exact: true }).selectOption("0");
+  }
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "New world", exact: true }).click();
+  await page.waitForFunction(() => Number(globalThis.savings?.rows.at(-1)?.operatingEconomy?.bought_usdc) > 0,
+    null, { timeout: WORLD_MS });
+  const economy = page.getByRole("region", { name: "Citizen and business economy" });
+  await economy.getByText(/1,000 citizens and [\d,]+ businesses represented by shared wallets/).waitFor();
+  await economy.getByText("USDC spent buying BUCK").waitFor();
+  await economy.getByText("Payroll", { exact: true }).waitFor();
+  await economy.getByText("Business groups", { exact: true }).click();
+  await economy.getByRole("rowheader", { name: "Small businesses" }).waitFor();
+  assert.equal(await page.evaluate(() => globalThis.savings.rows.at(-1).operatingEconomy.opening_usdc), "450000000000");
+  assert.deepEqual(errors, []);
+});
+
 test("configure a household and inspect it or another agent in Savings", { skip, timeout: 360_000 }, async (t) => {
   const server = await serve();
   t.after(() => server.close());

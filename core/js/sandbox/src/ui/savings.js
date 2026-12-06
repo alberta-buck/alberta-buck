@@ -182,7 +182,7 @@ export function mountSavings(ctx) {
     h("label", { class: "field" }, h("span", { class: "field-label" }, label), householdSelects[key]));
   const citizensIn = h("input", { type: "number", min: 0, max: 100000, step: 1, value: 0, required: true,
     "aria-label": "Citizens per household" });
-  const capitalIn = h("input", { type: "number", min: 1, step: 1, value: 500000, required: true,
+  const capitalIn = h("input", { type: "number", min: 1, max: 100000000, step: 1, placeholder: "$50 per citizen",
     "aria-label": "Opening operating capital (USD)" });
   const operatingSettings = h("fieldset", {},
     h("legend", {}, "Citizen and business economy"),
@@ -190,8 +190,8 @@ export function mountSavings(ctx) {
       priceField("Citizens per household", citizensIn),
       priceField("Opening operating capital (USD)", capitalIn),
       h("button", { type: "button", onclick: () => { citizensIn.value = "1000"; } }, "Use 1,000 per household")),
-    h("p", { class: "hint" }, "Set citizens to zero to omit these groups. One pool of opening capital "
-      + "funds their payroll, spending and supplier payments. Population scale and funding can be adjusted independently."));
+    h("p", { class: "hint" }, "Set citizens to zero to omit these groups. Leave capital blank to start them with "
+      + "$50 USDC per represented citizen, or enter a fixed total for comparison across populations."));
   const worldLink = h("code", { class: "wrap" });
   const newWorldHint = h("p", { class: "hint" });
   const worldSettings = h("details", {});
@@ -291,11 +291,17 @@ export function mountSavings(ctx) {
   const operatingPopulation = h("p", { class: "hint" });
   const operatingBalances = h("dl", { class: "kv" });
   const operatingFlows = h("dl", { class: "kv" });
+  const businessRows = h("tbody");
   const operatingCard = h("section", { class: "card", hidden: true, "aria-labelledby": "operating-economy-title" },
     h("h3", { id: "operating-economy-title" }, "Citizen and business economy"),
     operatingPopulation,
     h("h4", {}, "Operating balances"), operatingBalances,
-    h("h4", {}, "Cumulative flows"), operatingFlows);
+    h("h4", {}, "Cumulative flows"), operatingFlows,
+    h("details", {}, h("summary", {}, "Business groups"),
+      h("div", { class: "table-wrap" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Group", "Businesses", "BUCK held", "Reserve target (days)"]
+          .map((label) => h("th", { scope: "col" }, label)))),
+        businessRows))));
   // How a saving works on the world's basket (the equity basket; the pro-rata one is retired).
   const HOW = {
     equity: ["Saving mints the TOKEN at its market price (the world's TOKENs are faucets), ",
@@ -508,7 +514,7 @@ export function mountSavings(ctx) {
     borrowerField.hidden = !S.local;
     operatingSettings.hidden = !S.local;
     citizensIn.value = S.sets["scenario.citizens_per_household"] ?? 0;
-    capitalIn.value = S.sets["scenario.operating_capital_usd"] ?? 500000;
+    capitalIn.value = S.sets["scenario.operating_capital_usd"] ?? "";
     accumulationField.hidden = !S.local;
     kField.hidden = !S.local;
     tokenField.hidden = S.local;
@@ -783,7 +789,7 @@ export function mountSavings(ctx) {
       if (citizensIn.valueAsNumber > 0) {
         if (!capitalIn.reportValidity()) return;
         sets["scenario.citizens_per_household"] = citizensIn.value;
-        sets["scenario.operating_capital_usd"] = capitalIn.value;
+        if (capitalIn.value) sets["scenario.operating_capital_usd"] = capitalIn.value;
       }
     }
     if (S.local && !kIn.reportValidity()) return;
@@ -1019,6 +1025,7 @@ export function mountSavings(ctx) {
       ["Citizen BUCK", "citizen_buck", buckAmount],
       ["Business BUCK", "business_buck", buckAmount],
       ["USDC reserves", "banked_usdc", usdAmount],
+      ["BUCK awaiting deposit", "pending_savings_buck", buckAmount],
     ]));
     fill(operatingFlows, entries([
       ["USDC spent buying BUCK", "bought_usdc", usdAmount],
@@ -1026,8 +1033,13 @@ export function mountSavings(ctx) {
       ["Payroll", "payroll_buck", buckAmount],
       ["Citizen spending", "spending_buck", buckAmount],
       ["Supplier payments", "supplier_buck", buckAmount],
-      ["Long-term basket savings", "basket_usdc", usdAmount],
+      ["Basket contributions (USD)", "basket_usdc", usdAmount],
     ]));
+    fill(businessRows, economy.business_cohorts.map((group) => h("tr", {},
+      h("th", { scope: "row" }, group.label),
+      h("td", {}, group.businesses.toLocaleString("en-US")),
+      h("td", {}, buckAmount(group.buck)),
+      h("td", {}, group.reserve_days))));
   }
 
   function clearHouseholdBooks() {
