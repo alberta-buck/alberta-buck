@@ -3056,3 +3056,20 @@ with a separate user override. This gives the sandbox a population
 that can grow alongside its detailed household economy. The matched
 Python/WebEVM parity fixture explicitly selects zero citizens and zero
 arrivals because the Python side has no aggregate operating wallets.
+
+The default household arrival settings are six investors and two debtors
+per year, giving 80 citizens/year. Blank uses the derived rate. A number
+overrides it, including zero. Citizen arrival counts accumulate by
+elapsed simulation days on a 365.25-day year. Opening and entrant
+endowments are disclosed separately. The model targets 14 days of
+spending in the living wallet and 45 days in a separate liquid reserve.
+Below seven days of spending the reserve can replenish the living wallet.
+
+At =9f07bcae= three WebEVM tests passed, including ten citizens on $500
+with a saver excluded from the opening count, fractional arrivals with
+USDC reconciliation, and an initially empty population receiving its
+first $50 entrant on day one. Chromium verified the settings and funded
+arrivals at =e03f1800=. The local sandbox now represents liquid balances
+and expected population growth. The classes of people these balances
+represent share a policy; there are no individual student, renter or
+retiree life histories in this aggregate.
