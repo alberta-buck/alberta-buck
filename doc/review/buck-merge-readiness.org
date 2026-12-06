@@ -3022,3 +3022,18 @@ to 0.90, with 0.75 as the default. Chromium started an accumulation
 world at 0.55, advanced two closes and read the actual controller's
 =buckK0()= as 550000000000000000. Subsequent K changes belong to the
 controller. Use a new world for each initial condition.
+
+The new local population has one citizen wallet, three business wallets
+and one long-term savings wallet. Firms aim for 21, 35 and 56 days of
+operating reserves, and pay every 7, 14 and 28 days respectively.
+The citizen wallet targets 14 days of spending and offers up to 3% of
+received wages to the savings wallet above that buffer. These are
+experiment assumptions. Population zeros preserve the original world.
+At positive population a blank capital field means $50 of simulated
+opening USDC per represented citizen. An explicit total permits a
+fixed-capital comparison. Purchases draw from that stock of USDC.
+
+The Chromium test selected 1,000 citizens per detailed household and a
+$450k explicit seed, started the browser worker, observed a BUCK purchase
+and verified the displayed capital and business breakdown. The longer
+on-chain payroll and basket contribution check is in progress.
