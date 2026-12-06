@@ -3143,3 +3143,19 @@ reconciliation and a successful basket deposit. Arrivals follow the
 configured base investor and debtor rates. The six representative wallets
 allow the population to grow without a corresponding increase in EVM
 wallet count.
+
+The pilot launched at =build/sim/citizen-futures-pilot-20261206= with
+three fresh 1,825-day pyrevm runs from =05c2ebae=. All use seed 41404,
+2M BUCK of opening Jubilee endowment, K0 of 0.75 and the deployable
+accumulation facet switched at day 30. Operating demand starts on day
+31. Zero has no citizen wallets. Low and high have 360 opening citizens
+and 360 arrivals/year, with $100k and $500k of opening external USDC
+respectively (1% and 5% of the configured $10M pool target). About
+$278 or $1,389 of new operating capital enters per later citizen,
+respectively. Thus cumulative external funding also grows over time.
+Actual BUCK acquired and held is recorded separately from the funding.
+
+The pinned =manifest.json= identifies source, artifact hashes and the
+frozen tape. The three dashboard-compatible records live under =runs/=.
+The recorder keeps daily aggregate frames and omits the bulky individual
+household logs. Pass this directory as =SIM_RUNS= to the dashboard.
