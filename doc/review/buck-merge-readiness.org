@@ -3108,3 +3108,20 @@ Existing non-investor households already maintain working wallets. Their
 primary account alone omits this custody. The proposed intervention tests
 additional recurring business and citizen operating demand. The historical
 association between sleeve issuance, BVIB and K does not identify its effect.
+
+In the funded stock comparisons on days 365–1090, increasing household
+working cash from one to three months increased estimated linked liquid
+household BUCK in both seeds (about 0.36–0.52M to 0.91–1.09M across
+the two seeds). Mean absolute parity error changed from 134 to 144 bp
+in seed 41404 and from 154 to 124 bp in seed 41405. A larger cash target
+alone therefore gave mixed results. In the funded sleeve pairs on
+days 30–1090, relative marked share growth annualized to +1.31% and
++2.39% over maintenance, while absolute parity error rose from 138 to
+162 bp and from 140 to 172 bp. Evaluate currency users and basket
+shareholders separately.
+
+The pilot measures the combined effect of adding a funded population,
+its BUCK reserve policy and its payments. Varying entrant USDC changes
+purchasing power as well as BUCK demand. Use a matched USD-only reserve
+control in a subsequent comparison if the effect needs attribution to
+currency choice alone.
