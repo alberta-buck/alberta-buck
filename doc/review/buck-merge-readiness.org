@@ -3125,3 +3125,21 @@ its BUCK reserve policy and its payments. Varying entrant USDC changes
 purchasing power as well as BUCK demand. Use a matched USD-only reserve
 control in a subsequent comparison if the effect needs attribution to
 currency choice alone.
+
+For a scale example, in the active funded discount cells on days
+1061–1090, confirmed working-wallet purchases plus sales were about
+149k BUCK against 357k BUCK of basket deposits plus redemptions in
+seed 41404. In seed 41405 the corresponding figures were 34k and 315k.
+That is about 416k and 106k BUCK of wallet trading per million BUCK
+of basket receipt activity during those thirty days. It excludes arb,
+payroll and supplier payments, and a BUCK can appear in multiple
+transactions. These ratios describe the simulated households only.
+The source tables are =build/sim/citizen-demand-review/archive_event_windows.csv=
+and =archive_stocks.csv=.
+
+Python implementation =05c2ebae= passed three focused tests, including
+17 actual pyrevm closes with delayed opening, funded arrivals, daily USDC
+reconciliation and a successful basket deposit. Arrivals follow the
+configured base investor and debtor rates. The six representative wallets
+allow the population to grow without a corresponding increase in EVM
+wallet count.
