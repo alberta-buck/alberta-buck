@@ -3169,3 +3169,227 @@ reporting parity, operating balances, flows, K rails and drawdowns.
 #+begin_src sh
 .venv/bin/python scripts/compare-basket-citizen-pilot.py build/sim/citizen-futures-pilot-20261206
 #+end_src
+
+* December 9 five-year evaluation
+
+All three citizen pilot arms and both dedicated sleeve pairs completed
+1,825 closes. The pilot used a common opening through close 30 (share
+mark 1.09646), one historical price path and one household seed. Results
+below cover days 31–1824. The relative commodity return column divides
+each endpoint's share mark by its contemporaneous controller BVIB.
+Returns are before treasury holdback, exit execution and economic gas.
+
+| Operating funding | BUCK share CAGR | Reference basket CAGR | Share drawdown | Mean absolute parity error | Median liquid BUCK / supply |
+|-------------------+-----------------+-----------------------+----------------+----------------------------+-----------------------------|
+| Zero | 1.36% | 1.26% | -8.46% | 1.21% | 0 |
+| Low | 1.43% | 1.70% | -8.63% | 1.35% | 0.089% |
+| High | 1.69% | 1.58% | -9.08% | 1.44% | 0.440% |
+
+For each constituent, divide core_units plus sleeve_units in
+basket.native_inventory by basket.treasury.total_shares at each close
+and compare with the same ratio at day 30. CNST reached 31.6–32.5%
+below its opening units per share near day 332, NRGC reached 43.4–44.7%
+below near days 644–649, and PAXG reached 20–25% below in the late
+period. These comparisons measure inventory drift from the common
+opening allocation. LP principal is estimated at the pool spot and
+excludes uncollected fees. Opening inventory itself still needs to be
+reconciled to the stipulated quantities. Improving the portfolio mark
+did not preserve constituent exposure as relative prices changed.
+
+** Why payment volume did not translate into persistent reserves
+
+High circulated 16.48M BUCK through wages, purchases and suppliers, yet
+spent only 402k USDC net buying BUCK (9.62M gross exchanged). At the end
+2.55M of its 2.95M opening-plus-entrant USDC remained banked. High had
+greater mean absolute BVIB error than zero in each of five successive
+year-length windows, including the final partial year. Low improved two
+windows. In the final window both funded arms sold BUCK net. K never
+reached either rail. High also ended with 552 investor arrivals and a
+42.12M BUCK basket lien versus 492 and 38.78M in zero. The same seed
+allows behavior to diverge as market conditions change.
+
+The operating policy itself explains a constraint on saving. Before
+balance or execution limits, daily household spending is 0.25/100 times
+total operating capital while daily accrued payroll is 0.75/365 times
+capital. At constant capital, planned spending exceeds wages by about
+22% before demurrage and saving. Recipients draw operating capital and
+reserve USDC to support that difference. The six wallets have separate
+budgets. Firms can retain USDC while a citizen reserve cannot refill.
+The protected mid-term wallet was below 10% of its target on 73.5% of
+treated closes in both funded arms. At the high arm's last close it
+held 595 BUCK against a 332,344 BUCK target. Low held 79 against
+66,469. This helps explain why increasing opening wealth mostly scaled
+turnover. It does not prove that reserve depletion caused each parity
+deviation.
+
+First model a budget that balances over the pay cycle. Fund spending
+from realized payroll, transfers and a declared draw on wealth. Allow
+retained business earnings to fund reinvestment, dividends or payroll.
+Report the funding gap, unmet reserve target, actual days of expenses
+held, household net saving and external capital injection separately.
+Test staggered wage and invoice calendars and a demand-driven reserve
+release on the identical external tape. Match wealth and arrivals in a
+USD-reserve control. Test a second seed before tuning K.
+
+** Dedicated accumulation sleeve versus strict maintenance
+
+The four completed runs share the 2020–25 futures tape. Switch at close
+30, compare at close 1824. The zero-citizen pilot reproduces the 41404
+sleeve endpoint and does not constitute an independent third seed.
+
+| Household seed | Share CAGR, maintenance → sleeve | Relative CAGR valued at BUCK/USDC bid | Share drawdown, maintenance → sleeve | Mean absolute BVIB error | Final-year relative BUCK return |
+|----------------+---------------------------------+--------------------------------------+-------------------------------------+--------------------------+---------------------------------|
+| 41404 | 0.58% → 1.36% | +0.54% | −4.69% → −8.46% | 1.11% → 1.21% | −1.32% |
+| 41405 | 0.77% → 1.69% | +0.80% | −4.74% → −8.60% | 1.26% → 1.54% | −1.98% |
+
+The relative BUCK share gains peaked at 7.16% and 8.89% in 2023 and
+finished at 3.87% and 4.55%. Marking at the contemporaneous USD bid
+still leaves a positive five-year difference. Worst drawdowns of that
+sleeve/control USD-mark ratio were 10.04% and 10.51%. A marginal holder
+exit at size can realize less. In 41404/41405 the closing net issuance
+(lien less cash and basket's BUCK in LP) went from −2.43M/−1.86M under
+maintenance to +4.31M/+6.01M with the sleeve. A gross TOKEN exposure
+increase of 4.03M/8.65M and a cheaper BUCK are consistent with taking
+additional financed exposure. The original pair archives lack a
+fill-by-fill sleeve ledger. These comparisons include changes to
+parity trades, LP value, household activity and financing. They cannot
+attribute the entire excess to market timing.
+
+In the completed raw JSON for the four runs under
+=~/src/alberta-buck-sleeve-c12c70be/build/sim/completed/=, subtract the
+close-30 cumulative =wh_sol_gas= and =wh_sol_gas_usd= from close 1824.
+These counters include wheel calls and Jubilee valuation publication.
+In seed order the added gas was 115.63B (+16.8%) / 148.48B (+20.8%),
+or $3,469 / $4,454 at the runs' fixed gas conversion. Wheel ticks rose
+by 12,626 / 17,327. Keeper reserve payouts were zero in all four.
+Signed =wheel_revenue.arb_cash= summed to −295k → −228k BUCK and
+−298k → −188k BUCK. Gross basket wheel credits of ~2.45M → 2.67M
+and 2.55M → 3.10M include marked LP changes. Attribute cash, LP
+principal change, fees actually collected, relief, outstanding debt
+and keeper funding separately before quoting distributable yield.
+
+*** Release can remain pending for years
+
+=AccumulationSleeve._decide= returns a zero target while RELEASING and
+any units remain. =BasketSleeveModule= skips a sale at or below its
+minimum economic size. In the traced zero arm CNST stayed RELEASING for
+the last 1,220 days with 1,631 units remaining, including 522 days below
+the −5% entry threshold. LABR stayed in that state for the final 1,049
+days with 10,830 units. Low-arm CNST stayed there for 618 days including
+145 cheap days. Dust remained an asset, but prevented later entry. The
+record does not establish whether those missed entries would have paid.
+
+- [ ] Reuse the executor's economic threshold in the release decision.
+  Allow a fresh qualifying entry when only an uneconomic residue remains.
+  Keep its units and basis accounted for. Distinguish genuinely
+  illiquid inventory and a capped but still economic unfinished sale.
+  Test a partial fill, dust, a fresh cheap signal, share redemption, and
+  retry at irregular intervals in Python and deployed-size bytecode.
+
+Removing reported unpaid relief from both endpoint equity marks leaves
+relative BUCK CAGR of +0.76%/+0.90%, close to +0.78%/+0.91% before that
+adjustment. Endpoint unpaid claims explain little of the advantage.
+Realized relief still needs settlement-level attribution.
+
+** Stock campaign and priority of community assumptions
+
+Of 20 futures cells, two completed both arms. Both started with 2M
+Jubilee funding and switched to six base investor arrivals/year.
+Active discretionary upkeep versus strict maintenance changed five-year
+share CAGR by +0.06%/−0.06% relative in seeds 41404/41405, despite
+120/64 discretionary pair changes. Mean absolute parity error moved
+1.31% → 1.45% and 1.74% → 1.47%. Two zero-endowment six-arrival cells
+have failed manifests with no retained error or result here. Sixteen
+others are incomplete during the disk guard pause. Fourteen have
+matched closes through day 1400; two lack a maintenance record. The
+pause was logged December 8 with 2,996 MB available. It cannot establish
+an economic failure. Preserve the existing jobs and records.
+
+On common days 30–1400, active improved average parity in 8/14 higher
+arrival cells (5/6 zero endowment, 3/8 funded). Annualized relative
+share return ranged from −0.38% to +0.46%. Both extremes were funded
+seed 41405. Active moved annual share return 1.25% → 0.86% in balanced
+and 0.51% → 0.97% in working-cash. Gross basket wheel revenue rose by
+roughly 72k/68k BUCK respectively. Higher gross wheel receipts can
+coexist with either share result. Across the matched cells total wheel
+receipts changed 18.76M → 18.85M BUCK. Seven increased and seven fell.
+Both working-cash seeds earned more with active while their average
+parity error also increased. Absolute high-arrival active BUCK share
+CAGR was negative in all six matched unfunded cells and positive in all
+eight funded cells on this window. Size, relief, issuance and investor
+participation need attribution before interpreting this spread as alpha.
+
+The cleanest positive parity intervention was increasing investor
+arrival intensity from 6 to 30/year in matched funded balanced worlds.
+On days 365–1400 mean absolute parity error improved in both seeds and
+both arms. Active changed from 164 → 100 and 157 → 140 bp, maintenance
+from 146 → 116 and 207 → 100 bp. Increasing the working-cash target
+from one to three months improved parity in both funded maintenance
+seeds but only one active seed. The citizen pilot's high arm reduced
+peak BVIB from 1.049 to 1.042 and the longest spell above 1.02 from 93
+to 87 days. Its average error rose. Report both frequency and severity.
+
+Local evidence and rerun entry points:
+- =build/sim/citizen-demand-review/stock-campaign-review.md= and its
+  =analyze_stock_campaign.py= produce matched-window summaries.
+- =build/sim/sleeve-evm-c12c70be/*/summary.md= reports completed
+  dedicated pairs. =build/sim/citizen-futures-pilot-20261206/manifest.json=
+  identifies the pilot artifacts. Use the pilot comparison command above.
+
+** Next qualification sequence
+
+1. Fix and regress the sub-grain release state. Reproduce the transition
+   in a short EVM test with the same deployed facet as the sandbox.
+   Compare the new fill sequence to the prior behavior before a long run.
+2. Establish a protected-core baseline with stipulated native TOKEN units
+   per share, including actual LP underlying and immediately redeemable
+   custody. Track per-TOKEN deviation, liquid days of redemptions and
+   pro-rata exit under stress. Restrict LP and parity inventory to an
+   explicitly funded surplus when a core floor would bind. Measure the
+   resulting loss of market depth/parity response as a cost of the design.
+3. Against this same core, compare no sleeve, an exposure-matched
+   untimed buy-and-hold sleeve and simple discount-entry/neutral-release.
+   Start with at most 10% of spare credit and separate per-TOKEN and
+   total loss budgets against equity, applied after actual fills.
+   Earlier permanent-repricing tests at 50% exhausted the approximate
+   10% loss budget with one TOKEN falling 40%. Include concurrent exits,
+   BUCK premium, slow settlement and multiple TOKENs repricing together.
+4. Record actual issue/retirement, realized sale proceeds and costs,
+   relief, LP fees, inventory and keeper payments. Charge measured
+   incremental gas at several fee levels. For discretionary swaps,
+   batch and skip small orders unless the conservative expected benefit
+   exceeds execution, slippage and keeper costs; preserve required
+   parity and accounting work. Test an executable, balance-delta-positive
+   atomic arb against independently priced liquidity as a separate
+   treatment. Do not count a gain from trading the basket's own book
+   twice. Score actual holder exits after treasury holdback against both
+   demurraging BUCK and the stipulated commodity basket.
+5. Test the corrected operating budget against identically funded
+   USD-reserve control and BUCK-reserve treatment at equal arrival
+   schedules. Cross with sleeve off/on in short EVM pilots, then repeat
+   promising pairs on a second household seed and distinct price periods.
+   Only promote a policy to the five-year grid after confirming core
+   coverage, sustainable reserve stock, acceptable withdrawal latency,
+   attributable return after costs and reproducible sandbox behavior.
+
+*** Full active-arm cross-check for the two funded discount cells
+
+The older discretionary AMM active arms for these cells reached close
+1824 even though their campaign's paired maintenance jobs are incomplete.
+Their external daily price vectors match the dedicated sleeve pairs.
+From close 30 the annual share returns in BUCK were 0.73%/0.71% for the
+active AMM, 0.58%/0.77% for dedicated maintenance and 1.36%/1.69% for
+the sleeve (41404/41405). In reference-basket units the corresponding
+CAGRs were 0.82%/0.62%, 1.05%/1.22% and 1.26%/1.97%. Reference-unit
+drawdowns were 6.63%/6.23%, 5.60%/6.42% and 10.10%/9.88%. This is a
+cross-campaign check of the economic ranking. The dedicated within-pair
+comparison remains the primary sleeve test.
+
+Normalizing by one definition BUCK per outstanding share, using the
+=basket_amount_wad / 1e30= native TOKEN conversion, common day-30
+coverage was 90.8/84.2/89.7/94.2/96.6% for LABR/CNST/FOOD/NRGC/PAXG.
+During treatment combined core and sleeve covered as little as 52–53%
+of this NRGC benchmark, then reached 219–231% at the final close. This
+benchmark illustrates both directions of drift. The economically binding
+coverage denominator should use equity actually subscribed for the shares,
+with subsequent deposits, share issuance and redemptions reconciled.
