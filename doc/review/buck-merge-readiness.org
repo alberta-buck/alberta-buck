@@ -3393,3 +3393,96 @@ of this NRGC benchmark, then reached 219–231% at the final close. This
 benchmark illustrates both directions of drift. The economically binding
 coverage denominator should use equity actually subscribed for the shares,
 with subsequent deposits, share issuance and redemptions reconciled.
+
+* December 10 implementation and experiment handoff
+
+The user's intended core is a vector of native quantities. If q_i is
+the definition quantity of TOKEN i per BUCK and D BUCK of subscribed
+equity is retained, the target increment is D times q_i. Revaluing
+those units changes the target value shares automatically. A fall in
+a value share with all core units still present can justify an extra
+purchase, but cannot by itself create a core shortage. Keep separate
+ledgers for stipulated core units, actual accessible core units,
+additional units and the BUCK principal outstanding on purchases.
+A share redemption should remove its proportional claim and basis.
+For the first comparison, report gross subscribed BUCK and entry costs
+separately. Making subscribers whole on core units requires someone to
+fund any entry spread, fees or BUCK discount.
+
+** Work assignments and decision points
+
+- [ ] Contract task in progress: economic completion of a release. Cover
+  an exactly-at-minimum residual, an above-minimum outstanding release
+  and a new entry with real residual units. Verify deployed bytecode and
+  size before reusing the new artifact in both EVMs.
+- [ ] Community task in progress: align both agent implementations,
+  correct pay-cycle expenditure and route actual income to refill
+  depleted reserves. Make the selected citizen ratio govern implied
+  arrivals and retain the explicit annual-rate override.
+- [ ] Next independent measurement task: reconcile the target vector at
+  every subscription/redemption and archive filled positions, cash, debt,
+  actual LP underlying and after-cost holder exits. Compare to a fixed
+  core, separately recording the source of funds for every purchase.
+  Keep this first implementation in the model so the subsidy or initial
+  capital needed to meet the floor at off-parity entry is visible.
+- [ ] Community experiment: compare 10 and 100 citizens per modeled
+  household at equal aggregate opening and entrant funding, then repeat
+  with equal per-person funding. The former tests aggregation; the latter
+  scales the operating sector relative to investors. Add an equally
+  funded USD-reserve control. Report payroll coverage, liquid BUCK /
+  supply, reserve days, net USDC-to-BUCK conversion, BVIB error and K.
+- [ ] Basket experiment after quantity reconciliation: use identical
+  deposits and price paths for protected core only, protected core with
+  untimed extra units, and the same core with cheap-relative-price
+  entry. Match credit exposure, enable only funded fills, stress exits
+  and permanent repricing. Review marginal gas, actual holder returns
+  and gaps in native backing before authorizing another long grid.
+
+** Contract semantics to preserve when designing the fixed core
+
+The venue registers reference quantities q_i at initialization from
+declared weights and opening prices. BVIB subsequently prices those
+quantities. The separate receipt contract accepts existing BUCK into
+cash or constituent units into inventory, values the received capital
+after charges, and mints pro-rata portfolio equity shares. A secondary
+share transfer should never create a fresh target increment. A direct
+TOKEN deposit requires a policy for how much qualifying equity it buys
+and how its mix is brought to target. Today the maintenance wheel owns
+full-range LPs, and its spend/depth/credit caps and parity sales move
+the actual inventory. No enforced per-receipt unit vector exists.
+
+For the campaign's net portfolio limits, let X be eligible TOKEN value
+at LOW marks, H the basket's LP BUCK at LOW, C its net wallet BUCK,
+and P the principal already issued. Before face, activation, maturity
+and other protocol bounds, the ceiling is P <= K*X + H + C. Unpaid
+relief is excluded. This explains how more than K times originally
+deposited equity can be financed. Holding D real BUCK as C and drawing
+fresh principal to buy commodities leaves a liability P. Never count
+D, the acquired units and the issue as three independent assets.
+
+The extra inventory is called a sleeve because it is one separately
+managed component of the same share portfolio. Existing Solidity also
+uses the lending-sleeve interface for custody, valuation and pro-rata
+exits; the accumulation module does not lend. It detects cheapness
+from a TOKEN's log TWAP relative to the weighted geometric mean of all
+TOKEN prices and its own historical neutral. Neither the signal nor
+its size is a comparison of actual native units with q_i. For a short
+core, current book value can even shrink the size of the extra buy.
+Report both series independently in any successor study.
+
+Worker entry points: begin the core reconciliation in
+=alberta_buck/sim/basket_overlay.py:marks_and_core=,
+=basket_accumulate.py:Sleeve.targets=, =basket_facility.py:simulate_strategy=
+and =snapshot.py:core_inventory_frame=. The analytical sizing rule uses
+a fixed reference quantity scaled by shares. The EVM sizes from the
+actual corresponding book value, which can drift in a full-range LP.
+Return one worked deposit, a multi-holder sequence at different marks,
+a partial redemption and an adverse price replay reconciled in native
+units and BUCK. Report any unresolved choice about deposit charges,
+profit ownership or executable swaps explicitly. The community worker
+can run independently using =scripts/run-basket-citizen-pilot.py= and
+=compare-basket-citizen-pilot.py=; extend their fixed 10:1 low/high
+matrix for those comparisons. The integration review should use both
+holder benchmarks (holding demurraging BUCK and holding the fixed recipe),
+settled cash flows and measured marginal keeper cost. Require evidence
+of extra value over matched passive exposure before promoting a signal.
