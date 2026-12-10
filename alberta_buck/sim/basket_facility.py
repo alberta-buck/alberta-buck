@@ -318,6 +318,7 @@ class Market:
     call_days: int = 30
     call_vrp: float = .10        # implied over trailing realized volatility
     retire_basis: float = 0.     # premium paid per BUCK of principal retired on exit
+    accumulation_grain: float = 0.  # optional minimum accumulation trade in whole BUCK
 
 
 STRATEGIES = (
@@ -365,6 +366,8 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
     Each day ``accumulate.targets(day, mark, held, budget)`` returns the units
     to own, given the units owned and the BUCK value the sleeve may hold:
     ``budget`` is the basket's credit headroom with the sleeve itself removed.
+    With a positive ``market.accumulation_grain``, the planner also receives
+    ``grain`` in whole BUCK and the simulator skips trades at or below it.
     Purchases issue BUCK at the close. Sales come from idle units at once and
     from loans as they mature; ``accumulate.lend`` of the owned units is kept
     on ``accumulate.term``-day loans, originated as a ladder and never while
@@ -399,6 +402,8 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
     rebalances = liquidations = exercised = max_wait = tilts = 0
     peak = equity
     min_headroom = math.inf
+    grain = market.accumulation_grain
+    grain_arg = {"grain": grain} if grain else {}
 
     def charge(amount):
         nonlocal cash, debt
@@ -531,19 +536,20 @@ def simulate_strategy(prices, equity: float, strategy: Strategy, market: Market 
                 zip(lending_inventory(idle, books, mark, terms), extra, held, strict=True))]
             pool_buck = math.fsum(pos.amounts()[1] for pos in pools if pos)
             headroom = market.k * math.fsum(q * p for q, p in zip(tokens, mark, strict=True)) + pool_buck + cash - debt
-            targets = accumulate.targets(day, mark, held, max(0., headroom + (1. - market.k) * sleeve))
+            targets = accumulate.targets(day, mark, held, max(0., headroom + (1. - market.k) * sleeve), **grain_arg)
             for i in range(n):
                 units = targets[i] - held[i]
-                if units > 1e-12:
+                if units > 1e-12 and units * mark[i] > grain:
                     cost = units * mark[i] * OUTSIDE_COST
                     charge(units * mark[i] + cost)
                     cum["acc_cost"] += cost
                     acc[i] += units
                 elif units < -1e-12:
                     sold = min(-units, acc[i])
-                    acc[i] -= sold
-                    cash += sold * mark[i] * (1. - OUTSIDE_COST)
-                    cum["acc_cost"] += sold * mark[i] * OUTSIDE_COST
+                    if sold * mark[i] > grain:
+                        acc[i] -= sold
+                        cash += sold * mark[i] * (1. - OUTSIDE_COST)
+                        cum["acc_cost"] += sold * mark[i] * OUTSIDE_COST
                 outstanding = math.fsum(loan.principal for loan in acc_books[i])
                 target = accumulate.lend * targets[i]
                 if units >= -1e-12 and target > outstanding:

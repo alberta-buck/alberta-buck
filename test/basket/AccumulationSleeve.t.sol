@@ -158,9 +158,10 @@ contract AccumulationSleeveTest is Test {
     function test_reentry_counts_subgrain_release_residue_against_purchase_budget() public {
         _partiallyRelease(10e18);
         // The module skips trades at or below grain. Treat the old units as inventory
-        // when a fresh entry arrives, with 100 BUCK left for additions after the mark.
-        uint256[] memory target = _planDay(80e6, 100e6, 900e6, 800e6);
-        assertEq(target[0], 11.25e18);
+        // when a fresh entry arrives, with 900 BUCK left for an executable addition.
+        uint256[] memory target = _planDay(80e6, 100e6, 1700e6, 800e6);
+        assertEq(target[0], 21.25e18);
+        assertGt((target[0] - 10e18) * 80e6 / 1e18, 800e6);
         assertEq(sleeve.value(), 800e6);
         assertEq(sleeve.units(address(tok[0])), 10e18);
         assertEq(tok[0].balanceOf(address(sleeve)), 10e18);

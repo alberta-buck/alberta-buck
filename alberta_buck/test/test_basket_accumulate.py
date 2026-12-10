@@ -1,4 +1,5 @@
 import math
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -98,6 +99,33 @@ def test_lent_units_are_sold_as_their_loans_mature():
     unlent = Sleeve(Policy("fixed", .05, size=1., credit=1., release="neutral"), prices, 1e6)
     quick = list(simulate_strategy(prices, 1e6, BARE, FREE, QUIET, accumulate=unlent))
     assert quick[fired]["acc_LABR"] == 0.
+
+
+@pytest.mark.parametrize("residual,target", [(10., 21.25), (11., 0.)])
+def test_reentry_uses_buck_grain_and_budget_after_partial_sale(residual, target):
+    prices = dip_tape()
+    sleeve = Sleeve(Policy("fixed", size=16., credit=1., release="neutral"), prices, 1e6)
+    sleeve.state[0] = "release"
+    held = [residual, 0., 0., 0., 0.]
+    mark = [80., 100., 100., 100., 2000.]
+    # Day 45 observes the existing dip. A residual worth exactly 800 BUCK
+    # permits a new buy of 900 BUCK, which is large enough for execution.
+    targets = sleeve.targets(45, mark, held, 1700., grain=800.)
+    assert targets[0] == pytest.approx(target)
+    if target:
+        assert (targets[0] - residual) * mark[0] > 800.
+
+
+def test_simulation_does_not_fill_an_accumulation_purchase_at_or_below_grain():
+    prices = dip_tape()
+    policy = Policy("fixed", size=1., credit=1., release="never")
+    control = Sleeve(policy, prices, 1e6)
+    rows = list(simulate_strategy(prices, 1e6, BARE, FREE, QUIET, accumulate=control))
+    assert rows[-1]["acc_buck"] > 0.
+    threshold = replace(FREE, accumulation_grain=1e6)
+    sleeve = Sleeve(policy, prices, 1e6)
+    rows = list(simulate_strategy(prices, 1e6, BARE, threshold, QUIET, accumulate=sleeve))
+    assert not any(row["acc_buck"] for row in rows)
 
 
 def test_slowing_release_waits_for_the_recovery_to_decelerate():

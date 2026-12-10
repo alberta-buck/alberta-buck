@@ -188,7 +188,8 @@ class Sleeve:
         self.peak = [-math.inf] * len(TOKENS)
         self.shares = 1.
 
-    def targets(self, day, mark, held, budget):
+    def targets(self, day, mark, held, budget, *, grain=0.):
+        """Plan in TOKEN units with an optional minimum trade value in whole BUCK."""
         p = self.policy
         if day <= WARMUP:
             return list(held)
@@ -206,9 +207,12 @@ class Sleeve:
                     self.state[i] = "flat"
                     want[i] = 0.
                 continue
+            economic = held[i] > 1e-12 and held[i] * mark[i] > grain
             if self.state[i] == "release":
-                if held[i] > 1e-12:
+                if economic:
                     want[i] = 0.
+                    continue
+                if held[i] > 1e-12 and not enter:
                     continue
                 self.state[i] = "flat"
             if enter:
@@ -222,7 +226,8 @@ class Sleeve:
                         "trail": self.peak[i] >= 0 and g <= self.peak[i] - p.band, "never": False}[p.release]
                 if fire:
                     self.state[i] = "release"
-                    want[i] = 0.
+                    if economic:
+                        want[i] = 0.
             else:
                 want[i] = 0.
         # Hold at most ``credit`` of the headroom; growth is scaled down, holdings are never forced out.
