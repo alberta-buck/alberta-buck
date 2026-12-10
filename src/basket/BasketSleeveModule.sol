@@ -10,7 +10,7 @@ interface IAccumulationSleeve {
     function due() external view returns (bool);
     function value() external view returns (uint256);
     function valueAt(uint256[] calldata prices) external view returns (uint256);
-    function plan(uint256[] calldata prices, uint256[] calldata book, uint256 budget)
+    function plan(uint256[] calldata prices, uint256[] calldata book, uint256 budget, uint256 grain)
         external returns (uint256[] memory);
     function planned() external view returns (uint256[] memory);
     function sharesOf(address token) external view returns (uint256);
@@ -45,6 +45,7 @@ contract BasketSleeveModule is BuckBasketEquityStorage {
         if (address(sleeve) == address(0)) return 0;
         Snap memory s = _snap();
         uint256 n = s.m.length;
+        uint256 grain = _grainS(s);
         uint256[] memory target;
         if (sleeve.due()) {
             uint256[] memory prices = new uint256[](n);
@@ -55,7 +56,7 @@ contract BasketSleeveModule is BuckBasketEquityStorage {
             }
             uint256 k = s.k > 1e18 ? 1e18 : s.k;
             uint256 budget = _issuableS(s) + sleeve.valueAt(prices) * (1e18 - k) / 1e18;
-            target = sleeve.plan(prices, book, budget);
+            target = sleeve.plan(prices, book, budget, grain);
         } else {
             target = sleeve.planned();
             if (target.length != n) return 0;
@@ -70,7 +71,7 @@ contract BasketSleeveModule is BuckBasketEquityStorage {
             uint256 units = held - target[i];
             uint256 most = _swapCap(s.m[i]) * scale / s.m[i].pHigh;
             if (units > most) units = most;
-            if (units * s.m[i].pTwap / scale <= _grainS(s)) continue;
+            if (units * s.m[i].pTwap / scale <= grain) continue;
             uint256 got = sleeve.withdraw(token, units, address(this));
             idleToken[i] += got;
             (uint256 spent, uint256 received) = _marketLeg(i, false, got);
@@ -91,7 +92,6 @@ contract BasketSleeveModule is BuckBasketEquityStorage {
             }
         }
 
-        uint256 grain = _grainS(s);
         for (uint256 i; i < n; ++i) {
             address token = constituents[i].token;
             uint256 held = sleeve.sharesOf(token);

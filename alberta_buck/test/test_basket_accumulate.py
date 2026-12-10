@@ -179,7 +179,7 @@ def test_contract_signals_match_python(neutral_days, seeded):
         start = evm.ts
         for t, row in enumerate(prices):
             evm.warp_to(start + (t + 1) * 86400)
-            chain.send(sleeve.functions.plan([round(p * 1e6) for p in row], [10**24] * 5, 10**30))
+            chain.send(sleeve.functions.plan([round(p * 1e6) for p in row], [10**24] * 5, 10**30, 0))
             if t % 7 == 0 or t == len(prices) - 1:
                 for i in range(5):
                     signal = sleeve.functions.signals(i).call()
@@ -199,7 +199,7 @@ def test_contract_asks_for_the_deficit_of_a_cheap_token():
         start, asked = evm.ts, []
         for t, row in enumerate(prices):
             evm.warp_to(start + (t + 1) * 86400)
-            args = ([round(p * 1e6) for p in row], [10**24] * 5, 10**30)
+            args = ([round(p * 1e6) for p in row], [10**24] * 5, 10**30, 0)
             asked.append(sleeve.functions.plan(*args).call())
             chain.send(sleeve.functions.plan(*args))
     finally:

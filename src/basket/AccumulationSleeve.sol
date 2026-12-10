@@ -150,7 +150,8 @@ contract AccumulationSleeve is ILendingSleeve {
     /// @param prices each constituent's TWAP price in BUCK per whole TOKEN
     /// @param book   the value of each constituent's holding in the basket's book, in BUCK
     /// @param budget the basket's credit headroom with this sleeve's value counted as unpledged
-    function plan(uint256[] calldata prices, uint256[] calldata book, uint256 budget)
+    /// @param grain the Work Wheel's minimum trade value in BUCK base units
+    function plan(uint256[] calldata prices, uint256[] calldata book, uint256 budget, uint256 grain)
         external onlyBasket returns (uint256[] memory target)
     {
         uint256 n = tokens.length;
@@ -173,7 +174,9 @@ contract AccumulationSleeve is ILendingSleeve {
             Signal storage g = signals[i];
             gaps[i] = g.gap;
             accs[i] = g.acc;
-            target[i] = _decide(g, p, target[i], _deficitUnits(p, g.gap, book[i], prices[i], scales[i]));
+            uint256 held = target[i];
+            bool economic = Math.mulDiv(held, prices[i], scales[i]) > grain;
+            target[i] = _decide(g, p, held, _deficitUnits(p, g.gap, book[i], prices[i], scales[i]), economic);
         }
         _cap(target, prices, p.credit, budget);
         _planned = target;
@@ -219,7 +222,9 @@ contract AccumulationSleeve is ILendingSleeve {
         return Math.mulDiv(Math.mulDiv(deficit, p.size, uint256(ONE)), scale, price);
     }
 
-    function _decide(Signal storage g, Params memory p, uint256 held, uint256 want) private returns (uint256) {
+    function _decide(Signal storage g, Params memory p, uint256 held, uint256 want, bool economic)
+        private returns (uint256)
+    {
         int256 gap = g.gap;
         bool enter = gap < -int256(uint256(p.entry)) && (!p.turn || g.acc > 0);
         if (p.release == RELEASE_GRADUAL) {
@@ -231,7 +236,10 @@ contract AccumulationSleeve is ILendingSleeve {
             return 0;
         }
         if (g.state == RELEASING) {
-            if (held > 0) return 0;
+            // A shallow pool can defer an economic sale. Only the entire position's TWAP
+            // value determines whether the residue may be carried into a fresh entry.
+            if (economic) return 0;
+            if (held > 0 && !enter) return held;
             g.state = FLAT;
         }
         if (enter) {
@@ -248,7 +256,7 @@ contract AccumulationSleeve is ILendingSleeve {
         else if (p.release == RELEASE_TRAIL) fire = g.peak >= 0 && gap <= g.peak - int256(uint256(p.band));
         if (!fire) return held;
         g.state = RELEASING;
-        return 0;
+        return economic ? 0 : held;
     }
 
     /// @dev Hold the sleeve within credit x budget: scale every purchase by the room left.

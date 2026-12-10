@@ -40,9 +40,9 @@ contract AccumulationSleeveTest is Test {
         day = block.timestamp / 1 days;
     }
 
-    /// @dev One day: plan at prices (BUCK base units per whole TOKEN), then fill the plan as the
-    ///      module would, buying by minting and selling by withdrawal.
-    function _day(uint256 p0, uint256 p1, uint256 budget) internal returns (uint256[] memory target) {
+    function _planDay(uint256 p0, uint256 p1, uint256 budget, uint256 grain)
+        internal returns (uint256[] memory target)
+    {
         day += 1;
         vm.warp(day * 1 days + 1);
         uint256[] memory prices = new uint256[](N);
@@ -51,7 +51,12 @@ contract AccumulationSleeveTest is Test {
         uint256[] memory book = new uint256[](N);
         book[0] = BOOK;
         book[1] = BOOK;
-        target = sleeve.plan(prices, book, budget);
+        return sleeve.plan(prices, book, budget, grain);
+    }
+
+    /// @dev Fill the day's plan by minting purchases and withdrawing sales.
+    function _day(uint256 p0, uint256 p1, uint256 budget) internal returns (uint256[] memory target) {
+        target = _planDay(p0, p1, budget, 0);
         for (uint256 i; i < N; ++i) {
             uint256 held = sleeve.units(address(tok[i]));
             if (target[i] > held) {
@@ -140,6 +145,40 @@ contract AccumulationSleeveTest is Test {
         sleeve.setParams(_params(5, 1e18 + 1));
     }
 
+    function _partiallyRelease(uint256 remaining) private {
+        _deploy(0, 1e18);
+        uint256 budget = type(uint128).max;
+        _day(100e6, 100e6, budget);
+        _day(100e6, 100e6, budget);
+        _day(80e6, 100e6, budget);
+        assertEq(_planDay(100e6, 100e6, budget, 800e6)[0], 0);
+        sleeve.withdraw(address(tok[0]), sleeve.units(address(tok[0])) - remaining, address(this));
+    }
+
+    function test_reentry_counts_subgrain_release_residue_against_purchase_budget() public {
+        _partiallyRelease(10e18);
+        // The module skips trades at or below grain. Treat the old units as inventory
+        // when a fresh entry arrives, with 100 BUCK left for additions after the mark.
+        uint256[] memory target = _planDay(80e6, 100e6, 900e6, 800e6);
+        assertEq(target[0], 11.25e18);
+        assertEq(sleeve.value(), 800e6);
+        assertEq(sleeve.units(address(tok[0])), 10e18);
+        assertEq(tok[0].balanceOf(address(sleeve)), 10e18);
+    }
+
+    function test_release_larger_than_grain_keeps_its_sell_target_during_new_dip() public {
+        _partiallyRelease(11e18);
+        assertEq(_planDay(80e6, 100e6, 900e6, 800e6)[0], 0);
+        assertEq(sleeve.units(address(tok[0])), 11e18);
+    }
+
+    function test_held_release_residue_can_become_economic_again_without_reentry() public {
+        _partiallyRelease(7e18);
+        assertEq(_planDay(100e6, 100e6, type(uint128).max, 800e6)[0], 7e18);
+        assertEq(_planDay(120e6, 100e6, type(uint128).max, 800e6)[0], 0);
+        assertEq(sleeve.units(address(tok[0])), 7e18);
+    }
+
     function test_the_basket_alone_moves_units_and_exits_take_them_pro_rata() public {
         _deploy(1, 1e18);
         tok[0].mint(address(this), 10e18);
@@ -166,7 +205,7 @@ contract AccumulationSleeveTest is Test {
         prices[0] = 50e6;
         prices[1] = 100e6;
         uint256[] memory book = new uint256[](N);
-        sleeve.plan(prices, book, 0);
+        sleeve.plan(prices, book, 0, 0);
         assertEq(sleeve.observed(), observed);
         assertFalse(sleeve.due());
     }
