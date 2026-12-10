@@ -3411,7 +3411,7 @@ fund any entry spread, fees or BUCK discount.
 
 ** Work assignments and decision points
 
-- [ ] Contract task in progress: economic completion of a release. Cover
+- [X] Contract task completed: economic completion of a release. Cover
   an exactly-at-minimum residual, an above-minimum outstanding release
   and a new entry with real residual units. Verify deployed bytecode and
   size before reusing the new artifact in both EVMs.
@@ -3473,7 +3473,7 @@ Report both series independently in any successor study.
 Worker entry points: begin the core reconciliation in
 =alberta_buck/sim/basket_overlay.py:marks_and_core=,
 =basket_accumulate.py:Sleeve.targets=, =basket_facility.py:simulate_strategy=
-and =snapshot.py:core_inventory_frame=. The analytical sizing rule uses
+and =basket_machine.py:core_inventory_frame=. The analytical sizing rule uses
 a fixed reference quantity scaled by shares. The EVM sizes from the
 actual corresponding book value, which can drift in a full-range LP.
 Return one worked deposit, a multi-holder sequence at different marks,
@@ -3486,3 +3486,32 @@ matrix for those comparisons. The integration review should use both
 holder benchmarks (holding demurraging BUCK and holding the fixed recipe),
 settled cash flows and measured marginal keeper cost. Require evidence
 of extra value over matched passive exposure before promoting a signal.
+
+** Release verification checkpoint
+
+=e275d300= passes the executor's minimum BUCK trade size to its planner.
+A below-threshold remainder stays in custody and consumes credit. It can
+join a new eligible entry. If no entry intervenes and the remainder
+becomes economic again, the release can resume. An above-threshold
+holding remains committed to release even when pool depth prevents a
+large enough sale today. Existing deployed planner and module versions
+must be paired; their plan ABI changed together.
+
+A same-input pyrevm/WebEVM fixture produced five identical observations,
+including targets, holdings and mark. With a 900 BUCK cap, 10 TOKEN
+already worth 800 BUCK left room for a target of 11.25 TOKEN at 80
+BUCK/TOKEN. This example verifies the planner; its small difference
+would still be below the executor's minimum. The rebuilt browser worker
+contains the tested Foundry bytecode. Chromium started a new accumulation
+world at K=0.55 and observed the sleeve for two closes. The deployable
+upkeep compiled to 24,414 bytes (162 bytes of runtime size headroom).
+The larger tracing facet remains for research.
+
+=d82062bc= adds an optional minimum trade size in whole BUCK to the
+analytical model. The zero default preserves earlier studies. Unlike
+the wheel's dynamic grain and actual swap fills, the analytical grain
+is a supplied amount. A further test uses an actual eligible 900 BUCK
+addition after an 800 BUCK residue with an 800 BUCK minimum. Focused
+verification passed 11 Foundry and 30 Python/pyrevm tests. The browser
+two-close smoke verifies wiring and observations, while the five-step
+same-bytecode fixture specifically exercises the release decision.
