@@ -3554,3 +3554,20 @@ budget closes in Python and recurring wage-funded reserve refills after
 deliberate depletion in WebEVM. The corrected three-arm pyrevm replay
 uses =build/sim/citizen-ratio-funded-purse-20261210/manifest.json=
 with the final commit, source hashes, actual runtime and input hashes.
+
+For a financing example, assume K=0.5, 100 net BUCK retained in cash,
+no LP exposure, no prior lien, ample activated face and execution at
+par. Buying 100 BUCK of TOKEN with fresh issue leaves 100 cash, 100
+of TOKEN and 100 of debt, so equity remains 100. At those marks the
+ceiling is now 150 and there is at most 50 of additional principal
+room. This is an illustration of the campaign credit formula. The
+deposit itself does not execute those purchases, and low marks, fees,
+activation, face and market depth can reduce available room.
+
+For fair policy comparison, the passive extra-inventory arm should match
+the timed arm's capital budget and report actual time-weighted debt
+and TOKEN exposure. A passive arm funded to its maximum throughout
+would compare different risk exposures. A second diagnostic can replay
+the timed arm's aggregate daily principal path into the fixed commodity
+mix, using only information available by the prior close. That isolates
+commodity selection conditional on the same financing path.
