@@ -97,6 +97,7 @@ test("settings fund a local citizen and business economy", { skip, timeout: 360_
   assert.equal(await arrivals.getAttribute("placeholder"), "180");
   await page.getByRole("button", { name: "Use 1,000 per investor or debtor" }).click();
   assert.equal(await citizens.inputValue(), "1000");
+  assert.equal(await arrivals.getAttribute("placeholder"), "18000");
   await arrivals.fill("365.25");
   await page.getByLabel("Opening operating capital (USD)", { exact: true }).fill("450000");
   await page.getByLabel("ticks per day", { exact: true }).selectOption("1");

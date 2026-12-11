@@ -268,7 +268,7 @@ export class SavingsWorld {
     const fills = [];
     for (let k = 0; k < this.ticksPerDay; k++) {
       for (const a of this.cast) await a.act(w, d, k);
-      if (!k && this.operatingSettings) {
+      if (!k && this.operatingSettings && d >= this.operatingSettings.startDay) {
         if (!this.operatingEconomy) {
           // Use the opening investor and debtor wallets. Retirees enter as
           // investors and the optional featured household is a distinct debtor.
@@ -327,7 +327,7 @@ export class SavingsWorld {
       shk_bought_usd: this.shock.boughtUsd, shk_sold_usd: this.shock.soldUsd, shk_active: this.shock.active,
       wh_turns: this.keeper.turns, wh_work: Number(this.keeper.work), wh_settled: this.keeper.settled,
     };
-    if (this.operatingEconomy) frame.operating_economy = await this.operatingEconomy.frame(w);
+    if (this.operatingEconomy) frame.operating_economy = await this.operatingEconomy.frame(w, day);
     if (w.lending) {
       const inventory = await Promise.all(w.tokens.map(async (_, i) => {
         const [idle, lent, recoverable, amm] = (await s.call(b, "constituentInventory", [BigInt(i)])).map(String);

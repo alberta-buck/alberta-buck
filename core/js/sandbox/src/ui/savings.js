@@ -15,6 +15,7 @@ import { LocalLink } from "../savings/local-link.js";
 import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
 import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
+import { defaultCitizenArrivalRate } from "../../../src/agents/operating-economy.js";
 import { householdStatementView } from "../../../dashboard/src/household-statement.js";
 import { MAX_DEVIATION_BP, Saver } from "../savings/wallet.js";
 import { annualizedSavings, channels, chooseIndex, compact, dateOf, deviationBp, equityWorth, newSid, prices,
@@ -187,8 +188,10 @@ export function mountSavings(ctx) {
   const capitalIn = h("input", { type: "number", min: 1, max: 100000000, step: 1, placeholder: "$50 per citizen",
     "aria-label": "Opening operating capital (USD)" });
   function drawCitizenArrivalDefault() {
-    const rate = citizensIn.valueAsNumber > 0
-      ? 10 * (Number(householdSelects.investor_rate.value) + Number(householdSelects.debtor_rate.value)) : 0;
+    const rate = defaultCitizenArrivalRate(citizensIn.valueAsNumber || 0, {
+      investor_rate: Number(householdSelects.investor_rate.value),
+      debtor_rate: Number(householdSelects.debtor_rate.value),
+    });
     citizenArrivalsIn.placeholder = String(rate);
   }
   citizensIn.addEventListener("input", drawCitizenArrivalDefault);
@@ -203,9 +206,9 @@ export function mountSavings(ctx) {
       priceField("Opening operating capital (USD)", capitalIn),
       h("button", { type: "button", onclick: () => { citizensIn.value = "1000"; drawCitizenArrivalDefault(); } },
         "Use 1,000 per investor or debtor")),
-    h("p", { class: "hint" }, "With opening citizens, blank arrivals use ten times the combined investor and debtor "
-      + "arrival rates. Enter zero for no arrivals. "
-      + "Blank capital provides $50 USDC for each opening citizen."));
+    h("p", { class: "hint" }, "Blank arrivals use the citizen multiplier above times the combined investor and debtor "
+      + "arrival rates. Enter zero for no arrivals. Blank capital provides $50 USDC per opening citizen. "
+      + "New citizens bring the same starting amount per person."));
   const worldLink = h("code", { class: "wrap" });
   const newWorldHint = h("p", { class: "hint" });
   const worldSettings = h("details", {});
@@ -1047,6 +1050,8 @@ export function mountSavings(ctx) {
       ["Citizen short-term spending target", "citizen_short_target_buck", buckAmount],
       ["Citizen mid-term savings", "citizen_mid_buck", buckAmount],
       ["Citizen mid-term savings target", "citizen_mid_target_buck", buckAmount],
+      ["Mid-term savings shortfall", "citizen_mid_shortfall_buck", buckAmount],
+      ["Days of spending in mid-term savings", "citizen_mid_days_of_spending", count],
       ["Business BUCK", "business_buck", buckAmount],
       ["USDC reserves", "banked_usdc", usdAmount],
       ["BUCK awaiting deposit", "pending_savings_buck", buckAmount],
@@ -1056,6 +1061,10 @@ export function mountSavings(ctx) {
       ["USDC received from BUCK sales", "sold_usdc", usdAmount],
       ["Payroll", "payroll_buck", buckAmount],
       ["Citizen spending", "spending_buck", buckAmount],
+      ["Unmet spending target", "spending_gap_buck", buckAmount],
+      ["Payroll less spending", "citizen_net_saving_buck", buckAmount],
+      ["Payroll transferred to mid-term savings", "reserve_refill_buck", buckAmount],
+      ["Mid-term savings released", "reserve_release_buck", buckAmount],
       ["Supplier payments", "supplier_buck", buckAmount],
       ["Basket contributions (USD)", "basket_usdc", usdAmount],
     ]));

@@ -275,7 +275,7 @@ export function installHouseholdOps(world) {
     const dep = await s.call(basket, "deposits", [rid]);
     const shares = world.basketKind === "machine" ? (await s.call(basket, "holdings", [rid]))[0] : 0n;
     world.receipts += 1;
-    return { rid, principal: dep[0], shares, refusals };
+    return { rid, principal: dep[0], amount: dep[1], shares, refusals };
   };
   // Mirrors equilibrium_agents._impact_cap: the input that moves a constant-product pool at most `bp`.
   const impactCap = (reserve, bp) => bp <= 0 || reserve <= 0n ? 0n

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { getAddress, parseEventLogs } from "viem";
 import { loadAnyArtifact, artifactsAvailable, repoRoot, nodeWebevmSession } from "../src/nodefs.js";
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
+import { operatingSettings } from "../src/agents/operating-economy.js";
 import { row } from "../sandbox/src/savings/model.js";
 
 let identity;
@@ -228,7 +229,16 @@ test("the local world runs the campaign's accumulation sleeve within the EVM cod
   assert.equal(await call(sleeve, "observed"), observed + 1n);
 });
 
-test("funded operating wallets settle successive payrolls and report their net market demand", { skip }, async () => {
+test("implied citizen arrival rate uses the configured multiplier", () => {
+  const pop = { debtor_rate: 6, investor_rate: 30 };
+  assert.equal(operatingSettings({}, pop).annualMicros, 360_000_000n);
+  const sets = { "scenario.citizens_per_household": "100", "scenario.operating_start_day": "2" };
+  assert.equal(operatingSettings(sets, pop).annualMicros, 3_600_000_000n);
+  assert.equal(operatingSettings(sets, pop).startDay, 2);
+  assert.equal(operatingSettings({ ...sets, "scenario.citizen_arrival_rate": 0 }, pop).annualMicros, 0n);
+});
+
+test("funded operating wallets settle accrued payroll and refill depleted reserves from wages", { skip }, async () => {
   const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
   const prices = existsSync(pricesPath) ? JSON.parse(readFileSync(pricesPath, "utf8")) : null;
   const world = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, prices,
@@ -246,17 +256,34 @@ test("funded operating wallets settle successive payrolls and report their net m
     } });
   await world.boot();
   const frames = [];
-  for (let day = 0; day <= 14; day++) {
+  for (let day = 0; day <= 28; day++) {
+    if ([5, 12, 19].includes(day)) {
+      // Move the liquid reserve and its unused fiat to a firm. All funds
+      // remain inside the economy, but the reserve must now rely on wages.
+      const op = world.operatingEconomy;
+      const w = world.world;
+      for (const token of [w.buck, w.usdc]) {
+        const owned = await op.balance(w, op.midTerm, token);
+        const amount = token === w.buck ? owned * 9999n / 10_000n : owned;
+        if (amount) await w.netMarket.execute(op.midTerm, token, "transfer", [op.businesses[0].wallet.address, amount]);
+      }
+    }
     const frame = (await world.step()).operating_economy;
     assert.equal(frame.initial_citizens, 2000);
-    assert.equal(frame.arrived_citizens, day >= 10 ? 1 : 0);
-    assert.equal(frame.citizens, day >= 10 ? 2001 : 2000);
-    assert.equal(frame.entrant_usdc, day >= 10 ? "250000000" : "0");
+    assert.equal(frame.arrived_citizens, Math.floor(day / 10));
+    assert.equal(frame.citizens, 2000 + Math.floor(day / 10));
+    assert.equal(BigInt(frame.entrant_usdc), 250_000_000n * BigInt(Math.floor(day / 10)));
     assert.equal(BigInt(frame.opening_usdc) + BigInt(frame.entrant_usdc)
       + BigInt(frame.sold_usdc) - BigInt(frame.bought_usdc), BigInt(frame.banked_usdc));
     assert.ok(BigInt(frame.business_buck) > 0n && BigInt(frame.citizen_buck) > 0n);
     assert.equal(BigInt(frame.citizen_buck), BigInt(frame.citizen_short_buck) + BigInt(frame.citizen_mid_buck));
     assert.equal(frame.business_cohorts.length, 3);
+    assert.equal(BigInt(frame.payroll_accrual_buck) - BigInt(frame.payroll_buck), BigInt(frame.payroll_accrued_unpaid_buck));
+    if (day < 6) assert.equal(frame.payroll_buck, "0");
+    const flow = frame.daily_flows;
+    assert.equal(BigInt(flow.spending_buck) + BigInt(flow.spending_gap_buck), BigInt(flow.planned_spending_buck));
+    assert.ok(BigInt(flow.reserve_refill_buck) <= BigInt(flow.payroll_buck) * 7n / 100n);
+    assert.ok(BigInt(flow.reserve_funded_spending_buck) <= BigInt(flow.reserve_release_buck));
     frames.push(frame);
   }
   const [open, close] = [frames[0], frames.at(-1)];
@@ -266,6 +293,7 @@ test("funded operating wallets settle successive payrolls and report their net m
   assert.ok(BigInt(close.supplier_buck) > BigInt(open.supplier_buck));
   assert.ok(BigInt(close.basket_usdc) > 0n || BigInt(close.pending_savings_buck) > 0n);
   assert.ok(world.operatingEconomy.receipts.length > 0, "some long-term saving is deposited into the basket");
+  assert.ok(frames.filter((frame) => BigInt(frame.daily_flows.reserve_refill_buck) > 0n).length >= 2);
 });
 
 test("ordinary citizens hold separate spending and reserve balances on WebEVM", { skip }, async () => {
@@ -288,7 +316,8 @@ test("ordinary citizens hold separate spending and reserve balances on WebEVM", 
   assert.equal(frame.opening_usdc, "500000000");
   assert.equal(frame.entrant_usdc, "0");
   assert.ok(BigInt(frame.citizen_short_buck) > 0n && BigInt(frame.citizen_mid_buck) > 0n);
-  assert.ok(BigInt(frame.spending_buck) > 0n && BigInt(frame.payroll_buck) > 0n);
+  assert.ok(BigInt(frame.spending_buck) > 0n && BigInt(frame.funded_cash_spent_buck) > 0n);
+  assert.equal(frame.payroll_buck, "0");
   assert.equal(world.operatingEconomy.receipts.length, 0);
 });
 
@@ -300,6 +329,7 @@ test("a citizen population can grow from an empty opening cohort on WebEVM", { s
     sets: {
       "scenario.ticks_per_day": "1", "scenario.borrower": "",
       "scenario.citizens_per_household": 0, "scenario.citizen_arrival_rate": 365.25,
+      "scenario.operating_start_day": 1,
       "agents.HouseholdPopulationAgent.initial_debtors": 0,
       "agents.HouseholdPopulationAgent.initial_savers": 0,
       "agents.HouseholdPopulationAgent.initial_investors": 0,
@@ -308,6 +338,7 @@ test("a citizen population can grow from an empty opening cohort on WebEVM", { s
       "agents.HouseholdPopulationAgent.investor_rate": 0,
     } });
   await world.boot();
+  assert.equal((await world.step()).operating_economy, undefined);
   const open = (await world.step()).operating_economy;
   assert.equal(open.citizens, 0);
   assert.equal(open.opening_usdc, "0");
