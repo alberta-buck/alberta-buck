@@ -3571,3 +3571,38 @@ would compare different risk exposures. A second diagnostic can replay
 the timed arm's aggregate daily principal path into the fixed commodity
 mix, using only information available by the prior close. That isolates
 commodity selection conditional on the same financing path.
+
+** Completed funded-purse replay
+
+All three pyrevm arms completed 56 closes, including 48 treatment
+closes following eight identical opening closes. Reference prices match
+daily. On every treated date the two equal-capital arms have identical
+operating BUCK stock, actual payroll, expenditures, reserve refills and
+external funding. Each arm reconciles USDC sources and uses, wages
+accrued less wages paid, and actual spending against planned spending.
+
+| Citizens per household | Opening USDC | Final citizens | Liquid BUCK at close | Median liquid stock / supply | Paid payroll BUCK | Spending BUCK | Mean abs BVIB error |
+|------------------------+--------------+----------------+----------------------+----------------------------+-------------------+---------------+---------------------|
+| 10 | 100,000 | 407 | 23,869 | 0.0878% | 8,701 | 9,456 | 2.148% |
+| 100 | 100,000 | 4,070 | 23,869 | 0.0878% | 8,701 | 9,456 | 2.148% |
+| 100 | 1,000,000 | 4,070 | 238,681 | 0.8721% | 87,013 | 94,562 | 2.137% |
+
+All planned consumption settled over the window, including the seven
+previously affected dates. Closing payroll arrears were zero and the
+mid-term reserve held 44.99 days of spending in each arm. Earned income
+and planned use of funded cash both contributed. The 10:1 arm used
+2,166 BUCK of its funded working allowance. Its wage-funded mid-term
+refills totaled 142 BUCK. The reserve level therefore includes opening
+capital and should not be read as sustained saving from wages alone.
+
+The matched replay fixed arrivals at 1 and 10 per day respectively for
+exact aggregate entrant-funding comparisons. Buying and spending use
+six shared wallets. Given identical funding, simply subdividing the
+population has no financial effect here. A tenfold increase in funded
+payroll and reserve capital moved mean absolute parity error by only
+~1 basis point on this single short path. Keep the population ratio
+configurable, retain 10 as the baseline, and test the operating sector's
+size, reserve preferences and return of firm earnings on longer paths.
+Results: =build/sim/citizen-ratio-funded-purse-20261210/results.txt=.
+Both Chromium settings regressions passed after building the final
+worker (accumulation sleeve startup and funded operating economy).
