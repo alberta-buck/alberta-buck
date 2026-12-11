@@ -3415,7 +3415,7 @@ fund any entry spread, fees or BUCK discount.
   an exactly-at-minimum residual, an above-minimum outstanding release
   and a new entry with real residual units. Verify deployed bytecode and
   size before reusing the new artifact in both EVMs.
-- [ ] Community task in progress: align both agent implementations,
+- [X] Community implementation completed: align both agent implementations,
   correct pay-cycle expenditure and route actual income to refill
   depleted reserves. Make the selected citizen ratio govern implied
   arrivals and retain the explicit annual-rate override.
@@ -3515,3 +3515,42 @@ addition after an 800 BUCK residue with an 800 BUCK minimum. Focused
 verification passed 11 Foundry and 30 Python/pyrevm tests. The browser
 two-close smoke verifies wiring and observations, while the five-step
 same-bytecode fixture specifically exercises the release decision.
+
+The operating model quotes a BUCK wage budget as a fixed fraction of
+opening-plus-entrant USD funding, using the common six-decimal scale.
+Actual conversions use the pool. For a future calibration specify
+whether wages and expenses are contracted in BUCK, USD or a commodity
+index over time. Calibrate the ratios of accrued annual payroll,
+realized sales and liquid operating BUCK to supply independently of
+the representative headcount. A larger nominal population at a fixed
+aggregate payroll cannot by itself create larger ongoing balances.
+
+** Short-run community qualification checkpoint
+
+Three matched 56-close pyrevm runs (48 treated closes) are recorded in
+=build/sim/citizen-ratio-20261210=. At equal aggregate capital,
+increasing opening citizens 360 → 3,600 and arrivals 1 → 10/day
+produced identical operating balances and payroll in these aggregated
+wallets. At equal capital per citizen, the tenfold larger community
+held about ten times as much BUCK. This first iteration also exposed
+a pay-cycle accounting defect: planned purchases were missed on seven
+dates while the short-term wallet held roughly 14 days' cash and the
+mid-term wallet held 45 days. The seven-day opening authority expired
+before the first full four-week payroll cycle. Retain this replay as
+the regression case; use the corrected result to assess the budget.
+
+=515708c6= implements a finite, funded 14-day working purse usable over
+the full pay cycle, then actual emergency draws as required. Both agents
+accrue each firm's payroll daily and carry unpaid amounts forward.
+Spending draws first on realized wage allocation. The 90% spending,
+7% mid-term refill and 3% long-term allocation are pilot assumptions.
+The savings transfers are limited to funded surplus. The cumulative
+working allowance can increase only with external capital; using it
+does not mint BUCK or reset the allowance on payday. Both implementations
+record unmet spending, funded contributions and actual transfers.
+
+Four Python tests and four WebEVM tests passed, including 56 staggered
+budget closes in Python and recurring wage-funded reserve refills after
+deliberate depletion in WebEVM. The corrected three-arm pyrevm replay
+uses =build/sim/citizen-ratio-funded-purse-20261210/manifest.json=
+with the final commit, source hashes, actual runtime and input hashes.
