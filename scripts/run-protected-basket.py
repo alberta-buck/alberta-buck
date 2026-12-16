@@ -251,8 +251,14 @@ def replay(args):
     days = args.days
     if args.focused and (not timed or days == 1825):
         raise ValueError("the focused keeper fixture is for timed qualification only")
+    if args.compact_households and (args.focused or days == 1825):
+        raise ValueError("the compact cast is for the short household qualification only")
     overrides = [*protected["settings"], f"scenario.seed={args.seed}", f"scenario.days={days}",
                  f"machine.protected_sleeve={str(timed).lower()}"]
+    if args.compact_households:
+        household = "agents.HouseholdPopulationAgent"
+        overrides += [f"{household}.initial_debtors=2", f"{household}.initial_savers=2",
+                      f"{household}.initial_investors=12"]
     exp = experiment.load(pins / "experiment.toml", sets=overrides)
     scenario = experiment.build(exp)
     scenario.csv_files = [str(pins / name) for name in protected["files"]]
@@ -305,6 +311,7 @@ def replay(args):
                     reason = custom_error_name(d.basket.abi, SimpleNamespace(data=d.chain.last_revert_data))
                     write(dict(day=getattr(d.chain, "sim_day", None), event="BasketOperationRefused",
                                operation=operation.fn_name, args=values, reason=reason or d.chain.last_revert_reason,
+                               member=getattr(actor, "member", None), selector=reason,
                                actor=type(actor).__name__, hash=receipt["transactionHash"].hex(), gas=gas))
                 for log in receipt["logs"]:
                     if log["address"] != d.basket.address or not log["topics"] or log["topics"][0] not in watched:
@@ -414,6 +421,7 @@ def main():
     arm.add_argument("--seed", type=int, choices=SEEDS, default=SEEDS[0])
     arm.add_argument("--days", type=int, default=1825, choices=range(12, 1826), metavar="12–1825")
     arm.add_argument("--focused", action="store_true", help="qualify timed fills with one funded price maker")
+    arm.add_argument("--compact-households", action="store_true", help="use 16 households in a short qualification")
     arm.set_defaults(operation=replay)
     args = parser.parse_args()
     args.operation(args)

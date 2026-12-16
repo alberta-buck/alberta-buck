@@ -139,6 +139,22 @@ class NetBasketOps:
         block, address, shares, basis = self._snapshot(owner, token_id)
         return BasketDepositPlan(block, address, token_id, amount, minimum_shares, shares, basis)
 
+    def preview_deposit(self, owner, amount, *, token_id=0):
+        """Simulate an owned BUCK deposit including its actual settlement costs."""
+        if type(amount) is not int or not 0 < amount <= MAX_UINT256:
+            raise ValueError("positive basket deposit required")
+        block, address, _, _ = self._snapshot(owner, token_id)
+        if token_id:
+            method, args = "increasePosition", [token_id, self.buck.address, amount, amount, 1]
+        else:
+            method, args = "depositWithShares", [self.buck.address, amount, 1]
+        raw = self.simulate(address, self.basket, method, args, block)
+        position_id, received, shares = self.chain.w3.codec.decode(["uint256"] * 3, bytes(raw))
+        if (not position_id or token_id and position_id != token_id or received != amount or not shares
+                or block != self.chain.w3.eth.block_number):
+            raise ValueError("basket deposit preview changed position or amount")
+        return shares
+
     def prepare_redemption(self, owner, token_id, shares, minimum_buck):
         if any(type(v) is not int or not 0 < v <= MAX_UINT256 for v in (token_id, shares, minimum_buck)):
             raise ValueError("positive basket redemption/cash bound required")

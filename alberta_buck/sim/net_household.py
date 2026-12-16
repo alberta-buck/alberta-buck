@@ -1256,9 +1256,15 @@ class HouseholdRefinance:
         a, f = self.agent, self.flow
         p = f["plan"]
         amount = min(wanted, _exportable(d.buck.functions.balanceOf(a.address).call(), p.reserve_floor))
-        # Priced as the basket prices a deposit (high marks, less its charge), not its TWAP share price.
         ops = _basket_ops(d)
-        expected = ops.quote_deposit_shares(amount) if amount else 0
+        expected = 0
+        if amount:
+            # Protected backing executes an exact-output recipe before issuing shares. Simulate the
+            # holder's real transaction so its minimum reflects those live acquisition costs.
+            if getattr(d, "protected_core", False):
+                expected = ops.preview_deposit(a.address, amount, token_id=p.position_id)
+            else:
+                expected = ops.quote_deposit_shares(amount)
         minimum = expected * (10_000 - p.slippage_bp) // 10_000
         if not minimum:
             f["phase"], f["retained"] = "complete", True
