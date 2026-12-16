@@ -197,7 +197,8 @@ def _eqsave_frame(d, ctr) -> dict:
         if canonical:
             raise
         pass
-    if getattr(d, "equity_machine", False):
+    protected = getattr(d, "protected_core", False)
+    if getattr(d, "equity_machine", False) and not protected:
         from alberta_buck.sim.basket_machine import targets_bp
         try:
             f["eq_lean"] = targets_bp(d)
@@ -209,9 +210,15 @@ def _eqsave_frame(d, ctr) -> dict:
     if getattr(d, "accumulation_sleeve", None) is not None:
         from alberta_buck.sim.basket_machine import sleeve_frame
         f["basket_sleeve"] = sleeve_frame(d)
-    if getattr(d, "protected_core", False):
+    if protected:
         from alberta_buck.sim.basket_machine import protected_core_frame
-        f["protected_core"] = protected_core_frame(d, f.get("basket_sleeve"))
+        core = f["protected_core"] = protected_core_frame(d, f.get("basket_sleeve"))
+        if p_low:
+            values = [int(row["expected_units"]) * price // 10**decimals
+                      for row, price, decimals in zip(core["tokens"], p_low, d.dec, strict=True)]
+            total = sum(values)
+            if total:
+                f["eq_lean"] = [round(value * 10_000 / total) for value in values]
     if ("basket_sleeve" in f or "protected_core" in f or getattr(d, "record_core_inventory", False)) and "eq_idle" in f:
         from alberta_buck.sim.basket_machine import core_inventory_frame
         f["eq_native_inventory"] = core_inventory_frame(d, f["eq_idle"], f.get("basket_sleeve"), f.get("protected_core"))
