@@ -192,13 +192,15 @@ contract BasketExitFacet is BuckBasketEquityStorage {
         private returns (uint256 pay, uint256 left)
     {
         uint256 S = totalShares;
-        uint256 fWad = (out - out * eq.exitFeeBp / 10000) * 1e18 / S;
+        bool protectedCore = ProtectedBasketCore.enabled();
+        uint256 feeShares = protectedCore && out == S ? 0 : out * eq.exitFeeBp / 10000;
+        uint256 fWad = (out - feeShares) * 1e18 / S;
         uint256 eLow = _equityS(sn, MARK_LOW);
         uint256 value = eLow * fWad / 1e18;
         if (value == 0) revert Underwater();
         pay = value * (1e18 - _chargeBuck(sn.k)) / 1e18;
 
-        if (ProtectedBasketCore.enabled()) {
+        if (protectedCore) {
             ProtectedBasketCore.state().subscribed -= releasedSubscription;
             return _exitInKind(out, fWad, sn, to, inKind, openingShortfall);
         }
