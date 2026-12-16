@@ -296,13 +296,13 @@ test("funded operating wallets settle accrued payroll and refill depleted reserv
   assert.ok(frames.filter((frame) => BigInt(frame.daily_flows.reserve_refill_buck) > 0n).length >= 2);
 });
 
-test("ordinary citizens hold separate spending and reserve balances on WebEVM", { skip }, async () => {
+for (const reserve of ["BUCK", "USDC"]) test(`ordinary citizens keep ${reserve} reserves on WebEVM`, { skip }, async () => {
   const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
   const prices = existsSync(pricesPath) ? JSON.parse(readFileSync(pricesPath, "utf8")) : null;
   const world = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, prices,
     urArtifact: JSON.parse(readFileSync(urPath, "utf8")),
     sets: {
-      "scenario.ticks_per_day": "1", "scenario.borrower": "",
+      "scenario.operating_reserve_currency": reserve, "scenario.ticks_per_day": "1", "scenario.borrower": "",
       "agents.HouseholdPopulationAgent.initial_debtors": 0,
       "agents.HouseholdPopulationAgent.initial_savers": 1,
       "agents.HouseholdPopulationAgent.initial_investors": 1,
@@ -315,7 +315,14 @@ test("ordinary citizens hold separate spending and reserve balances on WebEVM", 
   assert.equal(frame.citizens, 10);
   assert.equal(frame.opening_usdc, "500000000");
   assert.equal(frame.entrant_usdc, "0");
-  assert.ok(BigInt(frame.citizen_short_buck) > 0n && BigInt(frame.citizen_mid_buck) > 0n);
+  assert.equal(frame.reserve_currency, reserve);
+  assert.ok(BigInt(frame.citizen_mid_reserve_buck_equivalent) > 0n);
+  if (reserve === "USDC") {
+    assert.equal(frame.citizen_mid_buck, "0");
+    assert.ok(BigInt(frame.bought_usdc) > 0n && BigInt(frame.sold_usdc) > 0n);
+  } else {
+    assert.ok(BigInt(frame.citizen_short_buck) > 0n && BigInt(frame.citizen_mid_buck) > 0n);
+  }
   assert.ok(BigInt(frame.spending_buck) > 0n && BigInt(frame.funded_cash_spent_buck) > 0n);
   assert.equal(frame.payroll_buck, "0");
   assert.equal(world.operatingEconomy.receipts.length, 0);

@@ -35,13 +35,15 @@ export function operatingSettings(sets, population) {
   if (!Number.isSafeInteger(startDay) || startDay < 0) {
     throw new Error("The operating economy start day must be a nonnegative integer");
   }
+  const reserveCurrency = sets["scenario.operating_reserve_currency"] ?? "BUCK";
+  if (!["BUCK", "USDC"].includes(reserveCurrency)) throw new Error("Operating reserves must use BUCK or USDC");
   const setting = sets["scenario.operating_capital_usd"];
-  if (setting === undefined || setting === "") return { perHousehold, annualMicros, startDay };
+  if (setting === undefined || setting === "") return { perHousehold, annualMicros, reserveCurrency, startDay };
   const usd = Number(setting);
   if (!Number.isFinite(usd) || usd < 1 || usd > 100_000_000) {
     throw new Error("Opening operating capital must be between 1 and 100,000,000 USD");
   }
-  return { perHousehold, annualMicros, startDay, capital: BigInt(Math.round(usd * Number(USD))) };
+  return { perHousehold, annualMicros, reserveCurrency, startDay, capital: BigInt(Math.round(usd * Number(USD))) };
 }
 
 // Businesses differ in capital share, reserve duration and settlement cadence.
@@ -71,6 +73,7 @@ export class OperatingEconomy {
     this.initialCitizens = settings.perHousehold * householdCount;
     this.annualMicros = settings.annualMicros;
     this.startDay = settings.startDay;
+    this.reserveCurrency = settings.reserveCurrency;
     this.arrived = 0;
     this.businesses = BUSINESSES.map((firm) => ({ ...firm, wageDue: 0n, wageArrears: 0n }));
     this.opening = settings.capital ?? BigInt(this.initialCitizens) * DEFAULT_CITIZEN_CAPITAL;
@@ -142,7 +145,11 @@ export class OperatingEconomy {
   async transfer(world, from, to, requested, tag) {
     if (requested === 0n) return 0n;
     // Leave one basis point in the wallet for accrual before mining.
-    const available = await this.balance(world, from);
+    let available = await this.balance(world, from);
+    if (this.reserveCurrency === "USDC" && available < requested * BP / 9999n + 1n) {
+      await this.reserve(world, from, requested * 101n / 100n + 2n);
+      available = await this.balance(world, from);
+    }
     const amount = min(requested, available * 9999n / BP);
     if (amount === 0n) return 0n;
     const receipt = await world.netMarket.execute(from, world.buck, "transfer", [to.address, amount],
@@ -185,7 +192,9 @@ export class OperatingEconomy {
       const invoice = this.fundedCapital * firm.capitalBp / (BP * 730n);
       firm.wageDue += wage;
       this.flows.payroll_accrual_buck += wage;
-      await this.reserve(world, firm.wallet, (wage + invoice) * BigInt(firm.reserveDays) + firm.wageArrears);
+      if (this.reserveCurrency === "BUCK") {
+        await this.reserve(world, firm.wallet, (wage + invoice) * BigInt(firm.reserveDays) + firm.wageArrears);
+      }
       if ((elapsed + 1) % firm.payDays === 0) {
         const paid = await this.transfer(world, firm.wallet, this.citizen, firm.wageDue, "payroll");
         wages += paid;
@@ -196,14 +205,27 @@ export class OperatingEconomy {
       this.flows.supplier_buck += await this.transfer(world, firm.wallet, vendor.wallet, invoice, "supplier");
     }
     this.flows.payroll_buck += wages;
-    if (!elapsed) {
+    if (!elapsed && this.reserveCurrency === "BUCK") {
       await this.reserve(world, this.citizen, this.shortTarget);
       await this.reserve(world, this.midTerm, this.midTarget);
     }
     await this.citizenBudget(world, wages);
-    await this.reserve(world, this.citizen, this.shortTarget);
-    await this.reserve(world, this.midTerm, this.midTarget);
+    if (this.reserveCurrency === "BUCK") {
+      await this.reserve(world, this.citizen, this.shortTarget);
+      await this.reserve(world, this.midTerm, this.midTarget);
+    } else {
+      for (const wallet of [...this.businesses.map((firm) => firm.wallet), this.citizen, this.midTerm]) {
+        await this.reserve(world, wallet, 0n);
+      }
+    }
     if (elapsed % 14 === 0) await this.invest(world);
+  }
+
+  async operatingBalance(world, wallet) {
+    const buck = await this.balance(world, wallet);
+    if (this.reserveCurrency === "BUCK") return buck;
+    const price = await world.spotUB();
+    return buck + (price ? await this.balance(world, wallet, world.usdc) * USD / price : 0n);
   }
 
   async citizenBudget(world, wages) {
@@ -213,7 +235,7 @@ export class OperatingEconomy {
     this.earnedSpendingBudget = min(this.earnedSpendingBudget + earned, MAX_PAY_DAYS * spending);
     // The cumulative allowance grows only with external funding and is used once.
     const workingCash = max(0n, shortTarget - this.flows.funded_cash_spent_buck);
-    const held = await this.balance(world, this.citizen);
+    const held = await this.operatingBalance(world, this.citizen);
     // A reserve draw can authorize only today's purchases.
     const need = max(0n, spending - min(held, this.earnedSpendingBudget + workingCash));
     const draw = need > 0n
@@ -236,9 +258,9 @@ export class OperatingEconomy {
     this.flows.reserve_release_buck += draw;
     this.flows.reserve_funded_spending_buck += paid - earnedUsed - workingUsed;
 
-    const surplus = max(0n, await this.balance(world, this.citizen) - shortTarget);
+    const surplus = max(0n, await this.operatingBalance(world, this.citizen) - shortTarget);
     if (surplus && wages) {
-      const midGap = max(0n, this.midTarget - await this.balance(world, this.midTerm));
+      const midGap = max(0n, this.midTarget - await this.operatingBalance(world, this.midTerm));
       const refill = await this.transfer(world, this.citizen, this.midTerm,
         min(surplus, min(midGap, wages * MID_REFILL_BP / BP)), "reserve-refill");
       this.flows.reserve_refill_buck += refill;
@@ -271,8 +293,11 @@ export class OperatingEconomy {
     const spending = this.dailySpending;
     const daily = Object.fromEntries(Object.entries(this.flows).map(([key, value]) =>
       [key, String(value - this.priorFlows[key])]));
+    const midReserve = this.reserveCurrency === "USDC" ? await this.operatingBalance(world, this.midTerm) : mid.buck;
     daily.opening_usdc = String(day === this.startDay ? this.opening : 0n);
     return {
+      reserve_currency: this.reserveCurrency,
+      citizen_mid_reserve_buck_equivalent: String(midReserve),
       citizens: this.citizens,
       initial_citizens: this.initialCitizens,
       arrived_citizens: this.arrived,
@@ -284,8 +309,8 @@ export class OperatingEconomy {
       citizen_daily_spending_target_buck: String(spending),
       citizen_short_target_buck: String(this.shortTarget),
       citizen_mid_target_buck: String(this.midTarget),
-      citizen_mid_shortfall_buck: String(max(0n, this.midTarget - mid.buck)),
-      citizen_mid_days_of_spending: spending ? Number(mid.buck * 100n / spending) / 100 : null,
+      citizen_mid_shortfall_buck: String(max(0n, this.midTarget - midReserve)),
+      citizen_mid_days_of_spending: spending ? Number(midReserve * 100n / spending) / 100 : null,
       citizen_net_saving_buck: String(this.flows.payroll_buck - this.flows.spending_buck),
       payroll_accrued_unpaid_buck: String(this.businesses.reduce((sum, firm) => sum + firm.wageDue, 0n)),
       payroll_arrears_buck: String(this.businesses.reduce((sum, firm) => sum + firm.wageArrears, 0n)),

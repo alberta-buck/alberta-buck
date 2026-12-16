@@ -36,6 +36,7 @@ class OperatingSettings:
     annual_micros: int
     opening_usdc: int
     start_day: int
+    reserve_currency: str = "BUCK"
 
 
 def operating_settings(settings, populations):
@@ -67,7 +68,10 @@ def operating_settings(settings, populations):
         if not math.isfinite(capital) or not 1 <= capital <= 100_000_000:
             raise ValueError("scenario.operating_capital_usd must be between 1 and 100,000,000 USD")
         capital = math.floor(capital * USD + 0.5)
-    return OperatingSettings(opening, annual_micros, capital, start_day)
+    reserve = settings.get("operating_reserve_currency", "BUCK")
+    if reserve not in ("BUCK", "USDC"):
+        raise ValueError("scenario.operating_reserve_currency must be BUCK or USDC")
+    return OperatingSettings(opening, annual_micros, capital, start_day, reserve)
 
 
 class OperatingEconomy(Agent):
@@ -154,6 +158,9 @@ class OperatingEconomy(Agent):
     def _transfer(self, d, sender, recipient, requested, tag):
         if not requested:
             return 0
+        if self.settings.reserve_currency == "USDC" and self._balance(d, sender) < requested * BP // 9999 + 1:
+            # Pay through the same BUCK market from funded cash; allow for fill costs.
+            self._reserve(d, sender, requested * 101 // 100 + 2)
         # Leave one basis point in the sending account for execution-time demurrage.
         amount = min(requested, self._balance(d, sender) * 9999 // BP)
         if not amount:
@@ -223,7 +230,8 @@ class OperatingEconomy(Agent):
             invoice = self.capital * share // (BP * 730)
             self.wages_due[i] += wage
             self.flows["payroll_accrual_buck"] += wage
-            self._reserve(d, firm, (wage + invoice) * reserve_days + self.wage_arrears[i])
+            if self.settings.reserve_currency == "BUCK":
+                self._reserve(d, firm, (wage + invoice) * reserve_days + self.wage_arrears[i])
             if (elapsed + 1) % pay_days == 0:
                 paid = self._transfer(d, firm, self.citizen, self.wages_due[i], "payroll")
                 wages += paid
@@ -233,14 +241,26 @@ class OperatingEconomy(Agent):
             self.flows["supplier_buck"] += self._transfer(d, firm, vendor, invoice, "supplier")
         self.flows["payroll_buck"] += wages
         spending = self.daily_spending
-        if elapsed == 0:
+        if elapsed == 0 and self.settings.reserve_currency == "BUCK":
             self._reserve(d, self.citizen, spending * 14)
             self._reserve(d, self.mid_term, spending * 45)
         self._citizen_budget(d, spending, wages)
-        self._reserve(d, self.citizen, spending * 14)
-        self._reserve(d, self.mid_term, spending * 45)
+        if self.settings.reserve_currency == "BUCK":
+            self._reserve(d, self.citizen, spending * 14)
+            self._reserve(d, self.mid_term, spending * 45)
+        else:
+            for wallet in (*self.firms, self.citizen, self.mid_term):
+                self._reserve(d, wallet, 0)
         if elapsed % 14 == 0:
             self._invest(d)
+
+    def _operating_balance(self, d, wallet):
+        buck = self._balance(d, wallet)
+        if self.settings.reserve_currency == "BUCK":
+            return buck
+        price = buck_usd6(d.chain, d.pool_ub, d.buck)
+        cash = d.usdc.functions.balanceOf(wallet.address).call()
+        return buck + (cash * USD // price if price else 0)
 
     def _citizen_budget(self, d, spending, wages):
         earned = wages * SPENDING_BP // BP
@@ -248,7 +268,7 @@ class OperatingEconomy(Agent):
         short_target = spending * 14
         # One funded purse per opening/entrant cohort, consumed once across pay cycles.
         working_cash = max(0, short_target - self.flows["funded_cash_spent_buck"])
-        held = self._balance(d, self.citizen)
+        held = self._operating_balance(d, self.citizen)
         # Limit a reserve draw to today's liquidity or budget shortfall. A draw
         # can authorize only today's purchases, and never creates future income.
         need = max(0, spending - min(held, self.earned_spending_budget + working_cash))
@@ -273,9 +293,9 @@ class OperatingEconomy(Agent):
 
         # Refill from this payday's real surplus after purchases. Keep the
         # short balance intact and leave unspent allocations in the purse.
-        surplus = max(0, self._balance(d, self.citizen) - short_target)
+        surplus = max(0, self._operating_balance(d, self.citizen) - short_target)
         if surplus and wages:
-            mid_gap = max(0, spending * 45 - self._balance(d, self.mid_term))
+            mid_gap = max(0, spending * 45 - self._operating_balance(d, self.mid_term))
             refill = self._transfer(d, self.citizen, self.mid_term, min(surplus, mid_gap, wages * MID_REFILL_BP // BP),
                                     "reserve-refill")
             self.flows["reserve_refill_buck"] += refill
@@ -295,12 +315,14 @@ class OperatingEconomy(Agent):
         daily = {key: str(value - self.prior_flows[key]) for key, value in self.flows.items()}
         daily["opening_usdc"] = str(self.settings.opening_usdc if day == self.settings.start_day else 0)
         spending = self.daily_spending
-        return dict(citizens=population, initial_citizens=self.settings.initial_citizens, arrived_citizens=self.arrived,
+        mid_reserve = self._operating_balance(d, self.mid_term) if self.settings.reserve_currency == "USDC" else mid
+        return dict(reserve_currency=self.settings.reserve_currency, citizen_mid_reserve_buck_equivalent=str(mid_reserve),
+                    citizens=population, initial_citizens=self.settings.initial_citizens, arrived_citizens=self.arrived,
                     businesses=sum(firm["businesses"] for firm in cohorts), opening_usdc=str(self.settings.opening_usdc),
                     citizen_buck=str(short + mid), citizen_short_buck=str(short), citizen_mid_buck=str(mid),
                     citizen_daily_spending_target_buck=str(spending), citizen_short_target_buck=str(spending * 14),
-                    citizen_mid_target_buck=str(spending * 45), citizen_mid_shortfall_buck=str(max(0, spending * 45 - mid)),
-                    citizen_mid_days_of_spending=(mid * 100 // spending / 100 if spending else None),
+                    citizen_mid_target_buck=str(spending * 45), citizen_mid_shortfall_buck=str(max(0, spending * 45 - mid_reserve)),
+                    citizen_mid_days_of_spending=(mid_reserve * 100 // spending / 100 if spending else None),
                     citizen_net_saving_buck=str(self.flows["payroll_buck"] - self.flows["spending_buck"]),
                     payroll_accrued_unpaid_buck=str(sum(self.wages_due)), payroll_arrears_buck=str(sum(self.wage_arrears)),
                     business_buck=str(sum(firms)),
