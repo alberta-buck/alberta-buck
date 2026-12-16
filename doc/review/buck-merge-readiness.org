@@ -3606,3 +3606,38 @@ size, reserve preferences and return of firm earnings on longer paths.
 Results: =build/sim/citizen-ratio-funded-purse-20261210/results.txt=.
 Both Chromium settings regressions passed after building the final
 worker (accumulation sleeve startup and funded operating economy).
+
+* December 15 fixed native backing qualification
+
+Work started from =7e248d46=. The acceptance condition is physical
+constituent custody against net received deposit equity D, including
+after later subscriptions, price changes and clipped redemptions.
+The intended speculative arm uses a below-neutral relative price with
+a slowing decline on entry and slowing recovery at neutral on release.
+Its extra inventory and lien must be distinguishable from the core.
+
+- [ ] Reconcile a worked two-holder Python ledger and quantify fees,
+  exit funding and stress losses. Run fixed-core, passive and timed arms.
+- [ ] Integrate enforceable custody in an opt-in EVM world. Qualify
+  normal subscriptions, actual fills, redemptions and deployable size.
+- [ ] Compare a funded community that retains reserves in USD with one
+  that holds BUCK, on the same tape and with identical external funding.
+- [ ] Qualify both runtime entry points and launch only the narrowed
+  five-year arms which actually exercised the new implementation.
+
+The prior futures stock grid has now completed all 20 matched pairs.
+Its five study summaries report 7 active wins and 13 losses against
+maintenance on cumulative BUCK share marks. The old discretionary
+AMM grid is a historical comparator. Repeating all twenty configurations
+would spend capacity on a different custody model.
+
+Community comparison is running in =build/sim/community-reserves-20261215=
+from commit =02cba870=. Two levels of identical funding across reserve
+currencies ($100k and $1M), one fixed arrival schedule, one seed, 56
+closes and 48 treated closes. In the USDC control real purchases and
+wages settle in BUCK, acquired as needed from available cash, with
+unspent BUCK sold back into USDC at close subject to liquidity and fees.
+Long-term contributions remain eligible for basket investment in both.
+The control therefore measures the full effect of reserve choice
+including conversion friction. Python budget regressions and BUCK/USDC
+reserve controls on WebEVM passed.
