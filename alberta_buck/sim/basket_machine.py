@@ -175,7 +175,7 @@ def sleeve_frame(d):
     return out
 
 
-def core_inventory_frame(d, idle_units, sleeve_frame=None):
+def core_inventory_frame(d, idle_units, sleeve_frame=None, protected_frame=None):
     """Native TOKEN balances and estimated LP principal at the pool's spot price."""
     from alberta_buck.sim.gauge import pool_state
     from alberta_buck.sim.seeder_agent import position_amounts
@@ -189,12 +189,14 @@ def core_inventory_frame(d, idle_units, sleeve_frame=None):
         amounts = position_amounts(liquidity, sqrt_price, lo, hi)
         lp = amounts[1 if buck_is_token0 else 0]
         sleeve_units = sleeve_frame["tokens"][i]["units"] if sleeve_frame else "0"
+        vault_units = int(protected_frame["tokens"][i]["held_units"]) if protected_frame else 0
         rows.append(dict(token=token, decimals=decimals, basket_amount_wad=str(basket_amount),
-                         idle_units=str(idle), lp_units=str(lp), core_units=str(idle + lp), sleeve_units=sleeve_units))
+                         idle_units=str(idle), lp_units=str(lp), core_units=str(idle + lp + vault_units),
+                         sleeve_units=sleeve_units))
     return rows
 
 
-def protected_core_frame(d):
+def protected_core_frame(d, sleeve=None):
     """Reconcile stipulated native units against custody, with the basket's actual cash and lien."""
     vault = d.basket.functions.protectedCoreVault().call()
     rows = []
@@ -203,8 +205,11 @@ def protected_core_frame(d):
         recipe = weight * 10**32 // anchor
         expected = (subscribed * recipe * 10**decimals + 10**36 - 1) // 10**36
         physical = token.functions.balanceOf(vault).call()
+        extra = sleeve["tokens"][i]["units"] if sleeve else "0"
+        extra_physical = token.functions.balanceOf(d.accumulation_sleeve.address).call() if sleeve else 0
         rows.append(dict(subscribed_raw=str(subscribed), required_units=str(required),
-                         expected_units=str(expected), held_units=str(held), physical_units=str(physical)))
+                         expected_units=str(expected), held_units=str(held), physical_units=str(physical),
+                         extra_units=extra, extra_physical_units=str(extra_physical)))
     core_debt, overlay_debt = d.basket.functions.protectedCoreDebts().call()
     return dict(vault=vault, tokens=rows, cash_raw=str(d.buck.functions.netBalanceOf(d.basket.address).call()),
                 core_debt_raw=str(core_debt), overlay_debt_raw=str(overlay_debt))

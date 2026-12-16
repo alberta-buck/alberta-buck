@@ -208,7 +208,8 @@ def run_focused(scenario, backend, opening, day_start, frame, recorder):
                        2**127 - 1, target, token0, token1))
         backend.warp_to(backend.ts + 3600)
         chain.send(d.wheel.functions.tickAt(slot))
-        flat = dict(day=day, protected_core=protected_core_frame(d), basket_sleeve=sleeve_frame(d),
+        sleeve = sleeve_frame(d)
+        flat = dict(day=day, protected_core=protected_core_frame(d, sleeve), basket_sleeve=sleeve,
                     eq_lien=d.basket.functions.lien().call(), eq_equity=d.basket.functions.equity().call(),
                     eq_share_price=d.basket.functions.sharePrice().call(), buckK=d.kctrl.functions.buckK().call())
         recorder.frame(flat)
@@ -278,9 +279,7 @@ def replay(args):
                 "basket": artifact_runtime(d, "BuckBasketEquity", d.basket),
                 "venue": artifact_runtime(d, VENUE, d.venue),
                 "upkeep": artifact_runtime(d, UPKEEP, d.equity_upkeep),
-                "vault": artifact_runtime(d, "ProtectedBasketVault", vault,
-                                          None if (repo_root() / "out/ProtectedBasketVault.sol").is_dir()
-                                          else "ProtectedBasketCore"),
+                "vault": artifact_runtime(d, "ProtectedBasketVault", vault),
             }
             watched = {event_abi_to_log_topic(e): e for e in d.basket.abi
                        if e["type"] == "event" and e["name"] in TRACKED_EVENTS}
@@ -352,7 +351,8 @@ def replay(args):
 
         def frame(flat):
             rows = flat["protected_core"]["tokens"]
-            if not all(0 < int(row["expected_units"]) == int(row["required_units"])
+            if not all(0 <= int(row["extra_units"]) <= int(row["extra_physical_units"])
+                       and 0 < int(row["expected_units"]) == int(row["required_units"])
                        <= int(row["held_units"]) <= int(row["physical_units"])
                        for row in rows):
                 counts["core_short_closes"] += 1
