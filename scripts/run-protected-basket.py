@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 import pyrevm
 from eth_utils import event_abi_to_log_topic
@@ -25,6 +26,7 @@ from alberta_buck.sim.prices import Prices
 from alberta_buck.sim.pyrevm_backend import PyrevmAnvil
 from alberta_buck.sim.router import sqrt_price_x96
 from alberta_buck.sim.runrecord import RunRecorder, _jsonable
+from buck_core.session import custom_error_name
 
 
 def load_grid():
@@ -298,6 +300,12 @@ def replay(args):
                        for log in receipt["logs"]):
                     counts["keeper_gas"] += gas
                 actor = getattr(d.chain, "actor", None)
+                if not receipt["status"] and fn.fn_name == "exec" and fn.args[0] == d.basket.address:
+                    operation, values = d.basket.decode_function_input(fn.args[1])
+                    reason = custom_error_name(d.basket.abi, SimpleNamespace(data=d.chain.last_revert_data))
+                    write(dict(day=getattr(d.chain, "sim_day", None), event="BasketOperationRefused",
+                               operation=operation.fn_name, args=values, reason=reason or d.chain.last_revert_reason,
+                               actor=type(actor).__name__, hash=receipt["transactionHash"].hex(), gas=gas))
                 for log in receipt["logs"]:
                     if log["address"] != d.basket.address or not log["topics"] or log["topics"][0] not in watched:
                         continue
