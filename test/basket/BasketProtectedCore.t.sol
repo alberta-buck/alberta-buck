@@ -192,6 +192,44 @@ contract BasketProtectedCoreTest is JubileeEquityFixture {
         _checkCore(100e6);
     }
 
+    function testFinalCashExitSettlesPrincipalAndEmptiesTheVault() public {
+        uint256 id = _deposit(ALICE, 100e6);
+        vm.prank(GOV);
+        basket.setEquityParams(BuckBasketEquityStorage.EquityParams({
+            floorBp: 100, flowZx100: 200, bandBp: 5000, parkBp: 30000,
+            flowDays: 30, stepBp: 500, weightBandBp: 200, grainPpm: 100,
+            exitFeeBp: 100, swapCapBp: 100, ceilBp: 2000
+        }));
+        (uint128 shares,) = basket.holdings(id);
+        vm.prank(ALICE);
+        (, uint256 paid,, uint256 remaining) = basket.redeemShares(id, shares, 1);
+        assertGt(paid, 0);
+        assertEq(remaining, 0);
+        assertEq(basket.totalShares(), 0);
+        assertEq(basket.lien(), 0);
+        _checkCore(0);
+        assertEq(gold.balanceOf(vault), 0);
+        assertEq(grain.balanceOf(vault), 0);
+    }
+
+    function testCustodyShortfallIsReportedAndBlocksNewSubscription() public {
+        _deposit(ALICE, 100e6);
+        uint256 before = basket.totalShares();
+        vm.mockCall(address(gold), abi.encodeCall(gold.balanceOf, (vault)), abi.encode(0));
+        (uint256 subscribed, uint256 needed, uint256 held) = core.protectedCoreState(0);
+        assertEq(subscribed, 100e6);
+        assertGt(needed, 0);
+        assertEq(held, 0);
+        vm.startPrank(BOB);
+        buck.approve(address(basket), type(uint256).max);
+        vm.expectRevert(ProtectedBasketCore.CoreUnavailable.selector);
+        basket.deposit(address(buck), 100e6, 1);
+        vm.stopPrank();
+        vm.clearMockedCalls();
+        assertEq(basket.totalShares(), before);
+        _checkCore(100e6);
+    }
+
     function testContractsFitRuntimeAndInitcodeLimitsIncludingArgs() public view {
         assertLe(address(basket).code.length, 24_576);
         assertLe(venue.code.length, 24_576);
