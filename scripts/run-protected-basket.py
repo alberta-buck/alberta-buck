@@ -172,13 +172,17 @@ def qualify(output, input_digest):
         if (short["status"] != "complete" or result["tape_sha256"] != input_digest
                 or result["counters"]["core_short_closes"] or result["counters"]["clipped_exits"] < 1):
             raise ValueError(f"{arm} did not qualify on protected deposits and exits")
-        if arm == "core" and (not result["counters"]["household_deposits"]
-                              or not result["counters"]["operating_closes"]):
-            raise ValueError("core qualification lacks ordinary household deposits or operating payments")
+        if arm == "core":
+            households = {"CreditHouseholdAgent", "CreditSaverAgent", "HouseholdInvestorAgent"}
+            with (output / short["outputs"]["transactions"]).open() as stream:
+                ordinary_deposit = any(row["event"] == "Deposited" and row.get("actor") in households
+                                       for row in map(json.loads, stream))
+            if not ordinary_deposit or not result["counters"]["operating_closes"]:
+                raise ValueError("core qualification lacks ordinary household deposits or operating payments")
         if arm == "timed" and min(result["counters"]["fills_bought"], result["counters"]["fills_sold"]) < 1:
             raise ValueError("timed sleeve did not qualify on both sides of the funded market")
-        if result["driver_sha256"] != digest(Path(__file__)) or result["runtime"] != engine():
-            raise ValueError(f"{arm} qualification used a different driver or EVM build")
+        if result["overrides"][:len(SETTINGS)] != SETTINGS or result["runtime"] != engine():
+            raise ValueError(f"{arm} qualification used different policy settings or EVM build")
         for name, pin in result["opening"]["artifacts"].items():
             if digest(repo_root() / pin["artifact"]) != pin["archive_sha256"]:
                 raise ValueError(f"{arm} qualification used a different {name} artifact")
@@ -283,13 +287,17 @@ def replay(args):
             }
             watched = {event_abi_to_log_topic(e): e for e in d.basket.abi
                        if e["type"] == "event" and e["name"] in TRACKED_EVENTS}
+            from alberta_buck.sim.credit_households import CreditHouseholdAgent
+            ticked = event_abi_to_log_topic(d.wheel.events.Ticked().abi)
             raw_send = d.chain.send
 
             def observe(fn, *pos, **kw):
                 receipt = raw_send(fn, *pos, **kw)
                 gas = int(receipt["gasUsed"])
-                if fn.fn_name in {"tick", "tickAt"} and fn.address == d.wheel.address:
+                if any(log["address"] == d.wheel.address and log["topics"] and log["topics"][0] == ticked
+                       for log in receipt["logs"]):
                     counts["keeper_gas"] += gas
+                actor = getattr(d.chain, "actor", None)
                 for log in receipt["logs"]:
                     if log["address"] != d.basket.address or not log["topics"] or log["topics"][0] not in watched:
                         continue
@@ -298,12 +306,11 @@ def replay(args):
                     values = dict(get_event_data(d.w3.codec, abi, log)["args"])
                     if event == "SleeveTraded":
                         counts["fills_bought" if values["bought"] else "fills_sold"] += 1
-                    actor = type(getattr(d.chain, "actor", None)).__name__
-                    if event == "Deposited" and actor == "HouseholdPopulationAgent":
+                    if event == "Deposited" and isinstance(actor, CreditHouseholdAgent):
                         counts["household_deposits"] += 1
                         counts["household_deposit_max_gas"] = max(counts["household_deposit_max_gas"], gas)
                     write(dict(day=getattr(d.chain, "sim_day", None), event=event, args=values,
-                               actor=actor, hash=receipt["transactionHash"].hex(), gas=gas))
+                               actor=type(actor).__name__, hash=receipt["transactionHash"].hex(), gas=gas))
                 return receipt
 
             d.chain.send = observe

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.20;
 
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {ProtectedBasketCore} from "./ProtectedBasketCore.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {BuckBasketEquityStorage} from "./BuckBasketEquityStorage.sol";
@@ -44,6 +46,9 @@ contract BasketSleeveModule is BuckBasketEquityStorage {
         IAccumulationSleeve sleeve = IAccumulationSleeve(lendingSleeve);
         if (address(sleeve) == address(0)) return 0;
         Snap memory s = _snap();
+        bool protectedCore = ProtectedBasketCore.enabled();
+        ProtectedBasketCore.State storage core = ProtectedBasketCore.state();
+        uint256 openingShortfall = protectedCore ? _shortfallS(s) : 0;
         uint256 n = s.m.length;
         uint256 grain = _grainS(s);
         uint256[] memory target;
@@ -52,7 +57,8 @@ contract BasketSleeveModule is BuckBasketEquityStorage {
             uint256[] memory book = new uint256[](n);
             for (uint256 i; i < n; ++i) {
                 prices[i] = s.m[i].pTwap;
-                book[i] = s.m[i].posTwap / 2 + idleToken[i] * prices[i] / (10 ** constituents[i].decimals);
+                if (protectedCore) book[i] = Math.mulDiv(ProtectedBasketCore.accessible(constituents[i], i), prices[i], 10 ** constituents[i].decimals);
+                else book[i] = s.m[i].posTwap / 2 + idleToken[i] * prices[i] / (10 ** constituents[i].decimals);
             }
             uint256 k = s.k > 1e18 ? 1e18 : s.k;
             uint256 budget = _issuableS(s) + sleeve.valueAt(prices) * (1e18 - k) / 1e18;
@@ -82,13 +88,15 @@ contract BasketSleeveModule is BuckBasketEquityStorage {
         }
         if (proceeds > 0 && netAccounting && address(credit) != address(0)) {
             uint256 lien = _snap().lien;
-            uint256 principal = proceeds < lien ? proceeds : lien;
+            uint256 principal = Math.min(proceeds, protectedCore ? Math.min(core.overlayPrincipal, lien) : lien);
             if (principal > 0) {
+                if (protectedCore) core.overlayRetiring = true;
                 try IBasketRetire(address(this)).retireCredit(principal, proceeds, 0) {
                     emit SleeveRetired(principal, true);
                 } catch {
                     emit SleeveRetired(principal, false);
                 }
+                if (protectedCore) core.overlayRetiring = false;
             }
         }
 
@@ -105,12 +113,14 @@ contract BasketSleeveModule is BuckBasketEquityStorage {
             if (netAccounting && address(credit) != address(0)) _paymentCredit = creditId + 1;
             (uint256 spent, uint256 got) = IBuckBasketVenue(address(this)).monetaryLeg(i, true, funded);
             _paymentCredit = 0;
+            if (protectedCore) core.overlayPrincipal += spent;
             IERC20(token).forceApprove(address(sleeve), got);
             sleeve.supply(token, got);
             _finishBuy(shortfall);
             ++work;
             emit SleeveTraded(i, true, got, spent);
         }
-        _markS(_snap());
+        if (protectedCore) _finishBuy(openingShortfall);
+        else _markS(_snap());
     }
 }

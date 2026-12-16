@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.20;
 
+import {ProtectedBasketCore} from "./ProtectedBasketCore.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IBuckNetView} from "../IBuckNetView.sol";
 import {BuckBasketStorage} from "./BuckBasketStorage.sol";
@@ -92,7 +93,7 @@ library BasketJubileeMath {
             IBuckBasketVenue.Marks memory m = marks[i];
             uint256 p = mark == MARK_HIGH ? m.pHigh : mark == MARK_LOW ? m.pLow : m.pTwap;
             g += mark == MARK_HIGH ? m.posHigh : mark == MARK_LOW ? m.posLow : m.posTwap;
-            uint256 tok = idle[i];
+            uint256 tok = idle[i] + ProtectedBasketCore.accessible(assets[i], i);
             if (sleeve != address(0)) {
                 (,, uint256 recoverable) = ILendingSleeve(sleeve).totalAssets(assets[i].token);
                 tok += recoverable;
@@ -114,7 +115,7 @@ library BasketJubileeMath {
     {
         for (uint256 i; i < marks.length; ++i) {
             uint256 scale = 10 ** assets[i].decimals;
-            idleValue += idle[i] * marks[i].pLow / scale;
+            idleValue += (idle[i] + ProtectedBasketCore.accessible(assets[i], i)) * marks[i].pLow / scale;
             if (sleeve != address(0)) {
                 (uint256 total, uint256 liquid,) = ILendingSleeve(sleeve).totalAssets(assets[i].token);
                 if (total > liquid) lentLockedValue += (total - liquid) * marks[i].pLow / scale;
@@ -130,7 +131,10 @@ library BasketJubileeMath {
         for (uint256 i; i < values.length; ++i) {
             IBuckBasketVenue.Marks memory m = IBuckBasketVenue(address(this)).marks(i, liquidity[i]);
             values[i] = m.posTwap;
-            if (includeIdle) values[i] += idle[i] * m.pTwap / (10 ** assets[i].decimals);
+            if (includeIdle) {
+                uint256 wallet = idle[i] + ProtectedBasketCore.accessible(assets[i], i);
+                values[i] += wallet * m.pTwap / (10 ** assets[i].decimals);
+            }
         }
         return PortfolioMath.weights(values);
     }

@@ -60,7 +60,7 @@ contract BuckBasketUniswapV3 is
     ///      reprime K. No shares, wallet cash or credit principal are changed.
     function registerToken(address token, uint8 decimals, uint256 initialPriceInBuck,
                            uint256 weightBp, uint24 feeTier)
-        external override onlySelf returns (address pool)
+        public virtual override onlySelf returns (address pool)
     {
         if (!(token != address(0) && token != address(buck))) revert BadToken();
         if (!(weightBp <= 10000)) revert BadWeight();

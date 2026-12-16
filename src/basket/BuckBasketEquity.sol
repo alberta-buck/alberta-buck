@@ -2,7 +2,6 @@
 pragma solidity ^0.8.20;
 
 import {IERC20}             from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20}          from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
 import {IBuckKController}   from "../IBuckKController.sol";
 import {BuckBasketReceipt}  from "./BuckBasketReceipt.sol";
@@ -17,6 +16,7 @@ import {IBasketArb} from "./IBasketArb.sol";
 import {IBuckFlashBorrower} from "../IBuckFlashBorrower.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {BasketExitFacet} from "./BasketExitFacet.sol";
+import {ProtectedBasketCore} from "./ProtectedBasketCore.sol";
 import {BasketJubileeMath} from "./BasketJubileeMath.sol";
 import {BasketMarketOps} from "./BasketMarketOps.sol";
 import {IBuckNetView} from "../IBuckNetView.sol";
@@ -82,7 +82,6 @@ import {IBuckNetView} from "../IBuckNetView.sol";
 ///         other selector, the V3 callbacks included), as the pro-rata shell
 ///         does.
 contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
-    using SafeERC20 for IERC20;
     BasketExitFacet private immutable _exitFacet = new BasketExitFacet();
 
     error PositionReentrant();
@@ -93,8 +92,6 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
     error InvalidNetToken();
     error CreditCashLimit();
 
-    event PositionIncreased(address indexed who, uint256 indexed receiptId, address indexed asset,
-                            uint256 nominalAmount, uint256 received, uint256 sharesAdded);
     event PositionReduced(address indexed who, uint256 indexed receiptId, uint256 requestedShares,
                           uint256 paid, uint256 sharesRetired, uint256 sharesRemaining);
     event NetAccountingEnabled();
@@ -161,6 +158,7 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
     }
 
     function setVenue(address v) external onlyGov {
+        if (ProtectedBasketCore.enabled()) revert ProtectedBasketCore.CoreLocked();
         venue = IBuckBasketVenue(v);
         emit VenueSet(v);
     }
@@ -169,13 +167,19 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
 
     function setLendingSleeve(address sleeve, LendingParams calldata p) external onlyGov {
         require(uint256(p.lendCapBp) + uint256(p.idleFloorBp) + uint256(p.ammCapBp) <= 10000, "lending caps");
+        if (ProtectedBasketCore.enabled() && totalShares != 0 && sleeve != lendingSleeve) {
+            revert ProtectedBasketCore.CoreLocked();
+        }
         lendingSleeve = sleeve;
         lending = p;
         emit LendingSleeveSet(sleeve, p);
         _markS(_snap());
     }
 
-    function setEquityWheel(address w) external onlyGov { equityWheel = w; }
+    function setEquityWheel(address w) external onlyGov {
+        if (ProtectedBasketCore.enabled()) revert ProtectedBasketCore.CoreLocked();
+        equityWheel = w;
+    }
 
     event ArbitrageCreditorSet(address indexed creditor);
 
@@ -188,6 +192,7 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
 
     /// @notice Apply the TOKEN-exposure credit limit and its discounted response ceiling.
     function setPortfolioLimits(bool enabled) external onlyGov {
+        if (!enabled && ProtectedBasketCore.enabled()) revert ProtectedBasketCore.CoreLocked();
         portfolioLimits = enabled;
         _markS(_snap());
     }
@@ -214,6 +219,7 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
     ///         basket still holds in its positions (on), or the whole lien
     ///         (off, as it was made). The next verb or wheel step re-marks.
     function setNetMark(bool on) external onlyGov {
+        if (!on && ProtectedBasketCore.enabled()) revert ProtectedBasketCore.CoreLocked();
         netMark = on;
         emit NetMarkSet(on);
     }
@@ -308,95 +314,10 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
     function _deposit(uint256 id, address asset, uint256 amount, uint256 minReceived, uint256 minShares)
         internal returns (uint256 positionId, uint256 received, uint256 shares)
     {
-        if (amount == 0) revert Amount0();
-        bool existing = id != 0;
-        if (existing) {
-            if (receipt.ownerOf(id) != msg.sender) revert NotOwner();
-            if (deposits[id].token != asset) revert PositionAssetMismatch();
-        }
-        uint256 idx = type(uint256).max;
-        if (asset != address(buck)) {
-            idx = indexOf[asset];
-            if (idx == 0) revert NotInBasket();
-            idx -= 1;
-        }
-        Snap memory sn = _snap();
-
-        // One pass over the pools: the guard, the deposit's value, the charge,
-        // and the basket at the incumbents' (high) marks.
-        uint256 n = constituents.length;
-        uint256 feeMax = 0;
-        for (uint256 i = 0; i < n; i++) {
-            IBuckBasketVenue.Marks memory m = sn.m[i];
-            if (defaultMaxDeviationBp > 0 && m.pLow > 0
-                && (m.pHigh - m.pLow) * 10000 > m.pLow * defaultMaxDeviationBp) revert Slippage();
-            if (constituents[i].feeTier > feeMax) feeMax = constituents[i].feeTier;
-        }
-
-        uint256 k = sn.k;
-        uint256 charge = asset == address(buck)
-            ? feeMax * 1e12 * (1e18 + k) / 2e18
-            : (k < 1e18 ? uint256(constituents[idx].feeTier) * 1e12 * (1e18 - k) / 2e18 : 0);
-        uint256 S = totalShares;
-        uint256 eHigh = _equityS(sn, MARK_HIGH);
-        // A live, zero-equity basket has no defined fair entry price. Issuing
-        // one share per BUCK would give its existing worthless shares a
-        // windfall at the new depositor's expense.
-        if (S != 0 && eHigh == 0) revert Underwater();
-        if (asset == address(buck)) {
-            IERC20(asset).safeTransferFrom(msg.sender, address(this), amount);
-            if (netAccounting) {
-                // A deposit can revalue the mutual claim. Credit only cash
-                // actually delivered; reprice the claim after issuing shares.
-                uint256 cash = IBuckNetAccount(address(buck)).netBalanceOf(address(this));
-                if (cash <= sn.cash) revert NoValue();
-                received = cash - sn.cash;
-            } else {
-                int256 beforeBuckEquity = sn.buckEq;
-                _account(sn);
-                if (sn.buckEq <= beforeBuckEquity) revert NoValue();
-                received = uint256(sn.buckEq - beforeBuckEquity);
-            }
-        } else {
-            uint256 beforeBalance = IERC20(asset).balanceOf(address(this));
-            IERC20(asset).safeTransferFrom(msg.sender, address(this), amount);
-            received = IERC20(asset).balanceOf(address(this)) - beforeBalance;
-            idleToken[idx] += received;
-        }
-        if (received == 0 || received > amount) revert NoValue();
-        if (received < minReceived) revert MinOut();
-        uint256 value = asset == address(buck)
-            ? received : received * sn.m[idx].pLow / (10 ** constituents[idx].decimals);
-        if (value == 0) revert NoValue();
-        uint256 net = value * (1e18 - charge) / 1e18;
-        shares = S == 0 ? net : net * S / eHigh;
-        if (shares == 0 || shares < minShares) revert MinOut();
-
-        if (!existing) id = receipt.nextId();
-        Holding storage h = holdings[id];
-        if (shares > type(uint128).max - uint256(h.shares)
-            || value > type(uint128).max - uint256(h.basis)) revert PositionOverflow();
-        uint256 decayed = _withdrawalBasisScaled(id, h.basis);
-        _writeBasis(id, decayed + value * BASIS_SCALE);
-        h.shares += uint128(shares);
-        h.basis += uint128(value);
-        Deposit storage d = deposits[id];
-        d.buckPrincipal = h.basis;
-        if (!existing) {
-            d.token = asset;
-            d.depositTime = uint64(block.timestamp);
-        }
-        if (asset != address(buck)) d.tokenPrincipal += received;
-        totalShares = S + shares;
-        dayFlow += int256(value);
-        _account(sn);
-        _markS(sn);                                     // the deposit's K, as credit
-        if (!existing) assert(receipt.mint(msg.sender) == id);
-        // The pro-rata shells' event (the sim reads it): buckMinted is the
-        // credit the deposit brings, K x its value.
-        emit Deposited(msg.sender, id, asset, amount, k * value / 1e18, 0);
-        if (existing) emit PositionIncreased(msg.sender, id, asset, amount, received, shares);
-        return (id, received, shares);
+        return abi.decode(
+            _exitCall(abi.encodeCall(BasketExitFacet.depositPosition, (id, asset, amount, minReceived, minShares))),
+            (uint256, uint256, uint256)
+        );
     }
 
     // --- Redemption ----------------------------------------------------------- //
@@ -477,9 +398,15 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
         if (_positionEntered || _creditEntered) revert PositionReentrant();
         _positionEntered = true;
         (Snap memory sn, uint256 before) = _exitSnapshot();
+        uint256 releasedSubscription;
+        if (ProtectedBasketCore.enabled()) {
+            ProtectedBasketCore.State storage core = ProtectedBasketCore.state();
+            releasedSubscription = Math.mulDiv(core.treasurySubscribed, out, treasuryShares);
+            core.treasurySubscribed -= releasedSubscription;
+        }
         treasuryShares -= out;
         uint256 left;
-        (paid, left) = _exit(out, sn, to, false, before);
+        (paid, left) = _exit(out, sn, to, false, before, releasedSubscription);
         treasuryShares += left;
         _positionEntered = false;
         _holdShortfall(before);
@@ -503,6 +430,10 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
     function _holdShortfall(uint256 before) internal {
         if (!netAccounting) return;
         Snap memory s = _snap();
+        if (ProtectedBasketCore.enabled() && totalShares == 0 && s.lien > 0) {
+            this.retireCredit(s.lien, type(uint256).max, 0);
+            s = _snap();
+        }
         uint256 grown = _shortfallS(s);
         if (grown > before) {
             this.retireCredit(grown - before, type(uint256).max, 0);
@@ -512,10 +443,11 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
         _markS(s);
     }
 
-    function _exit(uint256 out, Snap memory sn, address to, bool inKind, uint256 openingShortfall)
+    function _exit(uint256 out, Snap memory sn, address to, bool inKind, uint256 openingShortfall,
+                   uint256 releasedSubscription)
         internal returns (uint256 pay, uint256 left)
     {
-        bytes memory result = _exitCall(abi.encodeCall(BasketExitFacet.exitShares, (out, sn, to, inKind, openingShortfall)));
+        bytes memory result = _exitCall(abi.encodeCall(BasketExitFacet.exitShares, (out, sn, to, inKind, openingShortfall, releasedSubscription)));
         return abi.decode(result, (uint256, uint256));
     }
 
@@ -583,6 +515,13 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
         cashSpentScaled = beforeNet > afterNet ? beforeNet - afterNet : 0;
         if (Math.ceilDiv(cashSpentScaled, 1e36) > maxCashCost) revert CreditCashLimit();
         Snap memory s = _snap();
+        if (ProtectedBasketCore.enabled()) {
+            ProtectedBasketCore.State storage core = ProtectedBasketCore.state();
+            // Explicit overlay sales pay down their own borrowing. Other
+            // retirements clear core principal first.
+            if (core.overlayRetiring) core.overlayPrincipal -= principal;
+            else if (core.overlayPrincipal > s.lien) core.overlayPrincipal = s.lien;
+        }
         creditLive = s.lien != 0;
         _markS(s);
         emit CreditRetired(creditId, principal, reliefScaled, cashSpentScaled);

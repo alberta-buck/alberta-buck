@@ -204,6 +204,8 @@ abstract contract BuckBasketEquityStorage is BuckBasketStorage {
 
     // Deposits and redemptions emit the pro-rata shells' Deposited and
     // Redeemed (BuckBasketStorage), which the simulation already reads.
+    event PositionIncreased(address indexed who, uint256 indexed receiptId, address indexed asset,
+                            uint256 nominalAmount, uint256 received, uint256 sharesAdded);
     event WalletCredited(address indexed token, uint256 amount);
     event WheelWork(uint8 indexed kind, uint256 indexed i, uint256 amount);
     event WheelFeesCollected(uint256 indexed pool, uint256 buckNet, uint256 tokenAmount, uint256 tokenMarkBuck);

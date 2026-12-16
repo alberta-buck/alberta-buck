@@ -2,6 +2,8 @@
 pragma solidity ^0.8.20;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {ProtectedBasketCore} from "./ProtectedBasketCore.sol";
+import {BuckBasketStorage} from "./BuckBasketStorage.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IUniswapV3Pool} from "@uniswap/v3-core/contracts/interfaces/IUniswapV3Pool.sol";
 import {IBuckJubilee} from "../IBuckJubilee.sol";
@@ -188,11 +190,14 @@ library BasketMarketOps {
     ///         the shortfall at the low marks. Returns the residue and the value delivered in kind.
     /// PRE: delegatecalled by the basket under its position lock. POST: positions and idle TOKEN
     ///      reduced; the shell pays the residue, retires shares and books the flow.
-    function exitAssets(mapping(uint256 => uint256) storage idle, mapping(uint256 => uint128) storage liq,
+    function exitAssets(BuckBasketStorage.Constituent[] storage assets,
+                        mapping(uint256 => uint256) storage idle, mapping(uint256 => uint128) storage liq,
                         address token, bool net, uint256 fWad, int256 buckEqShare, address to, bool inKind,
-                        uint256 n, address lendingSleeve)
+                        address lendingSleeve, uint256[] memory corePayout)
         external returns (int256 residue, uint256 flow)
     {
+        uint256 n = assets.length;
+        bool protectedCore = corePayout.length != 0;
         uint256[] memory toks = new uint256[](n);
         address[] memory tokens = new address[](n);
         uint256[] memory units = new uint256[](n);
@@ -201,11 +206,12 @@ library BasketMarketOps {
         for (uint256 i; i < n; i++) {
             // The low marks the exit is valued at, read before this position moves.
             pLow[i] = IBuckBasketVenue(address(this)).marks(i, liq[i]).pLow;
-            uint8 dec;
-            (tokens[i], dec,,,,,,,,,) = IArbBasket(address(this)).constituents(i);
-            units[i] = 10 ** dec;
+            BuckBasketStorage.Constituent storage asset = assets[i];
+            tokens[i] = asset.token;
+            units[i] = 10 ** asset.decimals;
             uint256 tok = idle[i] * fWad / 1e18;
             idle[i] -= tok;
+            if (protectedCore) tok += corePayout[i];
             if (lendingSleeve != address(0)) {
                 ILendingSleeve sleeve = ILendingSleeve(lendingSleeve);
                 (uint256 lent, uint256 liquid,) = sleeve.totalAssets(tokens[i]);
@@ -222,7 +228,8 @@ library BasketMarketOps {
                 tok += t;
             }
             if (!inKind && tok > 0) {
-                IBuckBasketVenue(address(this)).monetaryLeg(i, false, tok);
+                (uint256 spent,) = IBuckBasketVenue(address(this)).monetaryLeg(i, false, tok);
+                if (protectedCore && spent != tok) revert ProtectedBasketCore.CoreUnavailable();
                 tok = 0;
             }
             toks[i] = tok;
@@ -235,6 +242,7 @@ library BasketMarketOps {
             // casting to 'uint256' is safe because residue < 0 here
             // forge-lint: disable-next-line(unsafe-typecast)
             uint256 shortV = uint256(-residue);
+            if (protectedCore && shortV > tv) revert Underwater();
             for (uint256 i; i < n; i++) {
                 uint256 keep = tv == 0 ? 0 : (shortV >= tv ? toks[i] : toks[i] * shortV / tv);
                 idle[i] += keep;

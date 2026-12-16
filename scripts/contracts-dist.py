@@ -87,10 +87,16 @@ CONTRACTS = [
     "BasketDesk",              # the monetary desk: its own credit holder
     # The basket machine (doc/BASKET-MACHINE.org): one upkeep facet on a credit
     # marked net, a policy it asks, and the wheel that turns them.
-    "BasketExitFacet",         # immutable redemption execution deployed by the equity shell
+    "BasketExitFacet",         # immutable deposit and redemption execution deployed by the equity shell
     "BasketUpkeepFacet",       # the upkeep facet
     "BasketRebalanceMath",     # shared allocation and sizing linked into upkeep
     "BasketVenueFacet",        # the venue facet with the marks the upkeep reads
+    "ProtectedBasketVenueFacet",  # fixed native backing and exact-output subscription execution
+    "BasketProtectedCoreUpkeep",  # mark refresh and optional accumulation, with protected custody
+    "BasketProtectedCoreFacet",   # immutable protected subscription policy deployed by the venue
+    "ProtectedBasketVault",       # custody deployed by the basket at activation
+    "BasketSleeveModule",         # credit-funded extra inventory execution
+    "AccumulationSleeve",        # optional relative-price inventory
     "PairSignals",             # the pair observer
     "PairRebalancePolicy",     # the policy: which constituent to work, and how fast
     "BasketReference",         # the parity reference: the basket's cost in BUCK
