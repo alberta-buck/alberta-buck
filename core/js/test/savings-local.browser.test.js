@@ -36,47 +36,57 @@ function serve() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-test("world settings start a local worker with the accumulation sleeve", { skip, timeout: 360_000 }, async (t) => {
-  const server = await serve();
-  t.after(() => server.close());
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
-  await page.getByText("World settings", { exact: true }).click();
-  const openingK = page.getByLabel("Starting K", { exact: true });
-  assert.equal(await openingK.inputValue(), "0.75");
-  await openingK.fill("0.55");
-  const treatment = page.getByLabel("Basket treatment", { exact: true });
-  assert.equal(await treatment.inputValue(), "false");
-  await treatment.selectOption({ label: "Accumulation sleeve (research)" });
-  await page.getByLabel("ticks per day", { exact: true }).selectOption("1");
-  for (const role of ["debtors", "savers", "investors"]) {
-    await page.getByLabel(`Opening ${role}`, { exact: true }).selectOption("0");
-  }
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "New world", exact: true }).click();
-  await page.waitForFunction(() => globalThis.savings?.info?.local && globalThis.savings.rows.length >= 2,
-    null, { timeout: WORLD_MS });
-  assert.equal(await treatment.inputValue(), "true");
+for (const mode of ["true", "core", "timed"]) {
+  test(`world settings start a local worker with basket treatment ${mode}`, { skip, timeout: 360_000 }, async (t) => {
+    const server = await serve();
+    t.after(() => server.close());
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+    await page.getByText("World settings", { exact: true }).click();
+    const openingK = page.getByLabel("Starting K", { exact: true });
+    assert.equal(await openingK.inputValue(), "0.75");
+    await openingK.fill("0.55");
+    const treatment = page.getByLabel("Basket treatment", { exact: true });
+    assert.equal(await treatment.inputValue(), "false");
+    await treatment.selectOption(mode);
+    await page.getByLabel("ticks per day", { exact: true }).selectOption("1");
+    for (const role of ["debtors", "savers", "investors"]) {
+      await page.getByLabel(`Opening ${role}`, { exact: true }).selectOption("0");
+    }
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "New world", exact: true }).click();
+    await page.waitForFunction(() => globalThis.savings?.info?.local && globalThis.savings.rows.length >= 2,
+      null, { timeout: WORLD_MS });
+    assert.equal(await treatment.inputValue(), mode);
 
-  const abi = parseAbi(["function lendingSleeve() view returns (address)", "function observed() view returns (uint64)",
-    "function buckK() view returns (address)", "function buckK0() view returns (uint256)"]);
-  const call = async (to, functionName) => {
-    const data = encodeFunctionData({ abi, functionName });
-    const result = await page.evaluate(({ to, data }) => globalThis.savings.link.call("eth_call", [{ to, data }, "latest"]),
-      { to, data });
-    return decodeFunctionResult({ abi, functionName, data: result });
-  };
-  const basket = await page.evaluate(() => globalThis.savings.info.basket);
-  const sleeve = await call(basket, "lendingSleeve");
-  assert.ok(await call(sleeve, "observed") >= 2n);
-  const buck = await page.evaluate(() => globalThis.savings.info.buck);
-  assert.equal(await call(await call(buck, "buckK"), "buckK0"), 550_000_000_000_000_000n);
-  assert.deepEqual(errors, []);
-});
+    const abi = parseAbi(["function protectedCoreVault() view returns (address)", "function lendingSleeve() view returns (address)", "function observed() view returns (uint64)",
+      "function buckK() view returns (address)", "function buckK0() view returns (uint256)"]);
+    const call = async (to, functionName) => {
+      const data = encodeFunctionData({ abi, functionName });
+      const result = await page.evaluate(({ to, data }) => globalThis.savings.link.call("eth_call", [{ to, data }, "latest"]),
+        { to, data });
+      return decodeFunctionResult({ abi, functionName, data: result });
+    };
+    const basket = await page.evaluate(() => globalThis.savings.info.basket);
+    const sleeve = await call(basket, "lendingSleeve");
+    if (mode === "core") assert.equal(BigInt(sleeve), 0n);
+    else assert.ok(await call(sleeve, "observed") >= 2n);
+    if (mode !== "true") {
+      assert.ok(BigInt(await call(basket, "protectedCoreVault")) > 0n);
+      assert.equal(await page.evaluate(() => globalThis.savings.info.protected_core), true);
+      const table = page.getByRole("table", { name: "Protected commodity units" });
+      await table.waitFor({ state: "visible", timeout: DAY_MS });
+      assert.equal(await table.locator("tbody tr").count(), 5);
+    }
+    const buck = await page.evaluate(() => globalThis.savings.info.buck);
+    assert.equal(await call(await call(buck, "buckK"), "buckK0"), 550_000_000_000_000_000n);
+    assert.deepEqual(errors, []);
+  });
+}
 
 test("settings fund a local citizen and business economy", { skip, timeout: 360_000 }, async (t) => {
   const server = await serve();

@@ -356,3 +356,44 @@ test("a citizen population can grow from an empty opening cohort on WebEVM", { s
   assert.equal(frame.entrant_usdc, "50000000");
   assert.ok(BigInt(frame.citizen_short_buck) > 0n && BigInt(frame.citizen_mid_buck) > 0n);
 });
+
+test("fixed units cover subscriptions through a household deposit and redemption", { skip }, async () => {
+  const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
+  const prices = existsSync(pricesPath) ? JSON.parse(readFileSync(pricesPath, "utf8")) : null;
+  const world = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, prices,
+    urArtifact: JSON.parse(readFileSync(urPath, "utf8")),
+    sets: { "scenario.ticks_per_day": 1, "machine.protected_core": "true",
+      "machine.accumulation_enabled": "true" } });
+  await world.boot();
+  const w = world.world;
+  const checkBacking = async () => {
+    const rows = await w.protectedCore();
+    for (const [i, row] of rows.entries()) {
+      const c = await session.call(w.basket, "constituents", [BigInt(i)]);
+      const numerator = row.subscribed * c[2] * 10n ** BigInt(c[1]);
+      assert.equal(row.required, (numerator + 10n ** 36n - 1n) / 10n ** 36n);
+      assert.ok(row.physical >= row.held && row.held >= row.required && row.required > 0n);
+    }
+    return rows[0].subscribed;
+  };
+  assert.ok(await checkBacking() >= 10_000_000_000n); // Jubilee may also subscribe during bootstrap.
+  const params = await session.call(w.machine.accumulationSleeve, "params");
+  assert.equal(params[4], true);
+  assert.equal(params[8], 50_000_000_000_000_000n);
+  await world.step();
+  const rpc = async (method, params = []) => {
+    const [reply] = await world.rpc([{ jsonrpc: "2.0", id: 1, method, params }]);
+    assert.ifError(reply.error);
+    return reply.result;
+  };
+  const before = await checkBacking();
+  const save = await rpc("sim_household_wallet_action", ["save", "100000000"]);
+  assert.match(save.message, /Saved in BUCK/);
+  const [receipt] = (await rpc("sim_household_wallet")).receipts;
+  assert.equal(await checkBacking(), before + BigInt(receipt.basis));
+  await world.step();
+  const funded = await checkBacking();
+  assert.match((await rpc("sim_household_wallet_action", ["redeem", receipt.id])).message, /Redeemed receipt/);
+  assert.ok(await checkBacking() < funded);
+  assert.ok(BigInt((await rpc("sim_household_wallet")).receipts[0].paid) > 0n);
+});

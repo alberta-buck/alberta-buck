@@ -49,6 +49,9 @@ export const NEEDED = [
   "BuckBasketUniswapV3",       // the venue the shell registers its pools on
   "BasketVenueFacet",          // the machine's venue, once they are seeded
   "BasketUpkeepFacet",
+  "ProtectedBasketVenueFacet",
+  "BasketProtectedCoreFacet",
+  "BasketProtectedCoreUpkeep",
   // Experimental accumulation treatment. The browser facet uses the same
   // sleeve and module as the traced campaign, within the EVM code size limit.
   "AccumulationSleeve",

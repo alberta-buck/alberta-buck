@@ -19,7 +19,7 @@ export function installHouseholdOps(world) {
   const { session: s, buck, usdc, basket, kctrl, credit } = world;
   const exec = (proxy, contract, name, args, tag, expect = "ok") => s.send(proxy, "exec",
     [contract.address, encodeFunctionData({ abi: contract.abi, functionName: name, args })],
-    { tag, gas: 5_000_000n, expect });
+    { tag, gas: contract === basket ? world.basketGas ?? 5_000_000n : 5_000_000n, expect });
   const cash = (account) => s.call(usdc, "balanceOf", [world.holderAddress(account)]);
   const reserves = async (pool, input) => {
     const [L, slot, t0] = await Promise.all([s.call(pool, "liquidity"), s.call(pool, "slot0"), s.call(pool, "token0")]);

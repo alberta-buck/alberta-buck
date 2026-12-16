@@ -189,6 +189,11 @@ export class SavingsWorld {
       throw new Error("machine.accumulation_enabled must be true or false");
     }
     this.accumulation = accumulationEnabled === true || accumulationEnabled === "true";
+    const protectedCore = sets["machine.protected_core"] ?? false;
+    if (![true, false, "true", "false"].includes(protectedCore)) {
+      throw new Error("machine.protected_core must be true or false");
+    }
+    this.protectedCore = protectedCore === true || protectedCore === "true";
     this.day = 0;
     this.seed = Number(sets["scenario.seed"] ?? 41404) || 41404;
     this.priceTape = prices ? savingsPriceTape(prices, this.priceMode, sets, this.seed) : null;
@@ -232,7 +237,7 @@ export class SavingsWorld {
       feedSeed: this.seed, bootstrapDeposits: this.bootstrapDeposits, beforeFirstDeposit,
       turnSeconds: Math.floor(DAY / this.ticksPerDay), withDesk: true, rebalanceMode: this.rebalanceMode,
       lending: this.lending,
-      accumulation: this.accumulation,
+      accumulation: this.accumulation, protectedCore: this.protectedCore,
       ...deployment, params, ...given });
     if (firstTickTimestamp !== undefined) w.householdEpoch = firstTickTimestamp;
     w.householdCloseMarks = true;
@@ -328,6 +333,19 @@ export class SavingsWorld {
       wh_turns: this.keeper.turns, wh_work: Number(this.keeper.work), wh_settled: this.keeper.settled,
     };
     if (this.operatingEconomy) frame.operating_economy = await this.operatingEconomy.frame(w, day);
+    if (w.protectedCore) {
+      const [custody, [coreDebt, overlayDebt], cash] = await Promise.all([
+        w.protectedCore(), s.call(b, "protectedCoreDebts"), s.call(w.buck, "netBalanceOf", [b.address]),
+      ]);
+      const sleeve = w.machine.accumulationSleeve;
+      const tokens = await Promise.all(custody.map(async (c, i) => ({
+        subscribed_raw: String(c.subscribed), required_units: String(c.required),
+        held_units: String(c.held), physical_units: String(c.physical),
+        extra_units: sleeve ? String(await s.call(sleeve, "sharesOf", [w.tokens[i].erc20.address])) : "0",
+      })));
+      frame.protected_core = { vault: custody[0].vault, tokens, cash_raw: String(cash),
+        core_debt_raw: String(coreDebt), overlay_debt_raw: String(overlayDebt) };
+    }
     if (w.lending) {
       const inventory = await Promise.all(w.tokens.map(async (_, i) => {
         const [idle, lent, recoverable, amm] = (await s.call(b, "constituentInventory", [BigInt(i)])).map(String);
@@ -520,6 +538,7 @@ export class SavingsWorld {
       basket: w.basket.address, receipt, kctrl: w.kctrl.address, pool_ub: w.poolUB.address,
       router: w.router?.address ?? null, wheel: w.wheel?.address ?? null, director: null,
       basket_kind: "equity", machine: true, tokens, prices: [this.priceMode],
+      protected_core: Boolean(w.protectedCore), accumulation: Boolean(w.machine.accumulationSleeve),
       rebalance_mode: ["motion", "gap", "turn"][Number(await s.call(w.machine.policy, "signalMode"))],
       start_date: this.startDate,
       borrower: this.borrower,

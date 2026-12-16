@@ -144,14 +144,14 @@ const ACCUMULATION = {
   size: 16_000_000_000_000_000_000n, credit: 500_000_000_000_000_000n,
 };
 
-async function attachAccumulation(session, artifacts, { basket, tokens, gas }) {
+async function attachAccumulation(session, artifacts, { basket, tokens, gas, params = ACCUMULATION }) {
   const governor = await session.call(basket, "governance");
   // Read the registered slots in order, including the final basis-point weights
   // after the basket has rounded and renormalized each addition.
   const constituents = await Promise.all(tokens.map((_, i) => session.call(basket, "constituents", [BigInt(i)])));
   const sleeve = await session.deploy(artifacts("AccumulationSleeve"), [basket.address, governor,
     constituents.map((c) => c[0]), constituents.map((c) => c[1]), constituents.map((c) => c[9]),
-    ACCUMULATION], { name: "AccumulationSleeve", gas });
+    params], { name: "AccumulationSleeve", gas });
   // Keep the sleeve out of lending and let the core continue to place its idle TOKEN.
   await session.send(basket, "setLendingSleeve", [sleeve.address,
     { lendCapBp: 0, idleFloorBp: 0, ammCapBp: 10000 }], { tag: "eq:accumulation.attach" });
@@ -178,6 +178,8 @@ function isqrt(n) {
  *                        machine needs two or more; weights must be supplied for all or none)
  * @param opts.targetBuck TOKEN pool depth, 6-dec (default $10M)
  * @param opts.targetBuckLp BUCK/USDC pool depth, 6-dec (defaults to targetBuck)
+ * @param opts.protectedCore opt in to a physically backed native TOKEN recipe
+ * @param opts.protectedCoreOpening bootstrap subscription from the funded LP's BUCK, 6-dec
  * @param opts.turnSeconds scheduled time between wheel turns for the controller horizon
  * @param opts.controllerHorizon explicit cap on the controller integrator step
  * @param opts.withDesk use the household economy's funded desk and opening
@@ -192,6 +194,10 @@ function isqrt(n) {
  */
 export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   const accumulation = opts.accumulation;
+  const protectedCore = opts.protectedCore ?? false;
+  if (protectedCore && (opts.lending || opts.portfolioLimits === false || opts.bootstrapDeposits)) {
+    throw new Error("protected backing requires BUCK subscriptions and net portfolio marks");
+  }
   if (accumulation && opts.lending) throw new Error("accumulation and lending treatments are mutually exclusive");
   const rebalanceMode = opts.rebalanceMode ?? "motion";
   const signalMode = ["motion", "gap", "turn"].indexOf(rebalanceMode);
@@ -217,7 +223,11 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   const totalWeight = weights.reduce((a, b) => a + b, 0n);
   const targetBuck = opts.targetBuck ?? 10n ** 13n;
   const targetBuckLp = opts.targetBuckLp ?? targetBuck;
-  const bootstrapDeposits = opts.bootstrapDeposits ?? toks.map((t, token) => ({
+  const openingBuck = opts.protectedCoreOpening ?? 10_000n * 1_000_000n;
+  if (protectedCore && (typeof openingBuck !== "bigint" || openingBuck <= 0n)) {
+    throw new Error("protectedCoreOpening must be positive raw BUCK");
+  }
+  const bootstrapDeposits = protectedCore ? [] : opts.bootstrapDeposits ?? toks.map((t, token) => ({
     token,
     amount: targetBuck * BigInt(toks.length) * weights[token] / totalWeight * 10n ** BigInt(t.dec) / t.p0,
   }));
@@ -228,7 +238,7 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
     }
     seedAmounts[token] += amount;
   }
-  if (seedAmounts.includes(0n)) throw new Error("bootstrap deposits must fund every TOKEN");
+  if (!protectedCore && seedAmounts.includes(0n)) throw new Error("bootstrap deposits must fund every TOKEN");
 
   const world = await buildBuckWorld(session, artifacts,
     { identity: opts.identity, rng: opts.rng, params: opts.params,
@@ -265,7 +275,9 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   // The shell's entry wins a shared name; the facets add their own.
   const union = [...basketArt.abi];
   const seen = new Set(union.map((e) => `${e.type}:${e.name}`));
-  for (const name of [venueName, "BasketVenueFacet", "BasketUpkeepFacet"]) {
+  const facetNames = [venueName, "BasketVenueFacet", "BasketUpkeepFacet"];
+  if (protectedCore) facetNames.push("BasketProtectedCoreFacet", "BasketProtectedCoreUpkeep", "BasketSleeveModule");
+  for (const name of facetNames) {
     for (const e of artifacts(name).abi) {
       if (!seen.has(`${e.type}:${e.name}`)) { seen.add(`${e.type}:${e.name}`); union.push(e); }
     }
@@ -318,10 +330,10 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
 
     // Stock the bootstrap inventory for the ordered deposits after the machine is wired.
     const seedTok = seedAmounts[i];
-    await session.send(erc20, "mint", [me, seedTok],
-                       { tag: `eq:bootstrap-stock:${t.sym}` });
-    await session.send(erc20, "approve", [basket.address, seedTok],
-                       { tag: `eq:bootstrap-approve:${t.sym}` });
+    if (seedTok) {
+      await session.send(erc20, "mint", [me, seedTok], { tag: `eq:bootstrap-stock:${t.sym}` });
+      await session.send(erc20, "approve", [basket.address, seedTok], { tag: `eq:bootstrap-approve:${t.sym}` });
+    }
     tokens.push({ ...t, erc20, poolUsdc, seedTok,
                   poolBuck: session.contractAt(poolAbi, pb) });
   }
@@ -383,8 +395,14 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   const parity = await session.deploy(artifacts("BasketReference"),
     [basket.address, MACHINE.interval, MACHINE.maxAge, MACHINE.deviationBp],
     { name: "BasketReference", gas });
-  const machineVenue = await session.deploy(artifacts("BasketVenueFacet"), [parity.address],
-    { name: "BasketVenueFacet", gas });
+  const marketLibraries = {
+    "src/basket/BasketJubileeMath.sol:BasketJubileeMath": world.net.basketValuationLibrary.address,
+    "src/basket/BasketMarketOps.sol:BasketMarketOps": world.net.basketMarketLibrary.address };
+  const machineVenueName = protectedCore ? "ProtectedBasketVenueFacet" : "BasketVenueFacet";
+  const venueArtifact = artifacts(machineVenueName);
+  const machineVenue = await session.deploy(protectedCore ? linkArtifact(venueArtifact, marketLibraries) : venueArtifact,
+    [parity.address],
+    { name: machineVenueName, gas });
   await session.send(basket, "setVenue", [machineVenue.address],
                      { tag: "eq:setVenue:machine" });
 
@@ -401,16 +419,17 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
     { name: "PairRebalancePolicy", gas });
   await session.send(policy, "setSignalMode", [signalMode], { tag: "eq:setRebalanceMode" });
   const rebalanceMath = await session.deploy(artifacts("BasketRebalanceMath"), [], { name: "BasketRebalanceMath", gas });
-  const marketLibraries = {
-    "src/basket/BasketJubileeMath.sol:BasketJubileeMath": world.net.basketValuationLibrary.address,
-    "src/basket/BasketMarketOps.sol:BasketMarketOps": world.net.basketMarketLibrary.address };
   const sleeveModule = accumulation ? await session.deploy(linkArtifact(artifacts("BasketSleeveModule"),
     marketLibraries), [], { name: "BasketSleeveModule", gas }) : null;
-  const upkeepName = accumulation ? "BasketUpkeepAccumulation" : "BasketUpkeepFacet";
+  const upkeepName = protectedCore ? "BasketProtectedCoreUpkeep"
+    : accumulation ? "BasketUpkeepAccumulation" : "BasketUpkeepFacet";
+  const upkeepArgs = protectedCore
+    ? [sleeveModule?.address ?? "0x0000000000000000000000000000000000000000"]
+    : [policy.address, parity.address, MACHINE.parityGain, MACHINE.parityGainDear,
+      ...(sleeveModule ? [sleeveModule.address] : [])];
   const upkeep = await session.deploy(linkArtifact(artifacts(upkeepName), {
     ...marketLibraries, "src/basket/BasketRebalanceMath.sol:BasketRebalanceMath": rebalanceMath.address,
-  }), [policy.address, parity.address, MACHINE.parityGain, MACHINE.parityGainDear,
-    ...(sleeveModule ? [sleeveModule.address] : [])], { name: upkeepName, gas });
+  }), upkeepArgs, { name: upkeepName, gas });
   const wheel = await session.deploy(artifacts("BasketMachineWheel"),
     [buck.address, usdc.address, me, 0, 0n], { name: "BasketMachineWheel", gas });
   // The book prices the routes through USDC from the wheel's arbitrage triangles.
@@ -445,10 +464,12 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
     params[0] = params[1] = 0;
     await session.send(basket, "setEquityParams", [params], { tag: "eq:zeroWalletReserve" });
   }
+  if (protectedCore) await session.send(basket, "enableProtectedCore", [], { tag: "eq:protected.enable" });
   const lending = opts.lending ? await deployLending(session, artifacts,
     { basket, buck, tokens, bind, gas, settings: opts.lending }) : null;
   const accumulationSleeve = accumulation ? await attachAccumulation(session, artifacts,
-    { basket, tokens, gas }) : null;
+    { basket, tokens, gas, params: protectedCore
+      ? { ...ACCUMULATION, turn: true, credit: 50_000_000_000_000_000n } : ACCUMULATION }) : null;
   await session.send(basket, "setWheel", [wheel.address], { tag: "eq:setWheel" });
   if (opts.controllerHorizon !== undefined || opts.turnSeconds !== undefined) {
     const dt = Number(await session.call(kctrl, "dT"));
@@ -504,7 +525,7 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   const configureArb = async () => {
     await session.send(wheel, "setArb", [poolUB.address, basket.address,
       opts.arbCapBp ?? (desk ? 200 : 500), opts.arbMinEdgeBp ?? (desk ? 1 : 0)], { tag: "eq:arb.configure" });
-    if (opts.arbFlash ?? true) await session.send(wheel, "setArbFlash", [true], { tag: "eq:arb.flash" });
+    if (opts.arbFlash ?? !protectedCore) await session.send(wheel, "setArbFlash", [true], { tag: "eq:arb.flash" });
     for (const [i, t] of tokens.entries()) await session.send(wheel, "setTriangle",
       [BigInt(i), [t.erc20.address, t.poolBuck.address, t.poolUsdc.address, BigInt(i)]],
       { tag: `eq:arb.register:${t.sym}` });
@@ -576,7 +597,13 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   };
 
   // The wheel pairs the opening deposits with BUCKs the basket issues.
-  if (opts.beforeFirstDeposit) {
+  if (protectedCore) {
+    if (opts.beforeFirstDeposit) await opts.beforeFirstDeposit({ basket, buck, amount: openingBuck });
+    const execute = (target, functionName, args) => session.send(simlp, "exec", [target.address,
+      encodeFunctionData({ abi: target.abi, functionName, args })], { tag: `eq:protected.${functionName}`, gas });
+    await execute(buck, "approve", [basket.address, openingBuck]);
+    await execute(basket, "deposit", [buck.address, openingBuck, 1n]);
+  } else if (opts.beforeFirstDeposit) {
     const { token, amount } = bootstrapDeposits[0];
     await opts.beforeFirstDeposit({ basket, buck, token, amount, market: tokens[token] });
   }
@@ -591,9 +618,10 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
     const due = sampled + BigInt(MACHINE.interval);
     if (due > now) await advanceTime(world, due - now);
   }
-  for (let turn = 0, turns = desk ? 2 : 8; turn < turns; turn++) {
+  for (let turn = 0, turns = protectedCore ? 1 : desk ? 2 : 8; turn < turns; turn++) {
     if (!desk) await advanceTime(world, MACHINE.interval + 1);
     await world.turnWheel({ tag: `eq:bootstrap-wheel:${turn}` });
+    if (protectedCore) break;
     if (desk) {
       const didWork = world.lastWheelReceipts.some((receipt) =>
         parseEventLogs({ abi: wheel.abi, logs: receipt.logs, eventName: "Ticked" }).some(({ args }) => args.work > 0n));
@@ -633,15 +661,26 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   Object.assign(world, {
     v3f, basket, usdc, simlp, tokens, poolUB, router, weth, permit2, swapGuard, feeds, lending,
     fees: FEES, series: [], _proxies: new Map(),
-    receipts: bootstrapDeposits.length,
+    receipts: protectedCore ? 1 : bootstrapDeposits.length,
     basketKind: kind,
+    basketGas: protectedCore ? 15_000_000n : 5_000_000n,
     machine: parts,
     wheel: parts?.wheel ?? null,
   });
+  if (protectedCore) {
+    world.protectedCore = async () => {
+      const vault = await session.call(basket, "protectedCoreVault");
+      return Promise.all(tokens.map(async (token, i) => {
+        const [subscribed, required, held] = await session.call(basket, "protectedCoreState", [BigInt(i)]);
+        const physical = await session.call(token.erc20, "balanceOf", [vault]);
+        return { vault, subscribed, required, held, physical };
+      }));
+    };
+  }
   const execute = (owner, contract, name, args, opts = {}) =>
     session.send(session.contractAt(artifacts("SimLP").abi, owner.address ?? owner), "exec",
       [contract.address, encodeFunctionData({ abi: contract.abi, functionName: name, args })],
-      { gas: 5_000_000n, ...opts });
+      { gas: contract === basket ? world.basketGas : 5_000_000n, ...opts });
   // Read-only twin of execute: eth_call the same holder proxy and discard
   // its writes. Backends differ on a direct call whose sender has code.
   const simulate = (owner, contract, name, args, { blockNumber } = {}) => session.client.readContract({
