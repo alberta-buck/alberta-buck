@@ -1,4 +1,4 @@
-"""Compare only completed closes shared by the three citizen pilot arms."""
+"""Compare only completed closes shared by the citizen pilot arms in the manifest."""
 
 import argparse
 import json
@@ -6,7 +6,6 @@ from pathlib import Path
 from statistics import fmean, median
 
 
-ARMS = ("zero", "low", "high")
 RAW = 10**6
 MARKOUT_USDC = "markout_buck_usdc_usdc_notional_raw"
 MARKOUT_BUCK = "markout_token_buck_buck_notional_raw"
@@ -94,27 +93,32 @@ def main():
     if first < start or (args.until is not None and args.until < first):
         parser.error(f"select a window on or after treatment close {start}")
 
-    runs = {arm: args.campaign / "runs" / manifest["arms"][arm]["run_id"] for arm in ARMS}
+    arms = list(manifest["arms"])
+    baseline = "zero" if "zero" in arms else arms[0]
+    runs = {arm: args.campaign / "runs" / manifest["arms"][arm]["run_id"] for arm in arms}
     frames = {arm: read_frames(path / "frames.jsonl") for arm, path in runs.items()}
     last = min(map(len, frames.values())) - 1
-    print("Recorded closes " + ", ".join(f"{arm} {len(frames[arm])}" for arm in ARMS))
+    print("Recorded closes " + ", ".join(f"{arm} {len(frames[arm])}" for arm in arms))
     if last < first:
         print(f"The arms have no common closes in the requested treatment window starting at {first}.")
         return
     if args.until is not None:
         last = min(last, args.until)
-    if any(rows[:start] != frames["zero"][:start] for rows in frames.values()):
+    if any(rows[:start] != frames[baseline][:start] for rows in frames.values()):
         raise ValueError("the arms differ before treatment")
-    for arm in ARMS[1:]:
-        for control, treatment in zip(frames["zero"][first:last + 1], frames[arm][first:last + 1], strict=True):
-            if reference_usd(control) != reference_usd(treatment) or "operating_economy" not in treatment:
+    for arm in arms:
+        for control, treatment in zip(frames[baseline][first:last + 1], frames[arm][first:last + 1], strict=True):
+            funded = manifest["arms"][arm]["opening_usdc"] > 0
+            if reference_usd(control) != reference_usd(treatment) or (funded and "operating_economy" not in treatment):
                 raise ValueError(f"the {arm} arm has an invalid treatment close on day {treatment['day']}")
 
-    deploy = json.loads((runs["zero"] / "manifest.json").read_text())["experiment"]["deploy"]
+    deploy = json.loads((runs[baseline] / "manifest.json").read_text())["experiment"]["deploy"]
     results = [summarize(frames[arm][first:last + 1], frames[arm][first - 1], deploy, manifest["arms"][arm])
-               for arm in ARMS]
+               for arm in arms]
     print(f"\nCommon treatment closes {first}–{last} inclusive ({last - first + 1} days).\n")
-    print("| Metric | Zero | Low | High |\n|---|---:|---:|---:|")
+    labels = [manifest["arms"][arm].get("label", arm.title()) for arm in arms]
+    print("| Metric | " + " | ".join(labels) + " |")
+    print("|---|" + "---:|" * len(labels))
     for group in zip(*results, strict=True):
         values = [format(value, fmt) if value is not None else "—" for _, value, fmt in group]
         print(f"| {group[0][0]} | " + " | ".join(values) + " |")

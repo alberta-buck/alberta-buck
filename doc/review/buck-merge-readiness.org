@@ -3641,3 +3641,18 @@ Long-term contributions remain eligible for basket investment in both.
 The control therefore measures the full effect of reserve choice
 including conversion friction. Python budget regressions and BUCK/USDC
 reserve controls on WebEVM passed.
+
+** Matched community results
+
+All four reserve-currency arms finished 56 closes with identical
+pre-treatment frames within each funding pair. During 48 treatment
+days, payments were equal across reserve choices (8,701 BUCK of payroll
+and 9,456 of purchases at $100k, ten times those amounts at $1M).
+Switching from USDC reserves to BUCK reserves raised the median
+operating balance from below 0.001% of supply to 0.088% / 0.872%.
+Mean absolute BVIB error moved from 2.20% to 2.15% / 2.14%,
+respectively. This single startup window supports holding funding and
+reserve choice constant across the new basket arms. It gives little
+reason to restart a broad citizen grid. To reproduce each paired
+report, use =scripts/compare-basket-citizen-pilot.py= on the =100000=
+or =1000000= subdirectory of =build/sim/community-reserves-20261215=.
