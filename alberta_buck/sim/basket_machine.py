@@ -30,6 +30,8 @@ DEFAULTS = {
     "slack": .0025,                 # a gap this small, as a share of the book, builds no urgency
     "patience": .02,                # share of the book times days: the urgency that releases in full
     "upkeep": "BasketUpkeepFacet",  # the facet; a trial names its own (test/harness)
+    "protected_core": False,
+    "protected_sleeve": False,
     "rebalance_mode": "motion",     # motion, gap, or turn; the same policy and wheel
     "signal_mode": "velocity",      # BasketUpkeepSignalSizing: velocity, excursion, or both
     "signal_rate": None,            # discretionary fraction-rate/day at full strength; None: use maxRate
@@ -124,6 +126,14 @@ def settings(given=None) -> dict:
         raise ValueError(f"machine.sleeve_release must be one of {SLEEVE_RELEASES}")
     if out["upkeep"] in SLEEVE_FACETS and out["lending_enabled"]:
         raise ValueError("the accumulation sleeve takes the basket's lending-sleeve slot")
+    if out["protected_core"]:
+        if out["lending_enabled"] or not out["portfolio_limits"] or out["nominal_reference"]:
+            raise ValueError("protected backing requires net portfolio marks and reserved custody")
+        if out["upkeep"] != DEFAULTS["upkeep"]:
+            raise ValueError("protected backing has a dedicated upkeep facet")
+        out["upkeep"] = "BasketProtectedCoreUpkeep"
+    elif out["protected_sleeve"]:
+        raise ValueError("machine.protected_sleeve requires protected backing")
     return out
 
 
@@ -182,6 +192,22 @@ def core_inventory_frame(d, idle_units, sleeve_frame=None):
         rows.append(dict(token=token, decimals=decimals, basket_amount_wad=str(basket_amount),
                          idle_units=str(idle), lp_units=str(lp), core_units=str(idle + lp), sleeve_units=sleeve_units))
     return rows
+
+
+def protected_core_frame(d):
+    """Reconcile stipulated native units against custody, with the basket's actual cash and lien."""
+    vault = d.basket.functions.protectedCoreVault().call()
+    rows = []
+    for i, (token, (decimals, weight, anchor)) in enumerate(zip(d.tokens, d.protected_recipe, strict=True)):
+        subscribed, required, held = d.basket.functions.protectedCoreState(i).call()
+        recipe = weight * 10**32 // anchor
+        expected = (subscribed * recipe * 10**decimals + 10**36 - 1) // 10**36
+        physical = token.functions.balanceOf(vault).call()
+        rows.append(dict(subscribed_raw=str(subscribed), required_units=str(required),
+                         expected_units=str(expected), held_units=str(held), physical_units=str(physical)))
+    core_debt, overlay_debt = d.basket.functions.protectedCoreDebts().call()
+    return dict(vault=vault, tokens=rows, cash_raw=str(d.buck.functions.netBalanceOf(d.basket.address).call()),
+                core_debt_raw=str(core_debt), overlay_debt_raw=str(overlay_debt))
 
 
 def sizing(s) -> tuple:
@@ -435,7 +461,13 @@ def activate(d, given=None, turn_seconds=0) -> None:
         chain.send(signals.functions.setMarkets(wheel.address), sender=gov)
     if s.get("arb_flash"):
         chain.send(wheel.functions.setArbFlash(True), sender=gov)
-    venue = chain.deploy("BasketVenueFacet", signals.address)
+    venue_name = "ProtectedBasketVenueFacet" if s["protected_core"] else "BasketVenueFacet"
+    links = d.net_basket.libraries if getattr(d, "net_basket", None) is not None else {}
+    if s["protected_core"]:
+        venue_abi, venue_code = load_artifact(venue_name, libraries=links)
+        venue = chain.deploy(venue_name, signals.address, abi=venue_abi, bytecode=venue_code)
+    else:
+        venue = chain.deploy(venue_name, signals.address)
     # Both quote routes inform the pair observer. The policy's reference is each
     # constituent's declared price, never a live one.
     observer = chain.deploy("PairSignals", [t.address for t in d.tokens], [d.buck.address, d.usdc.address],
@@ -449,7 +481,7 @@ def activate(d, given=None, turn_seconds=0) -> None:
     wanted = next((e["inputs"] for e in load_artifact(s["upkeep"])[0] if e.get("type") == "constructor"), [])
     given_to = {"policy": policy.address, "parity_": signals.address, "parityGain_": round(s["parity_gain"] * 10**18),
                 "parityGainDear_": round(s["parity_gain_dear"] * 10**18)}
-    sleeved = s["upkeep"] in SLEEVE_FACETS
+    sleeved = s["upkeep"] in SLEEVE_FACETS or s["protected_sleeve"]
     if s["upkeep"] == "BasketUpkeepSignalSizing":
         modes = ("velocity", "excursion", "both")
         if s["signal_mode"] not in modes:
@@ -465,12 +497,12 @@ def activate(d, given=None, turn_seconds=0) -> None:
                         signalExcursion_=excursion, signalVelocity_=velocity)
     # Study treatments replace the upkeep facet after warmup. Keep the
     # activated world's link addresses available for those deployments too.
-    links = d.net_basket.libraries if getattr(d, "net_basket", None) is not None else {}
     rebalance_math = chain.deploy("BasketRebalanceMath")
     links["src/basket/BasketRebalanceMath.sol:BasketRebalanceMath"] = rebalance_math.address
     d.upkeep_libraries = links
-    if sleeved:
-        given_to["module_"] = deploy_sleeve_module(d, links).address
+    module = deploy_sleeve_module(d, links) if sleeved else None
+    if sleeved or s["protected_core"]:
+        given_to["module_"] = module.address if module else "0x" + "0" * 40
     abi, bytecode = load_artifact(s["upkeep"], libraries=links)
     response = chain.deploy(s["upkeep"], *(given_to[i["name"]] for i in wanted), abi=abi, bytecode=bytecode)
     # Preserve an explicitly configured integration horizon. The otherwise
@@ -509,6 +541,14 @@ def activate(d, given=None, turn_seconds=0) -> None:
         params = list(basket.functions.eq().call())
         params[:2] = [0, 0]  # floorBp and flowZx100 together determine the reserve
         chain.send(basket.functions.setEquityParams(tuple(params)), sender=gov)
+    if s["protected_core"]:
+        core_abi, _ = load_artifact("BasketProtectedCoreFacet")
+        shell_venue = d.w3.eth.contract(address=basket.address, abi=core_abi)
+        chain.send(shell_venue.functions.enableProtectedCore(), sender=gov)
+        d.protected_core = True
+        constituents = [basket.functions.constituents(i).call() for i in range(len(d.tokens))]
+        d.protected_recipe = [(c[1], c[9], c[3]) for c in constituents]
+        d.protected_module = module
     if s.get("lending_enabled"):
         _wire_lending(d, s, window)
     if sleeved:
@@ -553,6 +593,8 @@ def activate(d, given=None, turn_seconds=0) -> None:
         raise ValueError("basket machine could not publish a valid initial observation")
     # Include the new event ABI; the shell still wins duplicate selectors.
     abi, _ = load_artifact("BasketUpkeepFacet")
+    if s["protected_core"]:
+        abi = [*abi, *venue.abi, *response.abi, *core_abi, *(module.abi if module else [])]
     union = list(basket.abi)
     keys = {(e.get("type"), e.get("name"), tuple(i.get("type") for i in e.get("inputs", []))) for e in union}
     for entry in abi:

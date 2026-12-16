@@ -209,6 +209,9 @@ def _eqsave_frame(d, ctr) -> dict:
     if getattr(d, "accumulation_sleeve", None) is not None:
         from alberta_buck.sim.basket_machine import sleeve_frame
         f["basket_sleeve"] = sleeve_frame(d)
+    if getattr(d, "protected_core", False):
+        from alberta_buck.sim.basket_machine import protected_core_frame
+        f["protected_core"] = protected_core_frame(d)
     if ("basket_sleeve" in f or getattr(d, "record_core_inventory", False)) and "eq_idle" in f:
         from alberta_buck.sim.basket_machine import core_inventory_frame
         f["eq_native_inventory"] = core_inventory_frame(d, f["eq_idle"], f.get("basket_sleeve"))

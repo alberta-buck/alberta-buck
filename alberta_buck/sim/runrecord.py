@@ -179,6 +179,7 @@ def frame_record(flat: dict, tokens) -> dict:
                        deferred_principal=net.get("deferred_principal"), basket_lien=flat.get("eq_lien"),
                        household_principal=hh.get("drawn") if hh else None, holders=held),
         "basket": dict(**ownership, **treasury,
+                       **({"protected_core": flat["protected_core"]} if "protected_core" in flat else {}),
                        **({"native_inventory": flat["eq_native_inventory"]} if "eq_native_inventory" in flat else {}),
                        equity=flat.get("eq_equity"), lien=flat.get("eq_lien"), nav=flat.get("basketNav"),
                        share_price=_ratio(flat.get("eq_share_price")), hold_index=flat.get("eq_hold"),

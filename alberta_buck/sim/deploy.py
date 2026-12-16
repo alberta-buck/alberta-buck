@@ -156,6 +156,7 @@ class Deployment:
     permit2: Any = None
     swap_guard: Any = None
     venue: Any = None             # currently installed venue facet
+    protected_core: bool = False
     director: Any = None          # always None: the pairs director is retired (2026-11-20)
     controller_impl: str = "direct"   # BuckKControllerDirect, the one left
     desk: Any = None              # BasketDesk ("equity-ops": the desk, its own credit holder)
