@@ -3616,11 +3616,11 @@ The intended speculative arm uses a below-neutral relative price with
 a slowing decline on entry and slowing recovery at neutral on release.
 Its extra inventory and lien must be distinguishable from the core.
 
-- [ ] Reconcile a worked two-holder Python ledger and quantify fees,
+- [X] Reconcile a worked two-holder Python ledger and quantify fees,
   exit funding and stress losses. Run fixed-core, passive and timed arms.
 - [ ] Integrate enforceable custody in an opt-in EVM world. Qualify
   normal subscriptions, actual fills, redemptions and deployable size.
-- [ ] Compare a funded community that retains reserves in USD with one
+- [X] Compare a funded community that retains reserves in USD with one
   that holds BUCK, on the same tape and with identical external funding.
 - [ ] Qualify both runtime entry points and launch only the narrowed
   five-year arms which actually exercised the new implementation.
@@ -3631,7 +3631,7 @@ maintenance on cumulative BUCK share marks. The old discretionary
 AMM grid is a historical comparator. Repeating all twenty configurations
 would spend capacity on a different custody model.
 
-Community comparison is running in =build/sim/community-reserves-20261215=
+Community comparison completed in =build/sim/community-reserves-20261215=
 from commit =02cba870=. Two levels of identical funding across reserve
 currencies ($100k and $1M), one fixed arrival schedule, one seed, 56
 closes and 48 treated closes. In the USDC control real purchases and
@@ -3656,3 +3656,32 @@ reserve choice constant across the new basket arms. It gives little
 reason to restart a broad citizen grid. To reproduce each paired
 report, use =scripts/compare-basket-citizen-pilot.py= on the =100000=
 or =1000000= subdirectory of =build/sim/community-reserves-20261215=.
+
+
+** December 16 qualification checkpoint
+
+[[file:fixed-core-qualification.md][The Python ledger and ten replays]] (=847b3360=) charge acquisition costs
+to each entrant and test native-unit coverage against each surviving
+receipt's original subscription. Two investors entering at different
+NAVs can have different BUCK bases per share. Withdrawing the same
+fraction of every subscriber's basis on one investor's exit would
+silently reduce the protection of the other. Debit the exiting receipt,
+retain the treasury's basis and round every surviving leg up to native
+units. This preserves aggregate backing per subscribed BUCK. It still
+allows units per share to change on admission at a different NAV.
+
+Timed buys using 5% of spare credit added $5,703 over the core on the
+historical tape and $817 under stress. At 10% the differences were
++$6,047 and -$569. All arms trailed the direct recipe. The stressed
+model took 18 days to settle and permitted up to 143 BUCK of short
+payment. Solidity must compensate a binding floor from free cash at
+LOW or revert. The Python result is a sensitivity test. The primary
+on-chain comparison pairs core alone with 5% timed credit at two seeds.
+Check realized exits, debt and gas before attributing an advantage.
+
+WebEVM bootstrap and a manual $100 household round trip passed the
+native-unit check. The old 5M gas allowance reverted on the five-pool
+deposit. The protected path now allows 15M for basket calls. Check
+actual gas and ordinary household flows in pyrevm. Storage layouts
+agree with the pinned shell. Full browser, Solidity and funded timing
+qualification still in progress.
