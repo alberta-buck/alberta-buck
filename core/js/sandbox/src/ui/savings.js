@@ -9,7 +9,7 @@
 // own clock, its own key.
 
 import { lineChart } from "./chart.js";
-import { fill, h, parseAmount, prefs } from "./dom.js";
+import { addr, amount, fill, h, parseAmount, prefs } from "./dom.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
 import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
@@ -154,9 +154,16 @@ export function mountSavings(ctx) {
   const rebalanceField = h("label", { class: "field" }, h("span", { class: "field-label" }, "Rebalance signal"), rebalanceSel);
   const accumulationSel = h("select", { "aria-label": "Basket treatment" },
     h("option", { value: "false" }, "Standard upkeep"),
-    h("option", { value: "true" }, "Accumulation sleeve (research)"));
+    h("option", { value: "true" }, "Accumulation sleeve (research)"),
+    h("option", { value: "core" }, "Fixed commodity units"),
+    h("option", { value: "timed" }, "Fixed units + timed buys (5% of spare credit)"));
   const accumulationField = h("label", { class: "field" },
     h("span", { class: "field-label" }, "Basket treatment"), accumulationSel);
+  const chooseProtected = () => S.local && ["core", "timed"].includes(accumulationSel.value);
+  const drawTreatment = () => {
+    rebalanceField.hidden = chooseProtected() || (!S.local && !!S.info?.protected_core);
+  };
+  accumulationSel.addEventListener("change", drawTreatment);
   const defaultK = Number(DEPLOY_DEFAULTS.k0) / 1e18;
   const kIn = h("input", { type: "number", min: Number(DEPLOY_DEFAULTS.kmin) / 1e18,
     max: Number(DEPLOY_DEFAULTS.kmax) / 1e18, step: "any", required: true, value: defaultK });
@@ -326,6 +333,8 @@ export function mountSavings(ctx) {
       "against it and its wheel places it in the pools; redeeming pays your shares' value in BUCK, less ",
       "the treasury's quarter of any gain.  Your key is registered as an identity (with the world's issuer) ",
       "before its first redemption: only identities may hold BUCK."],
+    protectedCore: "Saving uses the household’s cash above its reserve to buy BUCK. The basket keeps the deposited BUCK "
+      + "and borrows BUCK to buy the fixed commodity units for the receipt. Withdrawals depend on available cash and sale proceeds.",
   };
   const howLine = h("p", { class: "hint" }, HOW.equity);
   const walletScope = h("p", { class: "hint" });
@@ -351,7 +360,7 @@ export function mountSavings(ctx) {
       { label: "BUCK route", color: S1 }, { label: "untouched mortgage", color: S2 }] }),
     householdFlows: lineChart({ title: "Households: cumulative allocation", fmt: bucks, series: [
       { label: "basket purchases (USD)", color: S1 }, { label: "liabilities retired (BUCK)", color: S2 }],
-      note: "Purchases include TOKEN awaiting an accepted deposit. The lines use different currencies, "
+      note: "Purchases include assets awaiting an accepted deposit. The lines use different currencies, "
         + "so their levels are not a return comparison." }),
     householdBasket: lineChart({ title: "Households: open basket positions (BUCK)", fmt: bucks, series: [
       { label: "capital at risk", color: S1 }, { label: "share mark", color: S2 }],
@@ -362,11 +371,8 @@ export function mountSavings(ctx) {
       note: "K steers the basket's BUCK price to 1; the BUCK/USDC pool says what a BUCK fetches." }),
     k: lineChart({ title: "K: credit per unit of insured value", fmt: f4, series: [{ label: "K", color: S3 }] }),
     index: lineChart({ title: "The savings index", ref: 1, fmt: f4, series: [
-      { label: "paid per BUCK saved", color: S1 }, { label: `its commodities, held from day ${HOLD_FROM_DAY}`, color: S4, dash: true }],
-      note: "What a saving is worth, in BUCK value, per BUCK deposited (the basket's share price), against "
-        + "the basket's declared commodities bought on the day the pools have settled and simply held: the "
-        + "gap is what the basket's work has added -- the pools' fees, the wheel's captures, the timing "
-        + "of its rebalancing -- or cost." }),
+      { label: "share mark", color: S1 }, { label: `its commodities, held from day ${HOLD_FROM_DAY}`, color: S4, dash: true }],
+      note: "The basket share price in BUCK, before withdrawal costs, compared with holding its declared commodities." }),
     wheel: lineChart({ title: "The work wheel (cumulative)", fmt: dollars, series: [
       { label: "to depositors", color: S1 }, { label: "to callers", color: S2 }, { label: "gas", color: S4 }],
       note: "Consistency cycles through TOKEN/USDC, TOKEN/BUCK and BUCK/USDC: the harvest reaches the depositors." }),
@@ -388,6 +394,9 @@ export function mountSavings(ctx) {
         + "it.  After that each commodity is worked on its own toward its target: one above it is sold "
         + "and one below it bought, held back while its price is still parting from the others and then "
         + "released at a steady rate.  The basket's credit carries the difference between the two." }),
+    protectedDebt: lineChart({ title: "Outstanding principal (BUCK)", fmt: bucks, ref: 0, series: [
+      { label: "Core debt", color: S1 }, { label: "Overlay debt", color: S2 }],
+      note: "Core debt financed the required units. Overlay debt financed extra inventory." }),
     deskOps: lineChart({ title: "The desk's operations (cumulative BUCK)", fmt: bucks, series: [
       { label: "absorbed (Q1)", color: S1 }, { label: "retired (Q2)", color: S2 },
       { label: "supplied (Q3)", color: S3 }, { label: "issued (Q4)", color: S4 }],
@@ -407,6 +416,18 @@ export function mountSavings(ctx) {
   S.lean = [];
   const leanTitle = h("h3", { class: "grid-title" },
     "The basket's lean against price: each commodity's weight, % (actual, leaned target, declared)");
+  const legacyBasket = h("div", {});
+  fill(legacyBasket, h("div", { class: "stack" },
+    h("h3", { class: "grid-title" }, "The basket: its credit, and what its wheel did"),
+    h("div", { class: "chart-grid" }, charts.credit.el, charts.machineSteps.el), leanTitle, leanGrid));
+  const coreRows = h("tbody");
+  const coreBalances = h("p", { class: "hint" });
+  const coreCard = h("section", { class: "card", hidden: true, "aria-labelledby": "protected-core-title" },
+    h("h3", { id: "protected-core-title" }, "Protected commodity core"), coreBalances,
+    h("div", { class: "table-wrap" }, h("table", { "aria-label": "Protected commodity units" },
+      h("thead", {}, h("tr", {}, ["Commodity", "Required units", "Recorded units", "Vault custody", "Extra inventory"]
+        .map((label, i) => h("th", { scope: "col", class: i ? "r" : null }, label)))), coreRows)));
+  const coreDebtBox = h("div", { hidden: true }, charts.protectedDebt.el);
   const commodityGrid = h("div", { class: "chart-grid small" });
   S.commodity = [];
 
@@ -433,7 +454,7 @@ export function mountSavings(ctx) {
     h("div", { class: "cols savings-cols" },
       h("div", { class: "stack" }, worldCard, walletCard, householdCard),
       h("div", { class: "stack" },
-        forecastBox, rebalancesBox,
+        coreCard, forecastBox, rebalancesBox,
         h("div", { class: "chart-grid" }, charts.buck.el, charts.index.el, charts.wheel.el, charts.k.el),
         operatingCard),
       h("section", { class: "stack", id: "household-summary", "aria-labelledby": "household-summary-title" },
@@ -441,10 +462,7 @@ export function mountSavings(ctx) {
         charts.householdNet.el, charts.householdMortgage.el, charts.householdFlows.el, charts.householdBasket.el),
       borrowerCard,
       h("div", { class: "stack savings-market-detail" },
-        h("h3", { class: "grid-title" }, "The basket: its credit, and what its wheel did"),
-        h("div", { class: "chart-grid" }, charts.credit.el, charts.machineSteps.el),
-        leanTitle,
-        leanGrid,
+        coreDebtBox, legacyBasket,
         h("h3", { class: "grid-title" }, "The desks: what they did, and what it earned"),
         h("div", { class: "chart-grid" }, charts.machineSignal.el, charts.deskOps.el, charts.earned.el,
           charts.deskInv.el, charts.ops.el),
@@ -540,7 +558,10 @@ export function mountSavings(ctx) {
       ? "Use the selected opening household’s USD cash to buy BUCK and save it in the basket."
       : "Make deposits and withdrawals from your own simulated wallet.";
     rebalanceSel.value = S.sets["machine.rebalance_mode"] ?? "motion";
-    accumulationSel.value = String(S.sets["machine.accumulation_enabled"] ?? "false");
+    const timed = String(S.sets["machine.accumulation_enabled"]) === "true";
+    accumulationSel.value = String(S.sets["machine.protected_core"]) === "true"
+      ? (timed ? "timed" : "core") : String(timed);
+    drawTreatment();
     kIn.value = S.sets["deploy.k0"] ?? defaultK;
     cycleOption.hidden = cycleOption.disabled = !S.local;
     sineOption.hidden = sineOption.disabled = !S.local;
@@ -559,6 +580,7 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.borrower"];
       delete S.sets["scenario.custom_borrower"];
       delete S.sets["machine.accumulation_enabled"];
+      delete S.sets["machine.protected_core"];
       delete S.sets["scenario.citizens_per_household"];
       delete S.sets["scenario.citizen_arrival_rate"];
       delete S.sets["scenario.operating_capital_usd"];
@@ -636,10 +658,11 @@ export function mountSavings(ctx) {
             S.saver = new Saver({ link, info, key: prefs.get("savings:key", "") });
             prefs.set("savings:key", S.saver.key);
           }
-          fill(howLine, S.local
+          fill(howLine, info.protected_core ? HOW.protectedCore : S.local
             ? "Manual deposits use the household’s existing cash above its reserve. You control those receipts. "
               + "Account balances and statements update after a transaction. Charts show daily closes."
             : HOW.equity);
+          drawTreatment();
           for (const [key, select] of Object.entries(householdSelects)) {
             select.value = String(info.households?.[key] ?? householdDefaults[key]);
           }
@@ -822,8 +845,9 @@ export function mountSavings(ctx) {
       : "Start a new world? This one keeps running until it is idle, but this tab leaves it.")) return;
     for (const [key, select] of Object.entries(householdSelects)) sets[`agents.HouseholdPopulationAgent.${key}`] = select.value;
     if (S.local && borrowerSel.value) sets["scenario.borrower"] = borrowerSel.value;
-    if (rebalanceSel.value !== "motion") sets["machine.rebalance_mode"] = rebalanceSel.value;
-    if (S.local && accumulationSel.value === "true") sets["machine.accumulation_enabled"] = "true";
+    if (!chooseProtected() && rebalanceSel.value !== "motion") sets["machine.rebalance_mode"] = rebalanceSel.value;
+    if (S.local && ["true", "timed"].includes(accumulationSel.value)) sets["machine.accumulation_enabled"] = "true";
+    if (chooseProtected()) sets["machine.protected_core"] = "true";
     if (S.local) sets["deploy.k0"] = kIn.valueAsNumber;
     if (seedIn.value.trim()) sets["scenario.seed"] = seedIn.value.trim();
     sets["scenario.ticks_per_day"] = ticksSel.value;
@@ -843,7 +867,7 @@ export function mountSavings(ctx) {
     S.commodity = S.info.tokens.map((t) => lineChart({ title: t.symbol, fmt: priceFmt, height: 100, series: [
       { label: "reference", color: S4, dash: true }, { label: "TOKEN/USDC", color: S1 }, { label: "via BUCK", color: S2 }] }));
     commodityGrid.replaceChildren(...S.commodity.map((c) => c.el));
-    S.lean = S.info.tokens.map((t) => lineChart({ title: t.symbol, fmt: pct1, height: 90, series: [
+    S.lean = S.info.protected_core ? [] : S.info.tokens.map((t) => lineChart({ title: t.symbol, fmt: pct1, height: 90, series: [
       { label: "actual", color: S1 }, { label: "leaned", color: S2 }, { label: "declared", color: S4, dash: true }] }));
     leanGrid.replaceChildren(...S.lean.map((c) => c.el));
     fill(tokenSel, h("option", { value: "hint" }, "the basket's choice"),
@@ -867,6 +891,7 @@ export function mountSavings(ctx) {
       note: "USD prices indexed to day 0. The vertical line follows the current simulated tick." });
     S.forecastChange = h("p", { class: "hint", hidden: true });
     fill(forecastBox, S.forecast.el, S.forecastChange);
+    if (S.info.protected_core) return;
     S.rebalances = lineChart({ title: "Basket rebalancing executions", fmt: (n) => `${n.toFixed(3)}×`, series,
       note: "▲ Buy · ▼ Sell. Lines connect fills from the same wheel response. BUCK prices are indexed to day 0." });
     fill(rebalancesBox, S.rebalances.el);
@@ -959,9 +984,39 @@ export function mountSavings(ctx) {
     });
   }
 
+  function coreCell(raw, decimals, belowFloor = false) {
+    if (raw == null) return h("td", { class: "r" }, "–");
+    const units = BigInt(raw);
+    const places = Math.min(decimals, 6);
+    const minimum = 10n ** BigInt(decimals - places);
+    const display = units > 0n && units < minimum ? `<${amount(minimum, places, decimals)}` : amount(units, places, decimals);
+    return h("td", { class: "r", title: amount(units, decimals, decimals) },
+      display, belowFloor ? h("div", { class: "sub" }, "Below floor") : null);
+  }
+
+  function drawCore(core, show) {
+    legacyBasket.hidden = show;
+    coreCard.hidden = coreDebtBox.hidden = !show;
+    if (!show) return;
+    const subscribed = core?.tokens[0]?.subscribed_raw;
+    fill(coreBalances, core ? [
+      subscribed == null ? null : `Subscribed basis ${buckAmount(subscribed)}. `,
+      core.cashRaw == null ? null : `Basket cash ${buckAmount(core.cashRaw)}. `,
+      core.vault ? addr(core.vault, "Vault") : null,
+    ] : "Waiting for custody data.");
+    fill(coreRows, (S.info?.tokens ?? []).map(({ symbol, decimals }, i) => {
+      const { required_units, held_units, physical_units, extra_units } = core?.tokens[i] ?? {};
+      const belowFloor = required_units != null && physical_units != null && BigInt(physical_units) < BigInt(required_units);
+      return h("tr", {}, h("th", { scope: "row" }, symbol),
+        coreCell(required_units, decimals), coreCell(held_units, decimals),
+        coreCell(physical_units, decimals, belowFloor), coreCell(extra_units, decimals));
+    }));
+  }
+
   function draw() {
     const rows = S.rows;
     const last = rows[rows.length - 1];
+    const protectedCore = !!S.info?.protected_core || !!last?.protectedCore;
     const stat = (k, v, title) => h("div", { class: "stat", title }, h("span", { class: "k" }, k), h("span", { class: "v" }, v));
     fill(kpis, last ? [
       stat("Day", `${last.day}`, dateOf(S.info?.start_date, last.day) || undefined),
@@ -973,12 +1028,12 @@ export function mountSavings(ctx) {
         `${last.households.savers} insured savers, ${last.households.investors} investors; the rest hold mortgages.`) : null,
       last.households ? stat("Household decisions", last.households.errors ? `${last.households.errors} waiting after errors` : "ready",
         "Members with an execution error at their latest decision; pending assets remain in their accounts.") : null,
-      stat("Savings index", last.D === null ? "–" : last.D.toFixed(4), "Paid per BUCK saved, in BUCK value"),
+      stat("Savings index", last.D === null ? "–" : last.D.toFixed(4), "Share price in BUCK before withdrawal costs"),
       stat("A year", signed(annualizedSavings(rows), (v) => `${(v * 100).toFixed(2)}%`),
         "The savings index's growth, compounded to a year"),
       stat("Over holding", signed(overHolding(rows), (v) => `${(v * 100).toFixed(2)}%`),
         `The savings index against the basket's commodities held from day ${HOLD_FROM_DAY}`),
-      stat("Pool fees", last.eqSync === null ? "–" : bucks(last.eqSync), "BUCK the basket's pools have paid it in fees"),
+      protectedCore ? null : stat("Pool fees", last.eqSync === null ? "–" : bucks(last.eqSync), "BUCK the basket's pools have paid it in fees"),
       stat("Desk", last.deskNav === null || last.deskHold === null ? "–"
         : signed(last.deskNav - last.deskHold, bucks), "The monetary desk's book against its grant held, BUCK"),
       last.deskSide === null ? null : stat("Desk signal",
@@ -989,9 +1044,11 @@ export function mountSavings(ctx) {
       stat("Prices", !S.info ? "–" : S.info.local ? ({ revert: "reverting", "three-phase": "commodity cycles", sine: "sine waves" }[S.priceMode] ?? S.priceMode ?? "–")
         : String(S.info.prices?.[0] ?? "").startsWith("rev-") ? "reverting" : "history",
         "Set when the world is made (World settings)"),
-      stat("Rebalance", { motion: "Full motion", gap: "Persistent gap", turn: "Gap and price turn" }[S.info?.rebalance_mode] ?? "–"),
+      protectedCore ? stat("Basket treatment", S.info?.accumulation ? "Fixed units + timed buys" : "Fixed commodity units")
+        : stat("Rebalance", { motion: "Full motion", gap: "Persistent gap", turn: "Gap and price turn" }[S.info?.rebalance_mode] ?? "–"),
     ] : [h("span", { class: "hint" }, S.link ? STATES[S.link.state] : "")]);
     drawControls();
+    drawCore(last?.protectedCore, protectedCore);
     drawOperatingEconomy(last?.operatingEconomy);
     borrowerCard.hidden = !S.local;
     const additionalHousehold = SAVINGS_BORROWERS[S.info?.borrower ?? S.sets["scenario.borrower"]];
@@ -1000,6 +1057,7 @@ export function mountSavings(ctx) {
       : "The picker lists the simulated households in this world.";
     drawForecast();
     if (rows.length === 0) {
+      if (protectedCore) charts.protectedDebt.update([], [[], []]);
       drawWallet();
       return;
     }
@@ -1013,8 +1071,12 @@ export function mountSavings(ctx) {
     charts.householdBasket.update(xs, ["basket_at_risk", "basket_mtm"].map((key) => rows.map((r) => r.households?.[key] ?? null)));
     drawHouseholdPosition(last);
     charts.index.update(xs, [rows.map((r) => r.D), heldLine(rows)]);
-    charts.credit.update(xs, [rows.map((r) => r.E), rows.map((r) => r.L), rows.map((r) => r.Q)]);
-    charts.machineSteps.update(xs, [rows.map((r) => r.eqPlace), rows.map((r) => r.eqSell), rows.map((r) => r.eqBuy)]);
+    if (protectedCore) {
+      charts.protectedDebt.update(xs, ["coreDebt", "overlayDebt"].map((key) => rows.map((r) => r.protectedCore?.[key] ?? null)));
+    } else {
+      charts.credit.update(xs, [rows.map((r) => r.E), rows.map((r) => r.L), rows.map((r) => r.Q)]);
+      charts.machineSteps.update(xs, [rows.map((r) => r.eqPlace), rows.map((r) => r.eqSell), rows.map((r) => r.eqBuy)]);
+    }
     charts.machineSignal.update(xs, [rows.map((r) => r.premium)]);
     charts.deskOps.update(xs, [0, 1, 2, 3].map((q) => rows.map((r) => r.dkQ[q])));
     const gap = (a, b) => (a === null || b === null ? null : a - b);

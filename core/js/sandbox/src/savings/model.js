@@ -69,6 +69,7 @@ function premiumOf(f) {
 export function row(f) {
   const sv = f.sv ?? {};
   const hh = f.households;
+  const core = f.protected_core;
   const weights = f.eq_w?.length && f.eq_w.length === f.eq_lean?.length
     ? f.eq_w.map((w, i) => [w / 10000, f.eq_lean[i] / 10000]) : (f.poolWeights ?? []);
   return {
@@ -91,6 +92,10 @@ export function row(f) {
     // The equity basket's decisions and its credit (BUCK), and its day-0
     // weights simply held (an index from 1): snapshot.py _eqsave_frame.
     E: bk(sv.E), L: bk(sv.L), Q: bk(sv.Q),
+    protectedCore: core ? {
+      vault: core.vault, cashRaw: core.cash_raw, coreDebt: bk(core.core_debt_raw), overlayDebt: bk(core.overlay_debt_raw),
+      tokens: core.tokens ?? [],
+    } : null,
     hold: f.eq_hold ?? null,
     lean: f.eq_lean ?? null, w: f.eq_w ?? null, decl: f.eq_decl ?? null,
     eqSync: bk(f.wh_eq_sync),
