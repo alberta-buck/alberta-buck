@@ -19,7 +19,7 @@ from web3.logs import DISCARD
 
 from alberta_buck.sim import experiment, identity
 from alberta_buck.sim.basket_machine import protected_core_frame, sleeve_frame
-from alberta_buck.sim.chain import Chain, load_artifact, repo_root
+from alberta_buck.sim.chain import Chain, Expect, load_artifact, repo_root
 from alberta_buck.sim.deploy import deploy
 from alberta_buck.sim.loop import run
 from alberta_buck.sim.prices import Prices
@@ -129,9 +129,9 @@ def artifact_runtime(d, name, contract, sol_file=None):
                 runtime_keccak=d.w3.keccak(actual).hex())
 
 
-def exec_at(d, proxy, contract, signature, args):
+def exec_at(d, proxy, contract, signature, args, *, expect=Expect.OK):
     data = contract.encode_abi(signature, args=args)
-    return d.chain.send(proxy.functions.exec(contract.address, data))
+    return d.chain.send(proxy.functions.exec(contract.address, data), expect=expect)
 
 
 def subscribe(d, proxy, amount):
@@ -360,15 +360,22 @@ def replay(args):
             if days < 1825 and day == 5:
                 proxy = d.chain.at("SimLP", opening["holders"][1]["holder"])
                 write(dict(day=day, event="laterSubscription", **subscribe(d, proxy, 500 * RAW)))
-            if days < 1825 and day == 10:
+            if days < 1825 and 10 <= day <= 12 and not counts["clipped_exits"]:
                 holder, other = opening["holders"]
                 proxy = d.chain.at("SimLP", holder["holder"])
                 shares, _ = d.basket.functions.holdings(holder["receipt_id"]).call()
                 other_position = d.basket.functions.holdings(other["receipt_id"])
                 other_before = other_position.call()
                 subscribed_before = d.basket.functions.protectedCoreState(0).call()[0]
-                receipt = exec_at(d, proxy, d.basket, "redeemShares", [holder["receipt_id"], shares // 100, 1])
+                receipt = exec_at(d, proxy, d.basket, "redeemShares", [holder["receipt_id"], shares // 100, 1],
+                                  expect=Expect.EITHER)
                 subscribed_after = d.basket.functions.protectedCoreState(0).call()[0]
+                if not receipt["status"]:
+                    if other_position.call() != other_before or subscribed_before != subscribed_after:
+                        raise ValueError("a refused redemption changed continuing backing")
+                    if day == 12:
+                        raise ValueError("the guarded cash redemption was refused on all three days")
+                    return
                 if other_position.call() != other_before or not 0 < subscribed_after < subscribed_before:
                     raise ValueError("partial exit changed the continuing holder or failed to retire subscribed backing")
                 counts["clipped_exits"] += 1
@@ -423,7 +430,7 @@ def main():
     arm = sub.add_parser("run")
     arm.add_argument("arm", choices=ARMS)
     arm.add_argument("--seed", type=int, choices=SEEDS, default=SEEDS[0])
-    arm.add_argument("--days", type=int, default=1825, choices=range(12, 1826), metavar="12–1825")
+    arm.add_argument("--days", type=int, default=1825, choices=range(13, 1826), metavar="13–1825")
     arm.add_argument("--focused", action="store_true", help="qualify timed fills with one funded price maker")
     arm.add_argument("--compact-households", action="store_true", help="use 16 households in a short qualification")
     arm.set_defaults(operation=replay)
