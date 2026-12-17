@@ -3622,7 +3622,7 @@ Its extra inventory and lien must be distinguishable from the core.
   normal subscriptions, actual fills, redemptions and deployable size.
 - [X] Compare a funded community that retains reserves in USD with one
   that holds BUCK, on the same tape and with identical external funding.
-- [ ] Qualify both runtime entry points and launch only the narrowed
+- [X] Qualify both runtime entry points and launch only the narrowed
   five-year arms which actually exercised the new implementation.
 
 The prior futures stock grid has now completed all 20 matched pairs.
@@ -3760,3 +3760,75 @@ extra inventory, liquid BUCK and its cash target. The debt chart
 splits the outstanding principal by purpose. All three protected
 Chromium startup tests and the legacy sleeve control passed, including
 the nonzero reserve and coverage checks on the protected arms.
+
+** Guarded qualification and launch criteria
+
+=8a857074= parses the machine flags before applying them. A regression
+through experiment overrides is at =ac94daaa=. The frozen source and
+artifacts for the replacement comparison are in
+=build/sim/protected-basket-20261216-guarded6/source=. The guarded
+runner verifies actual reserve and flash settings and the selected
+module at deployment. This time the initial core cash target read
+350.356111 BUCK. At close 9 the basket had 2,182.183777 BUCK in cash
+against a 2,182.152355 target. The 1% share request on day 10 paid
+253.518589 BUCK in 1,796,396 gas on its first attempt. The other
+holder's shares and basis were unchanged. The zero-reserve retry
+fixture had refused the request on days 10, 11 and 12. Those earlier
+fixtures also differed on the module and flash flags, so this is a
+regression check across the complete configuration change.
+
+The guarded 60- and 365-observation fixtures closed 124 and 429 days.
+Both covered all five physical targets on every close, bought on a
+slowing relative decline and sold after recovery slowed. Four buys
+used 1,317.882824 BUCK and five used 1,319.146280 respectively. Each
+repaid all its extra principal. WebEVM and pyrevm have matching
+creation bytecode for the shell, venue, protected core facet, upkeep,
+two linked valuation/market libraries, accumulation and trading module.
+The browser starts with 10,000 BUCK from its funded liquidity provider.
+The campaign uses two funded holders (25,000 and 10,000 BUCK) and
+independently seeded liquidity. Its input tape derives from the
+previous funded combined study. The openings, population and custody
+differ from the old two-million-BUCK AMM trials. Compare within seed.
+
+Chromium passed both warmups, core alone and the original accumulation
+treatment. All nine Savings WebEVM tests passed, including a manual
+household deposit followed by a paid redemption and a recheck of all
+native units. Both runtimes retain the existing reserve target for
+protected custody. The original sandbox default remains selectable.
+
+
+** Six five-year arms launched December 16, 18:55 PST
+
+The 13-close household fixture had 12 successful household deposits
+and 12 operating closes with spending. It recorded 20 member-close
+observations with =Slippage()= during quote preparation and one changed
+issuance quote. These counts can include repeated pending decisions.
+No dispatcher fault or native coverage breach occurred. Quote refusal
+frequency and time to eventual settlement remain important outcomes.
+
+All six 1,825-day =futures-= runs completed startup and wrote their
+first daily frame, with the archived price digest verified. The
+dashboard's run reader returned all six running and the three short
+qualifications complete. Each seed (41404, 41405) has =core=, =timed=
+(60 observations) and =timed365=, with the latter two limited to 5% of
+spare credit for additions. Operating capital is $100,000 with ten
+citizens per household. The startup week counts toward the signal's
+observations. The two timed runs in each seed have the same opening
+marks. Core starts within 0.000004 BUCK/share of them. Normalize to
+each arm's own starting mark. The initial share premium is not a return
+earned by a new depositor. First-close custody coverage was at least
+100% in all six, and each reported zero dispatcher faults.
+
+#+begin_src sh
+systemctl --user status protected-basket-futures-guarded-20261216.service
+make nix-venv-dashboard-lan SIM_RUNS="$PWD/build/sim/protected-basket-20261216-guarded6/runs"
+#+end_src
+
+Compact daily archives contain =basket.protected_core=. Detailed
+basket transactions are in sibling =transactions/<run-id>.jsonl=.
+Full agent and general event streams are disabled in this campaign.
+On completion compare each timing arm with its own core control on
+common dates, including realized cash exits, treasury holdback,
+remaining debt, slippage refusals, incremental keeper gas, drawdowns,
+parity and direct recipe performance. The timed settings are still
+experimental. Historical net returns are pending.
