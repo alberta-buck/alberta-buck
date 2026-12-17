@@ -41,7 +41,7 @@ SEEDS = (41404, 41405)
 CODE_SIZE_LIMIT = 24_576
 OPENING_BUCK = (25_000, 10_000)
 RAW = 10**6
-ARMS = {"core": False, "timed": True}
+ARMS = {"core": 0, "timed": 60, "timed365": 365}
 UPKEEP = "BasketProtectedCoreUpkeep"
 VENUE = "ProtectedBasketVenueFacet"
 TRACKED_EVENTS = {"Deposited", "PositionIncreased", "PositionReduced", "Redeemed", "CreditRetired", "BasketArbitrage",
@@ -53,7 +53,7 @@ SETTINGS = ["scenario.prices=history", "scenario.agents.BootstrapDMAgent=0",
             "scenario.operating_capital_usd=100000", "scenario.operating_reserve_currency=BUCK",
             "machine.protected_core=true", "machine.arb_flash=false", "machine.sleeve_turn=true",
             "machine.sleeve_credit=0.05", "machine.sleeve_release=slowing",
-            "machine.sleeve_span_days=30", "machine.sleeve_warmup_days=60", "machine.sleeve_size=16"]
+            "machine.sleeve_span_days=30", "machine.sleeve_size=16"]
 
 
 def digest(path):
@@ -153,21 +153,21 @@ def subscribe(d, proxy, amount):
                 gas=result["gasUsed"], subscription=dict(subscription["args"]))
 
 
-def qualification_prices(prices):
+def qualification_prices(prices, offset):
     """Smooth, reproducible one-constituent drawdown and recovery around the original anchor."""
     def ease(day, start, end):
         phase = max(0, min(1, (day - start) / (end - start)))
         return (1 - math.cos(math.pi * phase)) / 2
 
     anchor = prices.day0(0)
-    prices.series = [[round(anchor * (1 - 0.22 * ease(day, 12, 45) + 0.27 * ease(day, 65, 103)))
+    prices.series = [[round(anchor * (1 - 0.22 * ease(day - offset, 12, 45) + 0.27 * ease(day - offset, 65, 103)))
                       for day in range(prices.days)],
                      *([series[0]] * prices.days for series in prices.series[1:])]
 
 
 def qualify(output, input_digest):
     """Require backing and actual fills under both EVM treatments before a long replay."""
-    for arm in ARMS:
+    for arm, warmup in ARMS.items():
         path = output / "runs" / f"qualification-{SEEDS[0]}-{arm}" / "manifest.json"
         short = json.loads(path.read_text())
         result = short["settings"]
@@ -181,8 +181,9 @@ def qualify(output, input_digest):
                                        for row in map(json.loads, stream))
             if not ordinary_deposit or not result["counters"]["operating_closes"]:
                 raise ValueError("core qualification lacks ordinary household deposits or operating payments")
-        if arm == "timed" and min(result["counters"]["fills_bought"], result["counters"]["fills_sold"]) < 1:
-            raise ValueError("timed sleeve did not qualify on both sides of the funded market")
+        if warmup and (f"machine.sleeve_warmup_days={warmup}" not in result["overrides"]
+                       or min(result["counters"]["fills_bought"], result["counters"]["fills_sold"]) < 1):
+            raise ValueError(f"{arm} sleeve did not qualify on both sides of the funded market")
         if result["overrides"][:len(SETTINGS)] != SETTINGS or result["runtime"] != engine():
             raise ValueError(f"{arm} qualification used different policy settings or EVM build")
         for name, pin in result["opening"]["artifacts"].items():
@@ -247,7 +248,8 @@ def replay(args):
         raise ValueError("the full campaign needs the bounded-journal pyrevm build")
     if args.days == 1825:
         qualify(args.output, protected["source_price_digest"])
-    timed = protected["arms"][args.arm]
+    warmup = protected["arms"][args.arm]
+    timed = warmup > 0
     days = args.days
     if args.focused and (not timed or days == 1825):
         raise ValueError("the focused keeper fixture is for timed qualification only")
@@ -255,6 +257,8 @@ def replay(args):
         raise ValueError("the compact cast is for the short household qualification only")
     overrides = [*protected["settings"], f"scenario.seed={args.seed}", f"scenario.days={days}",
                  f"machine.protected_sleeve={str(timed).lower()}"]
+    if timed:
+        overrides.append(f"machine.sleeve_warmup_days={warmup}")
     if args.compact_households:
         household = "agents.HouseholdPopulationAgent"
         overrides += [f"{household}.initial_debtors=2", f"{household}.initial_savers=2",
@@ -266,7 +270,7 @@ def replay(args):
     if scenario.day_step != 1 or scenario.rng_mode != "keyed" or prices.days != 1825:
         raise ValueError("the replay requires the complete matched futures tape and keyed daily cadence")
     if days < 1825:
-        qualification_prices(prices)
+        qualification_prices(prices, offset=max(0, warmup - 60))
     scenario.prices, scenario.days = prices, days
     run_id = f"{'qualification' if days < 1825 else 'futures'}-{args.seed}-{args.arm}"
     recorder = CompactRecorder(args.output / "runs", run_id, run_id=run_id, engine="pyrevm")
