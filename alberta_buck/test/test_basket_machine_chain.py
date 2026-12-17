@@ -151,6 +151,24 @@ def test_machine_settings_are_the_experiments_then_the_environments_then_the_lab
         basket_machine.settings({"tilte": .25})
 
 
+def test_protected_machine_cli_booleans_select_the_requested_arm():
+    experiment = expmod.load(None, sets=["machine.protected_core=true", "machine.zero_wallet_reserve=false",
+                                        "machine.arb_flash=false", "machine.protected_sleeve=false"])
+    machine = basket_machine.settings(experiment.cfg["machine"])
+    assert machine["protected_core"] is True
+    assert machine["upkeep"] == "BasketProtectedCoreUpkeep"
+    assert machine["zero_wallet_reserve"] is False
+    assert machine["arb_flash"] is False
+    assert machine["protected_sleeve"] is False
+
+
+@pytest.mark.parametrize("value", ["off", "0", "[]"])
+def test_protected_machine_cli_rejects_invalid_boolean_values(value):
+    experiment = expmod.load(None, sets=["machine.protected_core=true", f"machine.zero_wallet_reserve={value}"])
+    with pytest.raises(ValueError, match=r"machine\.zero_wallet_reserve must be true or false"):
+        basket_machine.settings(experiment.cfg["machine"])
+
+
 def test_a_scenario_narrowed_to_fewer_tokens_shares_the_departed_weight():
     files = ["paxg.csv", "cbbtc.csv", "aoil.csv", "paxg.csv", "aoil.csv", "cbbtc.csv"]
     six = Scenario(name="six", csv_files=files, agents={"TokenAccumulatorAgent": 6, "MarketMakerWhale": 1},
