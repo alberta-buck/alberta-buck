@@ -300,6 +300,14 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
         (id,,) = _deposit(0, asset, amount, 0, minShares);
     }
 
+    /// @notice Opens a new receipt and returns its actual cash or TOKEN receipt and shares.
+    /// The same entry point can be simulated with eth_call from the funded subscriber.
+    function depositWithShares(address asset, uint256 amount, uint256 minShares)
+        external positionLock returns (uint256 id, uint256 received, uint256 shares)
+    {
+        return _deposit(0, asset, amount, 0, minShares);
+    }
+
     /// @notice Add to an existing receipt without creating another NFT.
     /// @dev The same original asset is required so the receipt metadata has
     ///      one unambiguous TOKEN principal. BUCK is credited at its increase
@@ -382,7 +390,8 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
         (paid, retired, remaining, remainingBp, fee) = abi.decode(result, (uint256, uint256, uint256, uint256, uint256));
         _positionEntered = false;
         // The fund's own receipt may have changed: mark its final shares.
-        _holdShortfall(before);
+        paid = _settleExit(before, msg.sender, paid);
+        if (paid < minBuck) revert MinOut();
         emit Redeemed(msg.sender, id, 0, paid, fee, remainingBp);
     }
 
@@ -409,7 +418,19 @@ contract BuckBasketEquity is BuckBasketEquityStorage, IBuckBasketPosition {
         (paid, left) = _exit(out, sn, to, false, before, releasedSubscription);
         treasuryShares += left;
         _positionEntered = false;
-        _holdShortfall(before);
+        paid = _settleExit(before, to, paid);
+    }
+
+    function _settleExit(uint256 openingShortfall, address to, uint256 paid) internal returns (uint256) {
+        _holdShortfall(openingShortfall);
+        if (!ProtectedBasketCore.enabled() || totalShares != 0) return paid;
+        uint256 available = _cashAvailable();
+        if (available != 0) {
+            _payCash(to, available);
+            dayFlow -= int256(available);
+            _markS(_snap());
+        }
+        return available;
     }
 
     /// @dev Pre: position lock held. Fresh K and complete inventory; returns the

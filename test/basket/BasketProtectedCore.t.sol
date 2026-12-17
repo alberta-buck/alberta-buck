@@ -107,6 +107,18 @@ contract BasketProtectedCoreTest is JubileeEquityFixture {
         assertEq(basket.equity(), marked + buck.netBalanceOf(address(basket)) - basket.lien());
     }
 
+    function testDepositWithSharesReturnsAmountsFromTheActualFill() public {
+        vm.startPrank(ALICE);
+        buck.approve(address(basket), type(uint256).max);
+        (uint256 id, uint256 received, uint256 shares) = basket.depositWithShares(address(buck), 100e6, 1);
+        vm.stopPrank();
+        (uint128 held, uint128 basis) = basket.holdings(id);
+        assertEq(shares, held);
+        assertEq(received, basis);
+        assertEq(received, 100e6);
+        _checkCore(received);
+    }
+
     function testLaterLegRefusalRollsBackCashIssuesReceiptAndNativeUnits() public {
         uint256 beforeCash = buck.netBalanceOf(ALICE);
         uint256 beforeSupply = buck.totalIssued();

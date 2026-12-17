@@ -149,7 +149,7 @@ contract BasketExitFacet is BuckBasketEquityStorage {
         treasuryShares += cut;
         retired = paidShares + cut;
         remainingBp = _retire(id, h, retired, decayed);
-        if (paid < minBuck) revert MinOut();
+        if (paid < minBuck && !(ProtectedBasketCore.enabled() && totalShares == 0)) revert MinOut();
         return (paid, retired, h.shares, remainingBp, Math.mulDiv(cut, equity, supply));
     }
 
@@ -267,7 +267,9 @@ contract BasketExitFacet is BuckBasketEquityStorage {
             constituents, idleToken, liquidityOf, address(buck), netAccounting, fWad,
             sn.buckEq * int256(fWad) / 1e18 + int256(withheldValue), to, inKind, lendingSleeve, corePayout
         );
-        if (residue > 0) {
+        // Close a protected facility before transferring the last holder's
+        // BUCK. Grossing up a pre-retirement payout can consume principal cash.
+        if (residue > 0 && !(protectedCore && out == S)) {
             uint256 spend = _cashAvailable();
             if (!protectedCore && portfolioLimits && netAccounting && netMark && !inKind) {
                 // Selling shifts the LOW mark on the LP that stays. The cash backing

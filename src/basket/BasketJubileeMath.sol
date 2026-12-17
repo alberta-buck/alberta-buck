@@ -175,7 +175,17 @@ library BasketJubileeMath {
         if (paid == 0) return (0, 0);
         if (paid > spend) {
             (uint256 face, uint256 active,) = IJubileeFacilitySnapshot(facility).creditInfo(id);
-            IJubileeCashSnapshot(buck).issue(id, face - active, paid - spend, 0, address(0));
+            IJubileeCashSnapshot token = IJubileeCashSnapshot(buck);
+            token.issue(id, face - active, paid - spend, 0, address(0));
+            // Issuance changes the carrying ratio of fractional nominal
+            // basis. Recheck what an integer ERC-20 transfer can deliver.
+            (uint256 grossCash, uint256 netCash) = token.accountBalancesScaled(address(this));
+            uint256 deliverable = CarryRatio.toNet(grossCash, netCash, token.balanceOf(address(this)));
+            if (deliverable < paid) {
+                redeemed = Math.mulDiv(shares, deliverable, quote);
+                paid = Math.mulDiv(quote, redeemed, shares);
+                if (paid == 0) return (0, 0);
+            }
         }
     }
 

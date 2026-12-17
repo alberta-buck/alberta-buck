@@ -4,6 +4,23 @@ pragma solidity ^0.8.20;
 import {Test} from "forge-std/Test.sol";
 import {BasketJubileeMath as JM} from "../../src/basket/BasketJubileeMath.sol";
 
+contract ExitCashFixture {
+    uint256 private constant Q = 1e36;
+    uint256 private _issued;
+
+    function maturitiesPending() external pure returns (bool) { return false; }
+    function creditInfo(uint256) external pure returns (uint256, uint256, uint32) { return (100, 100, 0); }
+    function issuanceOf(uint256) external view returns (uint256, uint256) { return (_issued, 0); }
+    function balanceOf(address) external view returns (uint256) { return 10 + _issued; }
+    function totalIssued() external view returns (uint256) { return _issued; }
+
+    function accountBalancesScaled(address) external view returns (uint256, uint256) {
+        return ((10 + _issued) * Q + 9 * Q / 10, (5 + _issued) * Q + 45 * Q / 100);
+    }
+
+    function issue(uint256, uint256, uint256 amount, uint256, address) external { _issued += amount; }
+}
+
 contract BasketJubileeMathTest is Test {
     uint256 constant Q = 1e36;
 
@@ -13,6 +30,14 @@ contract BasketJubileeMathTest is Test {
 
     function _example() private pure returns (JM.Inputs memory p) {
         return JM.Inputs(180e6, 100e6, 20e6 * Q, 1, 4, 50e6, 100e6, 0, 0);
+    }
+
+    function test_fundedExitRechecksIntegerDeliverabilityAfterAFullValueIssue() public {
+        ExitCashFixture cash = new ExitCashFixture();
+        (uint256 paid, uint256 redeemed) = JM.fundExit(address(cash), address(cash), 1, 100, 1e18, 5, 0, 6, 6);
+        assertEq(cash.totalIssued(), 1);
+        assertEq(paid, 5);
+        assertEq(redeemed, 5);
     }
 
     function test_uncappedMutualClaimMatchesExactFractionExample() public pure {
