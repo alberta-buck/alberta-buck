@@ -52,6 +52,7 @@ SETTINGS = ["scenario.prices=history", "scenario.agents.BootstrapDMAgent=0",
             "scenario.citizens_per_household=10", "scenario.operating_start_day=1",
             "scenario.operating_capital_usd=100000", "scenario.operating_reserve_currency=BUCK",
             "machine.protected_core=true", "machine.arb_flash=false", "machine.sleeve_turn=true",
+            "machine.zero_wallet_reserve=false",
             "machine.sleeve_credit=0.05", "machine.sleeve_release=slowing",
             "machine.sleeve_span_days=30", "machine.sleeve_size=16"]
 

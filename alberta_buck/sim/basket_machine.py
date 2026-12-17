@@ -132,6 +132,7 @@ def settings(given=None) -> dict:
         if out["upkeep"] != DEFAULTS["upkeep"]:
             raise ValueError("protected backing has a dedicated upkeep facet")
         out["upkeep"] = "BasketProtectedCoreUpkeep"
+        out["zero_wallet_reserve"] = (given or {}).get("zero_wallet_reserve", False)
     elif out["protected_sleeve"]:
         raise ValueError("machine.protected_sleeve requires protected backing")
     return out
@@ -212,6 +213,7 @@ def protected_core_frame(d, sleeve=None):
                          extra_units=extra, extra_physical_units=str(extra_physical)))
     core_debt, overlay_debt = d.basket.functions.protectedCoreDebts().call()
     return dict(vault=vault, tokens=rows, cash_raw=str(d.buck.functions.netBalanceOf(d.basket.address).call()),
+                cash_target_raw=str(d.basket.functions.liquidityTarget().call()),
                 core_debt_raw=str(core_debt), overlay_debt_raw=str(overlay_debt))
 
 
