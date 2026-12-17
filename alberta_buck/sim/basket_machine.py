@@ -115,13 +115,16 @@ def settings(given=None) -> dict:
     if unknown:
         raise ValueError(f"unknown [machine] settings: {sorted(unknown)}")
     out.update(given or {})
+    for name, default in DEFAULTS.items():
+        if not isinstance(default, bool):
+            continue
+        value = out[name]
+        if isinstance(value, str) and value in ("true", "false"):
+            out[name] = value == "true"
+        elif not isinstance(value, bool):
+            raise ValueError(f"machine.{name} must be true or false")
     if out["rebalance_mode"] not in REBALANCE_MODES:
         raise ValueError(f"machine.rebalance_mode must be one of {REBALANCE_MODES}")
-    enabled = out["lending_enabled"]
-    if isinstance(enabled, str) and enabled in ("true", "false"):
-        out["lending_enabled"] = enabled == "true"
-    elif not isinstance(enabled, bool):
-        raise ValueError("machine.lending_enabled must be true or false")
     if out["sleeve_release"] not in SLEEVE_RELEASES:
         raise ValueError(f"machine.sleeve_release must be one of {SLEEVE_RELEASES}")
     if out["upkeep"] in SLEEVE_FACETS and out["lending_enabled"]:
@@ -132,7 +135,8 @@ def settings(given=None) -> dict:
         if out["upkeep"] != DEFAULTS["upkeep"]:
             raise ValueError("protected backing has a dedicated upkeep facet")
         out["upkeep"] = "BasketProtectedCoreUpkeep"
-        out["zero_wallet_reserve"] = (given or {}).get("zero_wallet_reserve", False)
+        if "zero_wallet_reserve" not in (given or {}):
+            out["zero_wallet_reserve"] = False
     elif out["protected_sleeve"]:
         raise ValueError("machine.protected_sleeve requires protected backing")
     return out

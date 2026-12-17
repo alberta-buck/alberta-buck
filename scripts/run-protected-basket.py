@@ -346,6 +346,12 @@ def replay(args):
                 row = subscribe(d, proxy, position_cash)
                 row.update(funding_hash=funding["transactionHash"].hex(), funded_raw=2 * position_cash)
                 opening["holders"].append(row)
+            opening["cash_target_raw"] = d.basket.functions.liquidityTarget().call()
+            opening["cash_reserve_params"] = d.basket.functions.eq().call()[:2]
+            opening["arb_flash"] = d.wheel.functions.arbFlash().call()
+            if (opening["cash_target_raw"] <= 0 or opening["arb_flash"]
+                    or (getattr(d, "accumulation_sleeve", None) is not None) != timed):
+                raise ValueError("the deployed reserve, funded arbitrage or sleeve differs from the arm")
 
         def day_start(day, d, agents, ctr):
             d.chain.sim_day = day
