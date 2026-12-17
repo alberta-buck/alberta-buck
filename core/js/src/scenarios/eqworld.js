@@ -186,6 +186,7 @@ function isqrt(n) {
  * @param opts.bootstrapDeposits ordered [{token, amount}] seed deposits in TOKEN base units
  * @param opts.beforeFirstDeposit optional read-only callback for a bootstrap diagnostic
  * @param opts.lending optional MiniMorpho settings in basis points (omit to keep lending disabled)
+ * @param opts.sleeveWarmup daily observations before protected timed purchases
  * @param opts.accumulation enable the experimental accumulation sleeve
  * @param opts.feedSeed / opts.stepBp / opts.feedDays  the reference walks
  * @param opts.feeds      given reference paths instead: [constituent][day] -> USDC base units
@@ -459,7 +460,8 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   if (opts.portfolioLimits !== false) {
     await session.send(basket, "setPortfolioLimits", [true], { tag: "eq:portfolioLimits" });
   }
-  if (opts.zeroWalletReserve !== false) {
+  // Leave the protected basket cash for settling exits when the surviving recipe binds.
+  if (opts.zeroWalletReserve ?? !protectedCore) {
     const params = [...await session.call(basket, "eq")];
     params[0] = params[1] = 0;
     await session.send(basket, "setEquityParams", [params], { tag: "eq:zeroWalletReserve" });
@@ -469,7 +471,7 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
     { basket, buck, tokens, bind, gas, settings: opts.lending }) : null;
   const accumulationSleeve = accumulation ? await attachAccumulation(session, artifacts,
     { basket, tokens, gas, params: protectedCore
-      ? { ...ACCUMULATION, turn: true, credit: 50_000_000_000_000_000n } : ACCUMULATION }) : null;
+      ? { ...ACCUMULATION, warmupDays: opts.sleeveWarmup ?? 60, turn: true, credit: 50_000_000_000_000_000n } : ACCUMULATION }) : null;
   await session.send(basket, "setWheel", [wheel.address], { tag: "eq:setWheel" });
   if (opts.controllerHorizon !== undefined || opts.turnSeconds !== undefined) {
     const dt = Number(await session.call(kctrl, "dT"));

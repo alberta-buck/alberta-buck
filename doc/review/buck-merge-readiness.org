@@ -3618,7 +3618,7 @@ Its extra inventory and lien must be distinguishable from the core.
 
 - [X] Reconcile a worked two-holder Python ledger and quantify fees,
   exit funding and stress losses. Run fixed-core, passive and timed arms.
-- [ ] Integrate enforceable custody in an opt-in EVM world. Qualify
+- [X] Integrate enforceable custody in an opt-in EVM world. Qualify
   normal subscriptions, actual fills, redemptions and deployable size.
 - [X] Compare a funded community that retains reserves in USD with one
   that holds BUCK, on the same tape and with identical external funding.
@@ -3685,3 +3685,78 @@ deposit. The protected path now allows 15M for basket calls. Check
 actual gas and ordinary household flows in pyrevm. Storage layouts
 agree with the pinned shell. Full browser, Solidity and funded timing
 qualification still in progress.
+
+
+** December 16 contract and execution checks
+
+=6e65b4c8= finalizes cash settlement. A last-holder regression exposed
+a failure when the payout consumed some of the principal needed for
+retirement. The basket now settles its facility first, checks the
+actual residual payout against the holder's minimum and rolls the
+transaction back on failure. Tests cover zero remaining lien, shares
+and vault inventory. A separate legacy cash-first issue path now
+rechecks spendable cash after issuance changes fractional carrying
+balances. Focused Foundry suites passed 38 tests including nine for
+the protected basket. Both storage pin and distribution checks passed.
+The shell is 21,213 bytes deployed and 46,108 bytes of initcode with
+arguments. The market operations library is 23,990 bytes deployed.
+
+A funded 34,382.904467 BUCK household subscription failed =MinOut=
+with the old cash-only fee estimate. A simulated subscription from
+the real holder now measures shares after all five purchases before
+applying slippage protection. The same subscription settled at about
+5.23M gas. The core retains the deposited BUCK at entry. Subsequent
+wheel credit retirement can use that cash, so review both cash and
+debt alongside the protected quantities.
+
+The 5% Python timing result depends heavily on the observation window.
+Without the study-only equity caps, 60 vs 365 observations produced
+-$1,975 vs +$7,418 of incremental historical holder proceeds over the
+core, and -$5,692 vs +$1,811 under stress. The shorter window entered
+PAXG at close 66 and lost ~4,115 BUCK on its sale at close 880 before
+carry. Both settings trailed direct recipe ownership. See the
+[[file:fixed-core-qualification.md][matched passive and warmup comparisons]]. Both windows remain research
+arms. The warmup changes early trading eligibility on one tape.
+
+The first full household qualification ran at =2e62cc04= under
+=build/sim/protected-basket-20261216-final6=. The two focused keeper
+qualifications moved the funded LABR pool through a synthetic drop
+and recovery after different flat lead-ins. Both retained every native
+unit, passed a later subscription and a partial redemption, and
+retired all overlay principal. The first spent 1,317.882913 BUCK in
+four buys and received 1,747.598501 on day 118. The second spent
+1,319.146473 in five buys and received 1,724.454319 on day 423.
+These fixtures demonstrate fills, distinct from the historical runs.
+
+
+** December 16 withdrawal liquidity and treatment identity
+
+At close 9 of =protected-basket-20261216-final6= the 16-household
+qualification held 213,489.30 BUCK of subscription basis, 1,332.20
+of principal and only 0.023078 BUCK in cash. Jubilee had retired the
+rest against a zero wallet target. The day 10 redemption of 1% of the
+first holder's shares reverted with =MinOut=. Other receipts' unit
+floors can require part of the payout in cash even after selling the
+allowed native slice. Restoring the contract's existing reserve target
+allows Jubilee to retire only surplus cash. It starts at 1% of gross
+TWAP inventory. The legacy flow adjustment can raise the target if
+flow variance is populated.
+
+=protected-basket-20261216-reserve6= still reported a zero target.
+The simulation passed lowercase CLI booleans as strings. A nonempty
+=false= enabled zero reserves, the extra module on the core arm and
+flash arbitrage. Discard these runs as comparative evidence. Validate
+the deployed module, flash setting and nonzero cash target before the
+historical campaign. A separate retry pilot preserves the refusal
+evidence. The new qualification retries the same share amount over
+three days and records every refusal.
+
+Browser =make nix-sandbox-local SANDBOX_LOCAL_HOST=0.0.0.0= builds
+the local WebEVM worker. In Savings, World settings, Basket treatment,
+select Fixed commodity units or one of the timed options and start a
+new world. Timed buys use 5% of spare credit after 60 or 365 daily
+observations. The table reports required and custodied native units,
+extra inventory, liquid BUCK and its cash target. The debt chart
+splits the outstanding principal by purpose. All three protected
+Chromium startup tests and the legacy sleeve control passed, including
+the nonzero reserve and coverage checks on the protected arms.

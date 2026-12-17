@@ -866,14 +866,19 @@ export class HouseholdRefinance {
   async prepareDeposit(world, day, wanted) {
     const a = this.agent, f = this.flow, p = f.plan, s = world.session, owner = world.holderAddress(a.account);
     const amount = min(wanted, exportable(await s.call(world.buck, "balanceOf", [owner]), p.reserve_floor));
-    // Priced as the basket prices a deposit (high marks, less its charge), not its TWAP share price.
-    const expected = amount ? await basketOps(world).quoteDepositShares(amount) : 0n;
+    const ops = basketOps(world);
+    let expected = 0n;
+    if (amount) {
+      expected = world.protectedCore
+        ? await ops.previewDepositShares(owner, p.position_id, amount)
+        : await ops.quoteDepositShares(amount);
+    }
     const minimum = expected * BigInt(10000 - p.slippage_bp) / 10000n;
     if (!minimum) {
       f.phase = "complete"; f.retained = true;
       await this.event(world, day, "retained", { reason: "owned cash below deposit grain/reserve" }); return false;
     }
-    f.terms = await basketOps(world).prepareDeposit(owner, amount, minimum, { tokenId: p.position_id });
+    f.terms = await ops.prepareDeposit(owner, amount, minimum, { tokenId: p.position_id });
     await this.event(world, day, "quoted", { basket_terms: Object.fromEntries(Object.entries(f.terms).map(([k, v]) => [snake(k), v])) });
     return true;
   }

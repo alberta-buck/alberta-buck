@@ -93,7 +93,8 @@ export function row(f) {
     // weights simply held (an index from 1): snapshot.py _eqsave_frame.
     E: bk(sv.E), L: bk(sv.L), Q: bk(sv.Q),
     protectedCore: core ? {
-      vault: core.vault, cashRaw: core.cash_raw, coreDebt: bk(core.core_debt_raw), overlayDebt: bk(core.overlay_debt_raw),
+      vault: core.vault, cashRaw: core.cash_raw, targetRaw: core.cash_target_raw,
+      coreDebt: bk(core.core_debt_raw), overlayDebt: bk(core.overlay_debt_raw),
       tokens: core.tokens ?? [],
     } : null,
     hold: f.eq_hold ?? null,

@@ -156,10 +156,11 @@ export function mountSavings(ctx) {
     h("option", { value: "false" }, "Standard upkeep"),
     h("option", { value: "true" }, "Accumulation sleeve (research)"),
     h("option", { value: "core" }, "Fixed commodity units"),
-    h("option", { value: "timed" }, "Fixed units + timed buys (5% of spare credit)"));
+    h("option", { value: "timed" }, "Fixed units + timed buys (5% of spare credit, 60-day warmup)"),
+    h("option", { value: "timed365" }, "Fixed units + timed buys (5% of spare credit, 365-day warmup)"));
   const accumulationField = h("label", { class: "field" },
     h("span", { class: "field-label" }, "Basket treatment"), accumulationSel);
-  const chooseProtected = () => S.local && ["core", "timed"].includes(accumulationSel.value);
+  const chooseProtected = () => S.local && ["core", "timed", "timed365"].includes(accumulationSel.value);
   const drawTreatment = () => {
     rebalanceField.hidden = chooseProtected() || (!S.local && !!S.info?.protected_core);
   };
@@ -559,8 +560,9 @@ export function mountSavings(ctx) {
       : "Make deposits and withdrawals from your own simulated wallet.";
     rebalanceSel.value = S.sets["machine.rebalance_mode"] ?? "motion";
     const timed = String(S.sets["machine.accumulation_enabled"]) === "true";
+    const timedMode = Number(S.sets["machine.sleeve_warmup_days"]) === 365 ? "timed365" : "timed";
     accumulationSel.value = String(S.sets["machine.protected_core"]) === "true"
-      ? (timed ? "timed" : "core") : String(timed);
+      ? (timed ? timedMode : "core") : String(timed);
     drawTreatment();
     kIn.value = S.sets["deploy.k0"] ?? defaultK;
     cycleOption.hidden = cycleOption.disabled = !S.local;
@@ -581,6 +583,7 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.custom_borrower"];
       delete S.sets["machine.accumulation_enabled"];
       delete S.sets["machine.protected_core"];
+      delete S.sets["machine.sleeve_warmup_days"];
       delete S.sets["scenario.citizens_per_household"];
       delete S.sets["scenario.citizen_arrival_rate"];
       delete S.sets["scenario.operating_capital_usd"];
@@ -846,8 +849,9 @@ export function mountSavings(ctx) {
     for (const [key, select] of Object.entries(householdSelects)) sets[`agents.HouseholdPopulationAgent.${key}`] = select.value;
     if (S.local && borrowerSel.value) sets["scenario.borrower"] = borrowerSel.value;
     if (!chooseProtected() && rebalanceSel.value !== "motion") sets["machine.rebalance_mode"] = rebalanceSel.value;
-    if (S.local && ["true", "timed"].includes(accumulationSel.value)) sets["machine.accumulation_enabled"] = "true";
+    if (S.local && ["true", "timed", "timed365"].includes(accumulationSel.value)) sets["machine.accumulation_enabled"] = "true";
     if (chooseProtected()) sets["machine.protected_core"] = "true";
+    if (S.local && accumulationSel.value === "timed365") sets["machine.sleeve_warmup_days"] = 365;
     if (S.local) sets["deploy.k0"] = kIn.valueAsNumber;
     if (seedIn.value.trim()) sets["scenario.seed"] = seedIn.value.trim();
     sets["scenario.ticks_per_day"] = ticksSel.value;
@@ -1002,6 +1006,7 @@ export function mountSavings(ctx) {
     fill(coreBalances, core ? [
       subscribed == null ? null : `Subscribed basis ${buckAmount(subscribed)}. `,
       core.cashRaw == null ? null : `Basket cash ${buckAmount(core.cashRaw)}. `,
+      core.targetRaw == null ? null : `Cash target ${buckAmount(core.targetRaw)}. `,
       core.vault ? addr(core.vault, "Vault") : null,
     ] : "Waiting for custody data.");
     fill(coreRows, (S.info?.tokens ?? []).map(({ symbol, decimals }, i) => {
@@ -1044,7 +1049,8 @@ export function mountSavings(ctx) {
       stat("Prices", !S.info ? "–" : S.info.local ? ({ revert: "reverting", "three-phase": "commodity cycles", sine: "sine waves" }[S.priceMode] ?? S.priceMode ?? "–")
         : String(S.info.prices?.[0] ?? "").startsWith("rev-") ? "reverting" : "history",
         "Set when the world is made (World settings)"),
-      protectedCore ? stat("Basket treatment", S.info?.accumulation ? "Fixed units + timed buys" : "Fixed commodity units")
+      protectedCore ? stat("Basket treatment", S.info?.accumulation
+        ? `Fixed units + timed buys after ${S.info.sleeve_warmup_days} observations` : "Fixed commodity units")
         : stat("Rebalance", { motion: "Full motion", gap: "Persistent gap", turn: "Gap and price turn" }[S.info?.rebalance_mode] ?? "–"),
     ] : [h("span", { class: "hint" }, S.link ? STATES[S.link.state] : "")]);
     drawControls();

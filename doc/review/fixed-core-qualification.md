@@ -64,7 +64,7 @@ Changing the warmup from 365 to 60 closes reversed the timed arms' advantage ove
 
 The table reports differences in aggregate USD holder proceeds. The first buy in every 60-close timed arm was PAXG at close 66. Its sale at close 880 lost about 4,115 BUCK at 5% of spare credit and 8,230 BUCK at 10% with the equity-relative caps removed, before financing carry. Native core custody held at or above the required floor in every arm, and stressed withdrawals still took 18 days. Both uncapped timed arms continued to trail the direct commodity recipe.
 
-The shorter warmup matches the EVM setting. Execution and valuation still follow the daily Python model. The sensitivity favors the core alone as the default. If timing remains available for research, 5% of spare credit is a ceiling for that trial. Its smaller stress loss gives no basis to claim a return advantage.
+Repeating the 365-close run without those equity-relative caps isolates the warmup change. At 5% of spare credit the timed strategy gained $7,418 over core on history and $1,811 under stress. Its advantage over matched passive was $9,407 and $4,477 respectively. At 10% it gained $14,847 and $3,626 over core. Even the 365-close timed 5% arm trailed direct commodity ownership by 1.44% on history. Both warmups now have EVM treatments. Execution and valuation in this comparison follow the daily Python model. The sensitivity favors the core alone as the default. If timing remains available for research, 5% of spare credit is a ceiling for that trial. Its smaller stress loss gives no basis to claim a return advantage.
 
 ```sh
 python -m alberta_buck.sim.basket_core_qualification \
@@ -73,6 +73,9 @@ python -m alberta_buck.sim.basket_core_qualification \
 python -m alberta_buck.sim.basket_core_qualification \
   build/prices/px-futures-published-manifest-2025-09-01-1827d.json \
   build/sim/basket-core-warmup60-uncapped --warmup 60 --no-principal-caps
+python -m alberta_buck.sim.basket_core_qualification \
+  build/prices/px-futures-published-manifest-2025-09-01-1827d.json \
+  build/sim/basket-core-warmup365-uncapped --warmup 365 --no-principal-caps
 ```
 
 ## Limits and reproduction

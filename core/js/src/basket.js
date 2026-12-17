@@ -141,6 +141,21 @@ export function netBasketOps(session, basket, buck, { execute, simulate = null }
       const high = await at("equity") - await at("gross") + await at("grossAt", [1]);
       return high > 0n ? net * supply / high : 0n;
     },
+    // Execute the entire subscription under eth_call. For fixed units, a fee
+    // estimate alone misses the cost of the required exact-output purchases.
+    previewDepositShares: async (owner, tokenId, amount) => {
+      if (!positive(amount)) throw new Error("positive basket deposit required");
+      const p = await snapshot(owner, tokenId);
+      const functionName = tokenId ? "increasePosition" : "depositWithShares";
+      const args = tokenId ? [tokenId, buck.address, amount, amount, 1n] : [buck.address, amount, 1n];
+      const data = await simulate(p.owner, basket, functionName, args, { blockNumber: p.blockNumber });
+      const [id, received, shares] = decodeFunctionResult({ abi: basket.abi, functionName, data });
+      if (!id || tokenId && tokenId !== id || received !== amount || !shares) {
+        throw new Error("basket subscription quote differs from plan");
+      }
+      if ((await session.client.getBlock()).number !== p.blockNumber) throw new Error("basket observation changed");
+      return shares;
+    },
     previewRedemption: async (owner, tokenId, shares) => {
       // eth_call executes the real exit/K/fee logic and discards its writes.
       // A refused quote cannot justify bypassing that same on-chain guard.

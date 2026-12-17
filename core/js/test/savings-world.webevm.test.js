@@ -378,6 +378,7 @@ test("fixed units cover subscriptions through a household deposit and redemption
   };
   assert.ok(await checkBacking() >= 10_000_000_000n); // Jubilee may also subscribe during bootstrap.
   const params = await session.call(w.machine.accumulationSleeve, "params");
+  assert.ok(await session.call(w.basket, "liquidityTarget") > 0n);
   assert.equal(params[4], true);
   assert.equal(params[8], 50_000_000_000_000_000n);
   await world.step();

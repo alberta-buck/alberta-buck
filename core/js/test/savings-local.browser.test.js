@@ -36,7 +36,7 @@ function serve() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-for (const mode of ["true", "core", "timed"]) {
+for (const mode of ["true", "core", "timed", "timed365"]) {
   test(`world settings start a local worker with basket treatment ${mode}`, { skip, timeout: 360_000 }, async (t) => {
     const server = await serve();
     t.after(() => server.close());
@@ -62,6 +62,9 @@ for (const mode of ["true", "core", "timed"]) {
     await page.waitForFunction(() => globalThis.savings?.info?.local && globalThis.savings.rows.length >= 2,
       null, { timeout: WORLD_MS });
     assert.equal(await treatment.inputValue(), mode);
+    if (mode.startsWith("timed")) {
+      assert.equal(await page.evaluate(() => globalThis.savings.info.sleeve_warmup_days), mode === "timed365" ? 365 : 60);
+    }
 
     const abi = parseAbi(["function protectedCoreVault() view returns (address)", "function lendingSleeve() view returns (address)", "function observed() view returns (uint64)",
       "function buckK() view returns (address)", "function buckK0() view returns (uint256)"]);
@@ -81,6 +84,9 @@ for (const mode of ["true", "core", "timed"]) {
       const table = page.getByRole("table", { name: "Protected commodity units" });
       await table.waitFor({ state: "visible", timeout: DAY_MS });
       assert.equal(await table.locator("tbody tr").count(), 5);
+      const core = await page.evaluate(() => globalThis.savings.rows.at(-1).protectedCore);
+      assert.ok(BigInt(core.targetRaw) > 0n);
+      assert.ok(core.tokens.every((t) => BigInt(t.physical_units) >= BigInt(t.required_units)));
     }
     const buck = await page.evaluate(() => globalThis.savings.info.buck);
     assert.equal(await call(await call(buck, "buckK"), "buckK0"), 550_000_000_000_000_000n);

@@ -194,6 +194,8 @@ export class SavingsWorld {
       throw new Error("machine.protected_core must be true or false");
     }
     this.protectedCore = protectedCore === true || protectedCore === "true";
+    this.sleeveWarmup = Number(sets["machine.sleeve_warmup_days"] ?? 60);
+    if (![60, 365].includes(this.sleeveWarmup)) throw new Error("Choose a 60 or 365 day sleeve warmup");
     this.day = 0;
     this.seed = Number(sets["scenario.seed"] ?? 41404) || 41404;
     this.priceTape = prices ? savingsPriceTape(prices, this.priceMode, sets, this.seed) : null;
@@ -237,7 +239,7 @@ export class SavingsWorld {
       feedSeed: this.seed, bootstrapDeposits: this.bootstrapDeposits, beforeFirstDeposit,
       turnSeconds: Math.floor(DAY / this.ticksPerDay), withDesk: true, rebalanceMode: this.rebalanceMode,
       lending: this.lending,
-      accumulation: this.accumulation, protectedCore: this.protectedCore,
+      accumulation: this.accumulation, protectedCore: this.protectedCore, sleeveWarmup: this.sleeveWarmup,
       ...deployment, params, ...given });
     if (firstTickTimestamp !== undefined) w.householdEpoch = firstTickTimestamp;
     w.householdCloseMarks = true;
@@ -334,8 +336,9 @@ export class SavingsWorld {
     };
     if (this.operatingEconomy) frame.operating_economy = await this.operatingEconomy.frame(w, day);
     if (w.protectedCore) {
-      const [custody, [coreDebt, overlayDebt], cash] = await Promise.all([
+      const [custody, [coreDebt, overlayDebt], cash, target] = await Promise.all([
         w.protectedCore(), s.call(b, "protectedCoreDebts"), s.call(w.buck, "netBalanceOf", [b.address]),
+        s.call(b, "liquidityTarget"),
       ]);
       const sleeve = w.machine.accumulationSleeve;
       const tokens = await Promise.all(custody.map(async (c, i) => ({
@@ -343,7 +346,7 @@ export class SavingsWorld {
         held_units: String(c.held), physical_units: String(c.physical),
         extra_units: sleeve ? String(await s.call(sleeve, "sharesOf", [w.tokens[i].erc20.address])) : "0",
       })));
-      frame.protected_core = { vault: custody[0].vault, tokens, cash_raw: String(cash),
+      frame.protected_core = { vault: custody[0].vault, tokens, cash_raw: String(cash), cash_target_raw: String(target),
         core_debt_raw: String(coreDebt), overlay_debt_raw: String(overlayDebt) };
     }
     if (w.lending) {
@@ -539,6 +542,7 @@ export class SavingsWorld {
       router: w.router?.address ?? null, wheel: w.wheel?.address ?? null, director: null,
       basket_kind: "equity", machine: true, tokens, prices: [this.priceMode],
       protected_core: Boolean(w.protectedCore), accumulation: Boolean(w.machine.accumulationSleeve),
+      sleeve_warmup_days: w.machine.accumulationSleeve ? (await s.call(w.machine.accumulationSleeve, "params"))[2] : null,
       rebalance_mode: ["motion", "gap", "turn"][Number(await s.call(w.machine.policy, "signalMode"))],
       start_date: this.startDate,
       borrower: this.borrower,
