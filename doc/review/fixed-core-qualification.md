@@ -51,6 +51,30 @@ Amounts in the second table are BUCK. Each arm issued and retired 1,251,250 BUCK
 
 At 0/5/25 BUCK per overlay fill, the timed 5% historical advantage over passive was $7,581/$7,545/$7,398 and the stressed advantage was $3,390/$3,369/$3,288. The 10% comparison was $8,881/$8,839/$8,672 historically and $3,847/$3,822/$3,725 in stress. The earlier on-chain sleeve pair reported $3,469 and $4,454 incremental gas at its fixed conversion. Charging these amounts as additional USD overhead for scale would erase the stressed timed 5% advantage over the core. Those earlier runs used a different book and many more wheel calls. They do not establish the marginal gas of the fills modeled here. [On-chain gas measurements](buck-merge-readiness.org)
 
+## Sensitivity to the EVM's 60-day warmup
+
+Changing the warmup from 365 to 60 closes reversed the timed arms' advantage over the core. Removing the study-only 2% per-TOKEN and 5% total equity-relative limits then increased losses in both timed arms. The spare-credit percentage, overall LOW credit ceiling, depth, costs, carry and redemption schedule remained in force. Each passive allocation was recalibrated to within 0.02 BUCK of its timed arm's mean debt.
+
+| Equity-relative caps | Spare credit | History vs core | History vs passive | Stress vs core | Stress vs passive |
+|---|---:|---:|---:|---:|---:|
+| Retained | 5% | −$1,664 | +$587 | −$5,062 | −$2,199 |
+| Retained | 10% | −$1,242 | +$2,176 | −$6,368 | −$1,531 |
+| Removed | 5% | −$1,975 | +$421 | −$5,692 | −$2,705 |
+| Removed | 10% | −$3,940 | +$841 | −$11,378 | −$5,412 |
+
+The table reports differences in aggregate USD holder proceeds. The first buy in every 60-close timed arm was PAXG at close 66. Its sale at close 880 lost about 4,115 BUCK at 5% of spare credit and 8,230 BUCK at 10% with the equity-relative caps removed, before financing carry. Native core custody held at or above the required floor in every arm, and stressed withdrawals still took 18 days. Both uncapped timed arms continued to trail the direct commodity recipe.
+
+The shorter warmup matches the EVM setting. Execution and valuation still follow the daily Python model. The sensitivity favors the core alone as the default. If timing remains available for research, 5% of spare credit is a ceiling for that trial. Its smaller stress loss gives no basis to claim a return advantage.
+
+```sh
+python -m alberta_buck.sim.basket_core_qualification \
+  build/prices/px-futures-published-manifest-2025-09-01-1827d.json \
+  build/sim/basket-core-warmup60-capped --warmup 60
+python -m alberta_buck.sim.basket_core_qualification \
+  build/prices/px-futures-published-manifest-2025-09-01-1827d.json \
+  build/sim/basket-core-warmup60-uncapped --warmup 60 --no-principal-caps
+```
+
 ## Limits and reproduction
 
 The futures tape contains constituent close proxies. BUCK USD execution is inferred from the fixed recipe and scenario parity assumption. It is not a market BUCK/USDC bid. All fees, depth, and settlement lags are assumptions. Published futures closes do not identify intraday recovery or usable depth. The backtest reuses the period studied in earlier signal selection and the ex-post exposure match has no out-of-sample predictive meaning. The combined stress is one deterministic shock and gives no default probability or bounds on permanent loss. Greater market friction, stale marks, wrong-way BUCK repricing, or inability to settle gains can change the relative order. The model includes no LPs, parity trading, venue market impact from lending or issue, keeper payouts, lending claims, or realized Jubilee relief. Core acquisition credit has no carry charge in the base case, and overlay credit is charged 2% annually as a sensitivity assumption. An unsubsidized core paying 2% on principal near full subscribed cash would incur roughly 2% of basis annually before proceeds or relief, comparable to the BUCK comparator’s demurrage advantage. Payouts settle in modeled BUCK cash with a cash-equivalent treasury deduction. The actual treasury holds shares and may realize a different amount. The ledger uses floating-point native quantities and no token-decimal rounding.

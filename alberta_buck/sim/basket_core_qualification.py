@@ -178,6 +178,8 @@ class Run:
     grain: float = 25.
     holdback: float = .25
     strict_units: bool = False
+    warmup: int = WARMUP
+    principal_caps: bool = True
 
 
 def overlay(book, run, day, market, observed, states, passive_room):
@@ -213,14 +215,17 @@ def overlay(book, run, day, market, observed, states, passive_room):
             yield dict(event="overlay_sell", day=day, token=TOKENS[i], units=sold, notional=notional,
                        principal_retired=debt, cost=cost, gas=run.gas, realized=notional - cost - debt - run.gas)
 
-    # Charge the full issued principal against position and portfolio loss budgets.
-    # A changed mark or rail can freeze additions to an already-open position.
-    core_nav = book.cash + value(book.core, market.marks) - book.core_debt
     debt = math.fsum(book.principal)
-    room = max(0., min(run.limit * book.core_room(market) - debt, .05 * core_nav - debt))
+    room = run.limit * book.core_room(market) - debt
     additions = [min(max(0., (want - held) * p), market.trade_depth) * (1. + market.fee)
                  for want, held, p in zip(wants, book.extra, market.marks, strict=True)]
-    additions = [min(add, max(0., .02 * core_nav - p)) for add, p in zip(additions, book.principal, strict=True)]
+    if run.principal_caps:
+        # A changed mark or rail can freeze additions to an already-open position.
+        core_nav = book.cash + value(book.core, market.marks) - book.core_debt
+        room = min(room, .05 * core_nav - debt)
+        additions = [min(add, max(0., .02 * core_nav - p))
+                     for add, p in zip(additions, book.principal, strict=True)]
+    room = max(0., room)
     for i, add in enumerate(additions):
         principal = add * min(1., room / math.fsum(additions)) if add > 0. else 0.
         # After the proposed fill, LOW value contributes independently to available room.
@@ -248,7 +253,7 @@ def simulate(prices, markets, run, deposits, exits, *, keep_records=False):
         for holder, amount in deposits.get(day, ()):
             events.append(book.deposit(holder, amount, day, market, strict_units=run.strict_units))
         passive_room = book.core_room(market)
-        if day != WARMUP:
+        if day != run.warmup:
             passive_room -= room_before_deposits
         for holder, fraction in exits.get(day, ()):
             if holder not in book.holders:
@@ -269,7 +274,7 @@ def simulate(prices, markets, run, deposits, exits, *, keep_records=False):
         carry = math.fsum(book.principal) * run.carry / 365.25
         accrued += carry
         book.extra_cash -= carry
-        if run.limit and WARMUP <= day < len(markets) - 1:
+        if run.limit and run.warmup <= day < len(markets) - 1:
             events.extend(overlay(book, run, day, market, signals[day - 1] if signals else None, states, passive_room))
         if book.shares <= EPS:
             raise ValueError("the replay needs outstanding shares until terminal settlement")
@@ -438,8 +443,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--warmup", type=int, default=WARMUP, help="closes before the first eligible overlay trade")
+    parser.add_argument("--no-principal-caps", action="store_true",
+                        help="disable the 2%% per-TOKEN and 5%% aggregate equity-relative principal caps")
     args = parser.parse_args()
     prices, inputs = frozen_tape(args.manifest)
+    if not 1 <= args.warmup < len(prices) - 1:
+        parser.error("--warmup must leave at least one day for trading after the first close")
     args.output.mkdir(parents=True, exist_ok=True)
     study = dict(inputs=inputs, worked=worked_example(), runs={})
     deposits = {0: [("first", 1_000_000.)], 1050: [("second", 250_000.)]}
@@ -447,9 +457,10 @@ def main():
         stressed = label == "stress"
         tape, markets = scenario(prices, stressed)
         exits = {1200: [("first", .25)], 1201: [("second", .60)]}
-        configs = {"core": Run()}
+        core = Run(warmup=args.warmup, principal_caps=not args.no_principal_caps)
+        configs = {"core": core}
         for limit in (.05, .10):
-            timely = Run(limit=limit)
+            timely = replace(core, limit=limit)
             mean_debt = simulate(tape, markets, timely, deposits, exits)["mean_debt"]
             passive = match_passive(tape, markets, timely, deposits, exits, mean_debt)
             configs.update({f"timed-{limit:.0%}": timely, f"passive-{limit:.0%}": replace(timely, passive=passive)})
