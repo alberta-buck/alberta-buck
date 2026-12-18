@@ -116,8 +116,10 @@ test("the Savings tab: watch, save, pause and step, shock, redeem, reload", { sk
     assert.match(await status(), /^Saved: receipt #\d+, \$10,000\.00 of \w+: the basket's equity, drawing [\d.,kM]+ BUCK of credit/);
     const receiptRow = page.locator("#panel-savings li.receipt").first();
     await receiptRow.locator("button", { hasText: "Redeem" }).waitFor({ timeout: DAY_MS });
-    await page.waitForFunction(() => /\$[\d,]+\.\d\d/.test(
-      document.querySelector("#panel-savings li.receipt dd.worth")?.textContent ?? ""), null, { timeout: DAY_MS });
+    const worth = receiptRow.locator("dd.worth .money").first();
+    await worth.waitFor({ timeout: DAY_MS });
+    assert.match(await worth.locator(".num").textContent(), /^[\d,]+\.\d{6}$/);
+    assert.equal(await worth.locator(".unit").textContent(), "USD");
     assert.match(await receiptRow.textContent(), /Open basis \(BUCK\).*Share mark \(BUCK\)/s);
 
     // Pause, then one day, then paused again.
@@ -150,7 +152,8 @@ test("the Savings tab: watch, save, pause and step, shock, redeem, reload", { sk
     // kind, TOKEN, only when the basket's account cannot spend the BUCK.
     assert.match(await status(), /^Redeemed #\d+: paid \$[\d,]+\.\d\d in BUCK/);
     assert.match(await receiptRow.textContent(), /paid on day \d+/);
-    assert.match(await page.textContent("#panel-savings dl.wallet"), /\(\$[\d,]+\.\d\d\)/, "the wallet holds the payout");
+    const payout = page.locator("#panel-savings dl.wallet .money").filter({ hasText: /[\d,]+\.\d{6} USD/ });
+    await payout.first().waitFor({ timeout: DAY_MS });
 
     // Reload: the same world, its days replayed, the receipt remembered.
     const days = await page.evaluate(() => globalThis.savings.rows.length);

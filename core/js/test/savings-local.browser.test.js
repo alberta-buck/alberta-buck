@@ -206,7 +206,7 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   assert.equal(await financeCard.getByRole("link", { name: "View financial statements" }).count(), 0);
   await financeCard.getByText("Financial statements", { exact: true }).click();
   await page.getByText("USD mortgage reconciliation", { exact: true }).waitFor();
-  assert.equal(await financeCard.evaluate((card) => card.nextElementSibling.firstElementChild.textContent),
+  assert.equal(await financeCard.evaluate((card) => card.nextElementSibling.querySelector("h3").textContent),
     "The basket: its credit, and what its wheel did");
   const population = page.getByRole("region", { name: "Households: refinancing and investing" });
   assert.equal(await population.locator("figure").count(), 4);
@@ -266,24 +266,63 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   assert.equal(await page.getByLabel("household basket position").inputValue(), "0/debtor/featured");
   const walletBalances = page.locator("#panel-savings dl.wallet");
   const positions = page.getByRole("heading", { name: "Simulated household basket positions" }).locator("..");
-  const pair = (where, label) => where.getByText(label, { exact: true }).locator("xpath=following-sibling::dd[1]").innerText();
+  const amounts = (where, label) => where.getByText(label, { exact: true })
+    .locator("xpath=following-sibling::dd[1]").locator(".money")
+    .evaluateAll((rows) => rows.map((row) => ({
+      value: row.querySelector(".num").textContent, unit: row.querySelector(".unit").textContent,
+    })));
   const bookUsd = (label) => balanceSheet.getByRole("rowheader", { name: label, exact: true })
     .locator("xpath=following-sibling::td[1]").innerText();
+  const usdCents = (value) => Number(value.replaceAll(",", "")).toLocaleString("en-US", {
+    style: "currency", currency: "USD",
+  });
   async function assertMarksMatch() {
     const block = await page.evaluate(() => globalThis.savings.holdings.block);
     await page.getByText(new RegExp(`account .*Block ${block}$`)).waitFor();
     await positions.getByText(`Block ${block}`, { exact: true }).waitFor();
     await financeCard.getByText(new RegExp(`^Block ${block} · BUCK cash`)).waitFor();
-    const basket = await pair(walletBalances, "Basket holdings (all receipts)");
-    assert.equal(basket, `${await pair(positions, "Total basket share mark")} (${await bookUsd("Basket holdings")})`);
-    assert.equal(await pair(positions, "Basket holdings on balance sheet"), await bookUsd("Basket holdings"));
-    assert.ok((await pair(walletBalances, "Total household BUCK cash")).endsWith(`(${await bookUsd("BUCK cash")})`));
+    const [buck, usd] = await amounts(walletBalances, "Basket holdings (all receipts)");
+    assert.deepEqual(await amounts(positions, "Total basket share mark"), [buck]);
+    assert.deepEqual(await amounts(positions, "Basket holdings on balance sheet"), [usd]);
+    assert.equal(buck.unit, "BUCK");
+    assert.equal(usd.unit, "USD");
+    assert.equal(usdCents(usd.value), await bookUsd("Basket holdings"));
+    const [, cashUsd] = await amounts(walletBalances, "Total household BUCK cash");
+    assert.equal(cashUsd.unit, "USD");
+    assert.equal(usdCents(cashUsd.value), await bookUsd("BUCK cash"));
+  }
+  async function assertAligned(lists) {
+    for (const list of lists) {
+      assert.ok(await list.evaluate((list) => {
+        const card = list.closest(".card");
+        return list.scrollWidth <= list.clientWidth && card.getBoundingClientRect().right <= innerWidth;
+      }));
+      const amounts = await list.locator(".money").evaluateAll((rows) => rows.map((row) => {
+        const value = row.querySelector(".num"), unit = row.querySelector(".unit");
+        return { value: value.textContent, right: value.getBoundingClientRect().right,
+          left: unit.getBoundingClientRect().left, align: getComputedStyle(unit).textAlign };
+      }));
+      assert.ok(amounts.length >= 2);
+      for (const row of amounts) {
+        assert.match(row.value, /^(?:–|[+-]?[\d,]+\.\d{6})$/);
+        assert.equal(row.align, "left");
+        assert.ok(row.left > row.right);
+        assert.ok(Math.abs(row.right - amounts[0].right) < 1 && Math.abs(row.left - amounts[0].left) < 1);
+      }
+    }
   }
   await assertMarksMatch();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    await assertAligned([walletBalances, positions, manual]);
+    const unitStart = (where) => where.locator(".unit").first().evaluate((unit) => unit.getBoundingClientRect().left);
+    assert.ok(Math.abs(await unitStart(walletBalances) - await unitStart(positions)) < 1);
+  }
   assert.equal(await page.evaluate(() => globalThis.savings.rows.at(-1).day), dayBeforeSave);
   await manual.getByRole("button", { name: "Redeem", exact: true }).click();
   await manual.getByText("Paid to wallet", { exact: true }).waitFor({ timeout: DAY_MS });
   await assertMarksMatch();
+  await assertAligned([walletBalances, positions, manual]);
   assert.equal(await page.evaluate(() => globalThis.savings.rows.at(-1).day), dayBeforeSave);
   assert.deepEqual(errors, []);
 });
@@ -352,7 +391,11 @@ test("the Savings tab runs its world in the tab: watch, save, pause and step, sh
     await receiptRow.locator("button", { hasText: "Redeem" }).click();
     await idle();
     assert.match(await status(), /^Redeemed receipt #\d+ into the household wallet/);
-    assert.match(await page.textContent("#panel-savings dl.wallet"), /\(\$[\d,]+\.\d\d\)/, "the wallet holds the payout");
+    const payout = receiptRow.getByText("Paid to wallet", { exact: true })
+      .locator("xpath=following-sibling::dd[1]").locator(".money").first();
+    await payout.waitFor({ timeout: DAY_MS });
+    assert.match(await payout.locator(".num").textContent(), /^[\d,]+\.\d{6}$/);
+    assert.equal(await payout.locator(".unit").textContent(), "BUCK");
 
     // Each shock must trade in the next close after submission.
     await page.getByLabel("shock size, $ millions").fill("0.1");

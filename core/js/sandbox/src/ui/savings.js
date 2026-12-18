@@ -42,6 +42,30 @@ const bucks = (v) => compact(v);
 const units = (raw) => Number(raw) / 1e6;
 const buckAmount = (raw) => `${units(raw).toLocaleString("en-US", { maximumFractionDigits: 6 })} BUCK`;
 const usdAmount = (raw) => usd(units(raw));
+const currency = (raw) => amount(BigInt(raw));
+const quantity = new Intl.NumberFormat("en-US", { minimumFractionDigits: 6, maximumFractionDigits: 6 }).format;
+
+function amountWithUnit(value, unit, title) {
+  return h("span", { class: "money", title },
+    h("span", { class: "num" }, value), " ", h("span", { class: "unit" }, unit));
+}
+
+const walletCurrency = (raw, unit) => amountWithUnit(raw == null ? "–" : currency(raw), unit);
+const walletQuantity = (value, unit) => amountWithUnit(value == null ? "–" : quantity(value), unit);
+
+function walletToken(raw, { symbol, decimals }) {
+  const value = BigInt(raw);
+  const shown = amount(value, Math.min(decimals, 6), decimals)
+    + (decimals ? "" : ".") + "0".repeat(Math.max(0, 6 - decimals));
+  return amountWithUnit(shown, symbol, `${amount(value, decimals, decimals)} ${symbol}`);
+}
+
+function walletReturn(roi, color = false) {
+  const value = amountWithUnit(roi == null ? "–" : signed(roi * 100, quantity), "%");
+  if (color && roi != null) value.querySelector(".num").classList.add(roi >= 0 ? "good" : "bad");
+  return value;
+}
+
 const pct1 = (v) => `${v.toFixed(1)}%`;
 const pct2 = (v) => `${v.toFixed(2)}%`;
 // The held benchmark starts once the pools have settled: the world's first
@@ -966,17 +990,18 @@ export function mountSavings(ctx) {
     }
     const linked = a.wallet;
     fill(householdPosition, linked ? h("p", { class: "hint" }, `Block ${linked.block}`) : null,
-      h("dl", { class: "kv" },
+      h("dl", { class: "kv savings-amounts" },
         h("dt", {}, linked ? "Open deposit basis" : "Open capital at risk"), h("dd", {},
-          linked ? buckAmount(linked.basket.basis) : `${bucks(a.atRisk ?? 0)} BUCK`),
+          linked ? walletCurrency(linked.basket.basis, "BUCK") : walletQuantity(a.atRisk ?? 0, "BUCK")),
         h("dt", {}, linked ? "Total basket share mark" : "Share mark"), h("dd", {},
-          linked ? buckAmount(linked.basket.mark) : a.mark === null ? "Unavailable" : `${bucks(a.mark)} BUCK`),
+          linked ? walletCurrency(linked.basket.mark, "BUCK")
+            : a.mark == null ? "Unavailable" : walletQuantity(a.mark, "BUCK")),
         linked ? [
-          h("dt", {}, "Manual deposits"), h("dd", {}, buckAmount(linked.basket.manualMark)),
-          h("dt", {}, "Automatic deposits"), h("dd", {}, buckAmount(linked.basket.automaticMark)),
-          h("dt", {}, "Basket holdings on balance sheet"), h("dd", {}, usdAmount(linked.statement.buck.basket)),
+          h("dt", {}, "Manual deposits"), h("dd", {}, walletCurrency(linked.basket.manualMark, "BUCK")),
+          h("dt", {}, "Automatic deposits"), h("dd", {}, walletCurrency(linked.basket.automaticMark, "BUCK")),
+          h("dt", {}, "Basket holdings on balance sheet"), h("dd", {}, walletCurrency(linked.statement.buck.basket, "USD")),
         ] : [],
-        h("dt", {}, "Marked return"), h("dd", {}, a.roi === null ? "–" : signed(a.roi * 100, pct2))));
+        h("dt", {}, "Marked return"), h("dd", {}, walletReturn(a.roi))));
   }
 
   function queueDraw() {
@@ -1101,9 +1126,6 @@ export function mountSavings(ctx) {
     drawWallet();
   }
 
-  const currency = (raw) => amount(BigInt(raw));
-  const quantity = new Intl.NumberFormat("en-US", { minimumFractionDigits: 6, maximumFractionDigits: 6 }).format;
-
   function drawOperatingEconomy(economy) {
     operatingCard.hidden = !economy;
     if (!economy) return;
@@ -1111,9 +1133,7 @@ export function mountSavings(ctx) {
     operatingPopulation.textContent = `${count(economy.citizens)} citizens and `
       + `${count(economy.businesses)} businesses represented by shared wallets.`;
     const entries = (fields) => fields.flatMap(([label, key, unit, format = currency]) =>
-      [h("dt", {}, label), h("dd", {}, h("span", { class: "money" },
-        h("span", { class: "num" }, economy[key] == null ? "–" : format(economy[key])),
-        h("span", { class: "unit" }, unit)))]);
+      [h("dt", {}, label), h("dd", {}, amountWithUnit(economy[key] == null ? "–" : format(economy[key]), unit))]);
     fill(operatingBalances, entries([
       ["Opening citizens", "initial_citizens", "citizens", quantity],
       ["Citizens added", "arrived_citizens", "citizens", quantity],
@@ -1290,10 +1310,10 @@ export function mountSavings(ctx) {
         const paidIn = (rec.paid ?? []).map(([i]) => (i < 0 ? "BUCK" : S.info.tokens[i]?.symbol))
           .filter(Boolean).join(", ");
         return h("li", { class: "receipt done" }, head(`, paid on day ${rec.redeemedDay}`),
-          h("dl", { class: "kv" },
-            h("dt", {}, "Saved"), h("dd", {}, usd(rec.usd)),
+          h("dl", { class: "kv savings-amounts" },
+            h("dt", {}, "Saved"), h("dd", {}, walletQuantity(rec.usd, "USD")),
             h("dt", {}, `Paid${paidIn ? ` in ${paidIn}` : ""}`),
-            h("dd", { class: "paid" }, usd(rec.paidUsd), " ", pct(rec.paidUsd / rec.usd - 1))));
+            h("dd", { class: "paid" }, walletQuantity(rec.paidUsd, "USD"), walletReturn(rec.paidUsd / rec.usd - 1, true))));
       }
       const c = onChain.get(rec.id);
       const worth = !c?.live ? null
@@ -1304,19 +1324,20 @@ export function mountSavings(ctx) {
       const held = (Number(BigInt(rec.amount)) / 10 ** (tok?.decimals ?? 18)) * prices(last, rec.i).usdc;
       return h("li", { class: "receipt" },
         head(c?.live ? h("button", { type: "button", onclick: () => redeem(rec, worthUsd) }, "Redeem") : null),
-        h("dl", { class: "kv" },
-          h("dt", {}, "Saved"), h("dd", {}, usd(rec.usd)),
+        h("dl", { class: "kv savings-amounts" },
+          h("dt", {}, "Saved"), h("dd", {}, walletQuantity(rec.usd, "USD")),
           last.kind === "equity" && worth ? [h("dt", {}, "Open basis (BUCK)"),
-            h("dd", {}, compact(Number(c.basis) / 1e6)), h("dt", {}, "Share mark (BUCK)"),
-            h("dd", {}, compact(Number(worth.claim) / 1e6), " ", markRoi === null ? "" : pct(markRoi))] : [],
+            h("dd", {}, walletCurrency(c.basis, "BUCK")), h("dt", {}, "Share mark (BUCK)"),
+            h("dd", {}, walletCurrency(worth.claim, "BUCK"), markRoi == null ? null : walletReturn(markRoi, true))] : [],
           h("dt", { title: last.kind === "equity"
             ? "What redeeming would pay now, in BUCK valued at the BUCK/USDC pool"
             : "What redeeming would pay now, in TOKENs valued at their USDC pools" }, "Worth now"),
-          h("dd", { class: "worth" }, worthUsd === null ? "…" : [usd(worthUsd), " ", pct(worthUsd / rec.usd - 1)],
-            worth ? h("div", { class: "sub" }, last.kind === "equity"
-              ? `${compact(Number(worth.paid) / 1e6)} BUCK`
-              : `${compact(Number(worth.paid) / 1e6)} BUCK of TOKENs`) : null),
-          h("dt", {}, `Kept the ${sym} instead`), h("dd", {}, usd(held), " ", pct(held / rec.usd - 1))));
+          h("dd", { class: "worth" }, worthUsd === null ? "…"
+            : [walletQuantity(worthUsd, "USD"), walletReturn(worthUsd / rec.usd - 1, true)]),
+          worth ? [h("dt", {}, last.kind === "equity" ? "Payout in BUCK" : "Payout value in BUCK of TOKENs"),
+            h("dd", {}, walletCurrency(worth.paid, "BUCK"))] : [],
+          h("dt", {}, `Kept the ${sym} instead`),
+          h("dd", {}, walletQuantity(held, "USD"), walletReturn(held / rec.usd - 1, true))));
     });
     fill(receiptsBox, list.length === 0 ? h("p", { class: "empty" }, "No savings yet.")
       : h("ul", { class: "receipts" }, blocks));
@@ -1325,12 +1346,13 @@ export function mountSavings(ctx) {
     const buck = S.holdings?.buck ?? 0n;
     fill(balancesBox, bal.length === 0 && buck === 0n ? null : [
       h("h3", { class: "grid-title" }, "In your wallet"),
-      h("dl", { class: "kv wallet" },
-        buck > 0n ? [h("dt", {}, "BUCK"), h("dd", {}, `${compact(Number(buck) / 1e6, 4)} (${usd((Number(buck) / 1e6) * last.bu)})`)] : [],
+      h("dl", { class: "kv wallet savings-amounts" },
+        buck > 0n ? [h("dt", {}, "BUCK"),
+          h("dd", {}, walletCurrency(buck, "BUCK"), walletQuantity(units(buck) * last.bu, "USD"))] : [],
         bal.flatMap(([b, i]) => {
           const t = S.info.tokens[i];
           const n = Number(b) / 10 ** t.decimals;
-          return [h("dt", {}, t.symbol), h("dd", {}, `${compact(n, 4)} (${usd(n * prices(last, i).usdc)})`)];
+          return [h("dt", {}, t.symbol), h("dd", {}, walletToken(b, t), walletQuantity(n * prices(last, i).usdc, "USD"))];
         }))]);
   }
 
@@ -1348,36 +1370,37 @@ export function mountSavings(ctx) {
     }
     keyLine.replaceChildren(`${wallet.label} account `, h("code", { title: wallet.owner },
       `${wallet.owner.slice(0, 6)}…${wallet.owner.slice(-4)}`), ` · Block ${wallet.block}`);
-    fill(balancesBox, h("dl", { class: "kv wallet" },
-      h("dt", {}, "USD in this account"), h("dd", {}, usdAmount(wallet.cash)),
+    fill(balancesBox, h("dl", { class: "kv wallet savings-amounts" },
+      h("dt", {}, "USD in this account"), h("dd", {}, walletCurrency(wallet.cash, "USDC")),
       wallet.cash !== wallet.statement.buck.cash ? [h("dt", {}, "Total household USDC cash"),
-        h("dd", {}, usdAmount(wallet.statement.buck.cash))] : [],
-      h("dt", {}, "USD available to save"), h("dd", {}, usdAmount(wallet.available)),
-      h("dt", {}, "BUCK cash in this account"), h("dd", {}, `${buckAmount(wallet.buck)} (${usdAmount(wallet.buckCash.primaryUsd)})`),
+        h("dd", {}, walletCurrency(wallet.statement.buck.cash, "USDC"))] : [],
+      h("dt", {}, "USD available to save"), h("dd", {}, walletCurrency(wallet.available, "USDC")),
+      h("dt", {}, "BUCK cash in this account"),
+      h("dd", {}, walletCurrency(wallet.buck, "BUCK"), walletCurrency(wallet.buckCash.primaryUsd, "USD")),
       BigInt(wallet.buckCash.other) || BigInt(wallet.buckCash.otherUsd) ? [
         h("dt", {}, "BUCK cash in other household accounts"),
-        h("dd", {}, `${buckAmount(wallet.buckCash.other)} (${usdAmount(wallet.buckCash.otherUsd)})`),
+        h("dd", {}, walletCurrency(wallet.buckCash.other, "BUCK"), walletCurrency(wallet.buckCash.otherUsd, "USD")),
       ] : [],
       h("dt", {}, "Total household BUCK cash"),
-      h("dd", {}, `${buckAmount(wallet.buckCash.total)} (${usdAmount(wallet.statement.buck.held)})`),
+      h("dd", {}, walletCurrency(wallet.buckCash.total, "BUCK"), walletCurrency(wallet.statement.buck.held, "USD")),
       h("dt", {}, "Basket holdings (all receipts)"),
-      h("dd", {}, `${buckAmount(wallet.basket.mark)} (${usdAmount(wallet.statement.buck.basket)})`)));
+      h("dd", {}, walletCurrency(wallet.basket.mark, "BUCK"), walletCurrency(wallet.statement.buck.basket, "USD"))));
     const blocks = wallet.receipts.map((rec) => {
       const shares = BigInt(rec.shares);
-      const paid = [BigInt(rec.paid) > 0n ? buckAmount(rec.paid) : null,
+      const paid = [BigInt(rec.paid) > 0n ? walletCurrency(rec.paid, "BUCK") : null,
         ...rec.inKind.map(([address, amount]) => {
           const token = S.info.tokens.find((t) => t.address.toLowerCase() === address.toLowerCase());
-          return token ? `${compact(Number(amount) / 10 ** token.decimals)} ${token.symbol}` : null;
+          return token ? walletToken(amount, token) : null;
         })].filter(Boolean);
       return h("li", { class: `receipt${shares ? "" : " done"}` },
         h("div", { class: "receipt-head" }, h("b", {}, `#${rec.id}`), ` Saved on day ${rec.day}`,
           shares ? h("button", { type: "button", disabled: S.walletBusy || wallet.blocked,
             onclick: () => householdWalletAction("redeem", rec.id) }, "Redeem") : null),
-        h("dl", { class: "kv" },
-          h("dt", {}, "USD spent"), h("dd", {}, usdAmount(rec.usd)),
-          shares ? [h("dt", {}, "Open basis"), h("dd", {}, buckAmount(rec.basis)),
-            h("dt", {}, "Share mark"), h("dd", {}, buckAmount(rec.mark))] : [],
-          paid.length ? [h("dt", {}, "Paid to wallet"), h("dd", {}, paid.join(", "))] : []));
+        h("dl", { class: "kv savings-amounts" },
+          h("dt", {}, "USD spent"), h("dd", {}, walletCurrency(rec.usd, "USDC")),
+          shares ? [h("dt", {}, "Open basis"), h("dd", {}, walletCurrency(rec.basis, "BUCK")),
+            h("dt", {}, "Share mark"), h("dd", {}, walletCurrency(rec.mark, "BUCK"))] : [],
+          paid.length ? [h("dt", {}, "Paid to wallet"), h("dd", {}, paid)] : []));
     });
     fill(receiptsBox, wallet.retry ? h("button", { type: "button", disabled: S.walletBusy,
       onclick: () => householdWalletAction("retry") }, "Retry basket deposit") : null,
@@ -1387,8 +1410,6 @@ export function mountSavings(ctx) {
   // Each TOKEN/BUCK pool's distance from its recent average (bp): the deposit guard's measure.
   const devs = () => (S.holdings?.ticks ?? []).map((t) => deviationBp(t.tick, t.twap));
   const choice = (last) => chooseIndex(S.holdings?.hint, last.weights, devs(), MAX_DEVIATION_BP);
-
-  const pct = (x) => h("span", { class: x >= 0 ? "good" : "bad" }, `${x >= 0 ? "+" : ""}${(x * 100).toFixed(2)}%`);
 
   // The basket's commodities bought on HOLD_FROM_DAY at the savings index's
   // value that day, and held: a fixed bundle's value moves by eq_hold's ratio.
