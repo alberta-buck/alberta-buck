@@ -37,13 +37,16 @@ export function operatingSettings(sets, population) {
   }
   const reserveCurrency = sets["scenario.operating_reserve_currency"] ?? "BUCK";
   if (!["BUCK", "USDC"].includes(reserveCurrency)) throw new Error("Operating reserves must use BUCK or USDC");
+  const farmSetting = sets["scenario.operating_farm"] ?? false;
+  if (![true, false, "true", "false"].includes(farmSetting)) throw new Error("Operating farm must be true or false");
+  const farm = farmSetting === true || farmSetting === "true";
   const setting = sets["scenario.operating_capital_usd"];
-  if (setting === undefined || setting === "") return { perHousehold, annualMicros, reserveCurrency, startDay };
+  if (setting === undefined || setting === "") return { perHousehold, annualMicros, reserveCurrency, startDay, farm };
   const usd = Number(setting);
   if (!Number.isFinite(usd) || usd < 1 || usd > 100_000_000) {
     throw new Error("Opening operating capital must be between 1 and 100,000,000 USD");
   }
-  return { perHousehold, annualMicros, reserveCurrency, startDay, capital: BigInt(Math.round(usd * Number(USD))) };
+  return { perHousehold, annualMicros, reserveCurrency, startDay, farm, capital: BigInt(Math.round(usd * Number(USD))) };
 }
 
 // Businesses differ in capital share, reserve duration and settlement cadence.
@@ -75,7 +78,10 @@ export class OperatingEconomy {
     this.startDay = settings.startDay;
     this.reserveCurrency = settings.reserveCurrency;
     this.arrived = 0;
-    this.businesses = BUSINESSES.map((firm) => ({ ...firm, wageDue: 0n, wageArrears: 0n }));
+    this.businesses = BUSINESSES.map((firm, index) => ({
+      ...firm, farm: settings.farm && index === BUSINESSES.length - 1,
+      wageDue: 0n, wageArrears: 0n, payroll: 0n, spending: 0n, supplierPaid: 0n, supplierReceived: 0n,
+    }));
     this.opening = settings.capital ?? BigInt(this.initialCitizens) * DEFAULT_CITIZEN_CAPITAL;
     this.earnedSpendingBudget = 0n;
     this.flows = {
@@ -198,13 +204,18 @@ export class OperatingEconomy {
       if ((elapsed + 1) % firm.payDays === 0) {
         const paid = await this.transfer(world, firm.wallet, this.citizen, firm.wageDue, "payroll");
         wages += paid;
+        firm.payroll += paid;
+        this.flows.payroll_buck += paid;
         firm.wageDue -= paid;
         firm.wageArrears = firm.wageDue;
       }
       const vendor = this.businesses[(i + 1) % this.businesses.length];
-      this.flows.supplier_buck += await this.transfer(world, firm.wallet, vendor.wallet, invoice, "supplier");
+      const delivered = await this.transfer(world, firm.wallet, vendor.wallet, invoice, "supplier");
+      // Count the same delivered value for both parties.
+      firm.supplierPaid += delivered;
+      vendor.supplierReceived += delivered;
+      this.flows.supplier_buck += delivered;
     }
-    this.flows.payroll_buck += wages;
     if (!elapsed && this.reserveCurrency === "BUCK") {
       await this.reserve(world, this.citizen, this.shortTarget);
       await this.reserve(world, this.midTerm, this.midTarget);
@@ -245,14 +256,16 @@ export class OperatingEconomy {
     let remaining = budget;
     for (const [i, firm] of this.businesses.entries()) {
       const amount = i === this.businesses.length - 1 ? remaining : budget * firm.capitalBp / BUSINESS_BP;
-      paid += await this.transfer(world, this.citizen, firm.wallet, amount, "spending");
+      const delivered = await this.transfer(world, this.citizen, firm.wallet, amount, "spending");
+      paid += delivered;
+      firm.spending += delivered;
+      this.flows.spending_buck += delivered;
       remaining -= amount;
     }
     const earnedUsed = min(this.earnedSpendingBudget, paid);
     this.earnedSpendingBudget -= earnedUsed;
     const workingUsed = min(workingCash, paid - earnedUsed);
     this.flows.planned_spending_buck += spending;
-    this.flows.spending_buck += paid;
     this.flows.spending_gap_buck += spending - paid;
     this.flows.funded_cash_spent_buck += workingUsed;
     this.flows.reserve_release_buck += draw;
@@ -286,8 +299,12 @@ export class OperatingEconomy {
       ...this.businesses.map((firm) => firm.wallet)]
       .map(async (wallet) => ({ buck: await this.balance(world, wallet), usdc: await this.balance(world, wallet, world.usdc) })));
     const cohorts = this.businesses.map((firm, i) => ({
-      label: firm.label, businesses: Math.ceil(this.citizens * Number(firm.capitalBp) / Number(BP) / firm.peoplePerFirm),
-      buck: String(firms[i].buck), reserve_days: firm.reserveDays,
+      label: firm.farm ? "Example farm" : firm.label,
+      businesses: firm.farm ? 1 : Math.ceil(this.citizens * Number(firm.capitalBp) / Number(BP) / firm.peoplePerFirm),
+      reserve_days: firm.reserveDays, buck: String(firms[i].buck), usdc: String(firms[i].usdc),
+      payroll_buck: String(firm.payroll), payroll_arrears_buck: String(firm.wageArrears),
+      spending_buck: String(firm.spending), supplier_paid_buck: String(firm.supplierPaid),
+      supplier_received_buck: String(firm.supplierReceived),
     }));
     const businessBuck = firms.reduce((sum, firm) => sum + firm.buck, 0n);
     const spending = this.dailySpending;

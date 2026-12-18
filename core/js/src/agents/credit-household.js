@@ -16,9 +16,10 @@ const min = (...xs) => xs.reduce((a, b) => a < b ? a : b);
 const max = (a, b) => a > b ? a : b;
 
 export class CreditHouseholdAgent {
-  constructor({ account, seed = 0xA1BC, member = "0", arrive_day = 0, settings = {} }) {
+  constructor({ account, seed = 0xA1BC, member = "0", arrive_day = 0, settings = {}, openingMember }) {
     Object.assign(this, { account, seed, member, arrive_day });
-    this.p = profile(seed, member, settings);
+    if (openingMember) Object.assign(this, { label: openingMember.label, represented: openingMember.represented });
+    this.p = profile(seed, member, settings, this.represented);
     const p = this.p;
     // An investor brings dollars and a yearly saving; no insured asset, mortgage or cash buffer.
     this.investor = p.role === "investor";
@@ -28,7 +29,7 @@ export class CreditHouseholdAgent {
     this.hypoMortgage = this.mortgage;
     this.incomeAnnual = this.investor ? units(p.invest_income_k * 1000)
       : BigInt(Math.trunc(Number(this.face) * p.income_frac));
-    this.payment = mortgagePayment(this.mortgage, p.apr);
+    this.payment = mortgagePayment(this.mortgage, p.apr, p.mortgage_payments);
     this.buffer = this.investor ? 0n : units(p.buffer_k * 1000);
     this.exitDay = this.investor ? arrive_day + Math.trunc(365 * p.hold_years) : null;
     this.lifecycle = p.age > 0;
@@ -37,7 +38,7 @@ export class CreditHouseholdAgent {
     }
     this.nextDrawdown = null; this.drawdownToSell = 0n;
     this.usdFund = this.usdFundPaid = this.hypoFund = 0n;
-    this.divestDay = this.investor ? null : divestDay(seed, member, arrive_day, p.divest_rate);
+    this.divestDay = this.investor ? null : openingMember?.sale_day ?? divestDay(seed, member, arrive_day, p.divest_rate);
     this.walletBought = 0n;     // BUCKs bought for the working balance
     this.sold = false;          // the insured asset has been sold
     this.released = false;     // its coverage has been released
@@ -1489,43 +1490,52 @@ const ROLE_CLASSES = { debtor: CreditHouseholdAgent, saver: CreditSaverAgent, in
 // A population whose households arrive while the world runs (household_policy.arrivals_step). At each
 // day's tick 0 it reads the basket's price in BUCKs, adds the arrivals, then lets every member act.
 // Population settings (POPULATION, or the older initial / arrival_rate / saver_share) are top-level
-// options; `settings` go to every member. Members are named <population>/<role>/<k>.
+// options; `settings` go to every member. Numbered members keep their <population>/<role>/<k> names.
+// Named opening members use named-<id> in place of the number.
 export class HouseholdPopulationAgent {
   constructor({ makeAccount, seed = 0xA1BC, population: pop = 0, days = 1827, settings = {}, openingDebtor, ...given }) {
     Object.assign(this, { makeAccount, seed, name: String(pop), days, settings, openingDebtor });
-    this.pop = population(given);
+    this.pop = population(given, { featured: Boolean(openingDebtor) });
     this.state = arrivalState(seed, this.name);
     this.members = [];
     this.opened = false;
   }
   async setup(world) { this.world = world; }
-  async arrive(world, role, k, day, settings = this.settings, lifeStage = role === "debtor" ? "young" : "middle") {
+  async arrive(world, role, k, day, { openingMember, featured, lifeStage = role === "debtor" ? "young" : "middle" } = {}) {
+    let settings = this.settings;
     if (this.members.length >= this.pop.max_members) throw new Error("household arrivals exceed max_members; raise the bound or lower the rates");
     const member = `${this.name}/${role}/${k}`;
     const pop = this.pop;
-    if (pop.lifecycle) {
+    if (pop.lifecycle && !openingMember) {
       settings = { ...settings, age: pop[`${lifeStage}_age`] };
       if (lifeStage === "retired") Object.assign(settings, { invest_cash_k: pop.retiree_cash_k, invest_income_k: 0 });
     }
-    if (role === "debtor" && pop.mortgage_supply_share > 0) {
+    const customHome = featured && (Object.hasOwn(featured, "home_k") || Object.hasOwn(featured, "mortgage_cap_k"));
+    if (role === "debtor" && pop.mortgage_supply_share > 0 && !openingMember && !customHome) {
       const supply = await world.session.call(world.buck, "totalIssued");
       settings = { ...settings, mortgage_cap_k: Math.max(pop.mortgage_floor_k, pop.mortgage_supply_share * Number(supply) / 1e9) };
     }
+    if (openingMember || featured) settings = { ...settings, ...(openingMember?.settings ?? featured), role };
     const agent = new ROLE_CLASSES[role]({ account: this.makeAccount(member), seed: this.seed, member,
-      arrive_day: day, settings });
+      arrive_day: day, settings, openingMember });
     await agent.setup(world);
     this.members.push(agent);
     return agent;
   }
   async morning(world, day) {
+    this.day = day;
     if (!this.opened) {
       this.opened = true;
       if (this.openingDebtor) {
-        this.featured = await this.arrive(world, "debtor", "featured", day,
-          { ...this.settings, ...this.openingDebtor, role: "debtor" });
+        this.featured = await this.arrive(world, "debtor", "featured", day, { featured: this.openingDebtor });
+      }
+      for (const openingMember of this.pop.opening_members) {
+        await this.arrive(world, openingMember.role, `named-${openingMember.id}`, day, { openingMember });
       }
       for (const role of ROLES) for (let k = 0; k < this.pop[`initial_${role}s`]; k++) await this.arrive(world, role, k, day);
-      for (let k = 0; k < this.pop.initial_retirees; k++) await this.arrive(world, "investor", `r${k}`, day, this.settings, "retired");
+      for (let k = 0; k < this.pop.initial_retirees; k++) {
+        await this.arrive(world, "investor", `r${k}`, day, { lifeStage: "retired" });
+      }
     }
     // An unreadable price leaves the average where it was; an unreadable K leaves the issuers' pace at
     // its reference (credit_households.HouseholdPopulationAgent.day_start).
@@ -1535,7 +1545,7 @@ export class HouseholdPopulationAgent {
     }
     try { kNow = Number(await world.K()) / 1e18; } catch { kNow = null; }
     const pop = this.pop.young_rate ? { ...this.pop, debtor_rate: this.pop.debtor_rate
-      + this.pop.young_rate * this.members.filter((a) => a.started && !a.exited).length } : this.pop;
+      + this.pop.young_rate * this.members.reduce((n, a) => n + (a.started && !a.exited ? a.represented ?? 1 : 0), 0) } : this.pop;
     for (const [role, k] of arrivalsStep(this.state, this.seed, this.name, day, this.days, bvib, kNow, pop)) {
       await this.arrive(world, role, this.pop[`initial_${role}s`] + k, day);
     }
@@ -1550,6 +1560,20 @@ export class HouseholdPopulationAgent {
       const mine = this.members.filter((a) => a.p.role === role);
       out[role] = { arrived: mine.length, active: mine.filter((a) => a.started && !a.exited).length,
                     exited: mine.filter((a) => a.exited).length };
+    }
+    if (this.pop.lifecycle) {
+      out.stages = { young: 0, middle: 0, retired: 0 };
+      for (const a of this.members) {
+        if (!a.started || a.exited) continue;
+        const age = a.represented === undefined ? null : ageOn(a.p, a.arrive_day, this.day);
+        let group = "middle";
+        if (age !== null) {
+          if (age >= a.p.retire_age) group = "retired";
+          else if (age < this.pop.middle_age[0]) group = "young";
+        } else if (a.p.role === "debtor") group = "young";
+        else if (a.investor && stage(a.p, a.arrive_day, this.day) === "retired") group = "retired";
+        out.stages[group] += 1;
+      }
     }
     return out;
   }

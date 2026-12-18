@@ -280,8 +280,10 @@ export class SavingsWorld {
           // Use the opening investor and debtor wallets. Retirees enter as
           // investors and the optional featured household is a distinct debtor.
           const settings = this.pop.pop;
+          const named = settings.opening_members.reduce((count, member) =>
+            count + (member.role === "saver" ? 0 : member.represented), 0);
           const opening = settings.initial_investors + settings.initial_debtors
-            + settings.initial_retirees + Number(Boolean(this.pop.featured));
+            + settings.initial_retirees + named + Number(Boolean(this.pop.featured));
           this.operatingEconomy = new OperatingEconomy(this.operatingSettings, opening);
           await this.operatingEconomy.setup(w);
         }
@@ -478,6 +480,7 @@ export class SavingsWorld {
   }
 
   householdLabel(agent) {
+    if (agent.label !== undefined) return agent.represented > 1 ? `${agent.label} × ${agent.represented}` : agent.label;
     return agent === this.pop.featured ? SAVINGS_BORROWERS[this.borrower].label : agent.member;
   }
 
@@ -486,11 +489,17 @@ export class SavingsWorld {
     if (!Number.isSafeInteger(after) || after < -1) throw new Error("Invalid household statement day");
     const roster = this.pop.members.filter((agent) => agent.ledger.length);
     const selected = roster.find((agent) => agent.member === member) ?? this.pop.featured ?? roster[0];
+    const namedDetails = (agent) => agent.label === undefined ? {} : {
+      represented: agent.represented, sale_day: agent.divestDay, age: agent.p.age,
+      ...(agent.mortgage0 ? { mortgage_payments: agent.p.mortgage_payments, payment: String(agent.payment) } : {}),
+    };
     return { day: this.day - 1, roster: roster.map((agent) => ({
       member: agent.member, role: agent.p.role, exited: agent.exited,
       label: this.householdLabel(agent),
+      ...namedDetails(agent),
     })), selected: selected?.ledger.length ? {
       member: selected.member, arrived: selected.arrive_day,
+      ...(selected.label === undefined ? {} : { label: this.householdLabel(selected), ...namedDetails(selected) }),
       profile: {
         property: String(selected.face), mortgage: String(selected.mortgage0), income: String(selected.incomeAnnual),
         apr: selected.p.apr, insurance: selected.p.premium_bp / 100,

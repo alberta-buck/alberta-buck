@@ -1903,7 +1903,7 @@ CORE_EQUILIBRIUM_TEST_FILES ?= test/net-equilibrium-bootstrap.webevm.test.js tes
 #   make nix-core-equilibrium-policy-test
 core-equilibrium-policy-test: core-build-wasm
 	cd core/js && node --test test/net-market-quote.test.js test/household-policy.test.js test/household-calendar.test.js \
-		test/dashboard-series.test.js
+		test/household-opening-members.test.js test/operating-economy.test.js test/dashboard-series.test.js
 
 core-equilibrium-bootstrap-test: sim-build core-equilibrium-policy-test
 	node core/js/bin/bundle-artifacts.mjs
@@ -1932,7 +1932,8 @@ economy-bootstrap-test: sim-build core-build-py core-equilibrium-bootstrap-test
 #   make nix-venv-economy-accounting-test
 economy-accounting-test: economy-bootstrap-test
 	mkdir -p build/test
-	python -m pytest core/python/tests/test_net_market_quote.py alberta_buck/test/test_household_policy.py alberta_buck/test/test_household_calendar.py alberta_buck/test/test_net_basket_mark.py alberta_buck/test/test_net_household_setup.py alberta_buck/test/test_net_household_invest.py alberta_buck/test/test_net_household_exit.py alberta_buck/test/test_net_economy_report.py alberta_buck/test/test_sim_report.py alberta_buck/test/test_runrecord.py alberta_buck/test/test_dashboard_live.py --basetemp=build/test/economy-accounting -q
+	python -m pytest alberta_buck/test/test_community_parity.py alberta_buck/test/test_business_settlements.py \
+		alberta_buck/test/test_operating_economy.py core/python/tests/test_net_market_quote.py alberta_buck/test/test_household_policy.py alberta_buck/test/test_household_calendar.py alberta_buck/test/test_net_basket_mark.py alberta_buck/test/test_net_household_setup.py alberta_buck/test/test_net_household_invest.py alberta_buck/test/test_net_household_exit.py alberta_buck/test/test_net_economy_report.py alberta_buck/test/test_sim_report.py alberta_buck/test/test_runrecord.py alberta_buck/test/test_dashboard_live.py --basetemp=build/test/economy-accounting -q
 	cd core/js && node --test test/net-basket-mark.webevm.test.js
 
 # Each published crate carries its OWN copy of the vectors it replays:

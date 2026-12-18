@@ -44,7 +44,8 @@ FILES                           = dict(frames="frames.jsonl", events="events.jso
                                        interventions="interventions.jsonl", wheel="wheel.jsonl")
 UNITS                           = dict(money="raw integer, 1e-6 BUCK or USDC", price="float, USD or BUCK per unit",
                                        ratio="float", day="simulated day index from 0")
-AGENT_FIELDS                    = ("role", "nw", "nw_buck", "hypo", "drawn", "limit", "basket", "basket_mark", "held_buck", "cash",
+AGENT_FIELDS                    = ("role", "label", "represented", "sale_day", "nw", "nw_buck", "hypo", "drawn",
+                                   "limit", "basket", "basket_mark", "held_buck", "cash",
                                    "mortgage", "action", "error", "exited", "active", "relief_unavailable",
                                    # the lifecycle (household_policy.stage): present only for households with an age
                                    "age", "stage", "usd_fund", "usd_fund_paid", "statement")

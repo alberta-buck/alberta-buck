@@ -114,3 +114,20 @@ def test_absolute_ticks_do_not_round_a_five_year_calendar_into_different_days(ti
                  (epoch, True, 0, ticks), (epoch, 0, 0, ticks, 0)):
         with pytest.raises(ValueError, match="simulation clock"):
             tick_timestamp(*args)
+
+
+def test_nearly_paid_mortgage_keeps_its_remaining_amortization():
+    principal = 35_000 * 10**6
+    payment = mortgage_payment(principal, .05, 24)
+    assert payment > mortgage_payment(principal, .05)
+    assert mortgage_payment(principal, 0, 24) == (principal + 23) // 24
+    for bad in (0, 1.5, True, "24", 1201):
+        with pytest.raises(ValueError, match="mortgage_payments"):
+            mortgage_payment(principal, .05, bad)
+    book = MortgageBook(principal, 50_000_000)
+    for n in range(1, 25):
+        book.advance(n * 30)
+        assert book.state.balance > 0
+        book.record_payment(str(n), n * 30, min(payment, book.state.balance))
+    assert book.state.balance == 0
+    assert book.state.paid == principal + book.state.interest

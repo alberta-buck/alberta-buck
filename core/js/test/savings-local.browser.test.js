@@ -135,7 +135,7 @@ test("settings fund a local citizen and business economy", { skip, timeout: 360_
   await economy.getByText("Payroll", { exact: true }).waitFor();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
-    const rows = await economy.locator("dd").evaluateAll((cells) => cells.map((cell) => {
+    const rows = await economy.locator("dd:visible").evaluateAll((cells) => cells.map((cell) => {
       const value = cell.querySelector(".num"), unit = cell.querySelector(".unit");
       return { value: value.textContent, unit: unit.textContent,
         right: value.getBoundingClientRect().right, left: unit.getBoundingClientRect().left,
@@ -326,6 +326,47 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   assert.equal(await page.evaluate(() => globalThis.savings.rows.at(-1).day), dayBeforeSave);
   assert.deepEqual(errors, []);
 });
+
+test("mature community keeps grouped households, the featured wallet and farm books separate",
+  { skip, timeout: 360_000 }, async (t) => {
+    const server = await serve();
+    t.after(() => server.close());
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+    await page.getByText("World settings", { exact: true }).click();
+    const chooser = page.getByLabel("Opening community", { exact: true });
+    await chooser.selectOption("mature");
+    assert.equal(await page.getByLabel("Opening debtors").isVisible(), false);
+    await page.getByLabel("ticks per day", { exact: true }).selectOption("1");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "New world", exact: true }).click();
+    const picker = page.locator("#household-finances").getByLabel("household finances");
+    await picker.selectOption("0/debtor/named-families", { timeout: WORLD_MS });
+    await page.getByText(/Totals for 3 households sharing one account/).waitFor();
+    assert.equal(await page.evaluate(() => globalThis.savings.books.selected.profile.mortgage), "720000000000");
+    await picker.selectOption("0/debtor/named-nearly-paid");
+    await page.getByText(/Opening schedule of 24 payments/).waitFor();
+    await picker.selectOption("0/debtor/named-moving");
+    await page.getByText(/Scheduled sale on day 180/).waitFor();
+    assert.equal(await page.evaluate(() => globalThis.savings.holdings.member), "0/debtor/featured");
+    const economy = page.getByRole("region", { name: "Citizen and business economy" });
+    await economy.getByText("Business groups", { exact: true }).click();
+    const firm = economy.getByLabel("Business account");
+    assert.equal(await firm.inputValue(), "Example farm");
+    await economy.getByText("Customer receipts", { exact: true }).waitFor();
+    const op = await page.evaluate(() => globalThis.savings.rows.at(-1).operatingEconomy);
+    assert.equal(op.initial_citizens, 160);
+    assert.equal(op.opening_usdc, "1000000000000");
+    assert.equal(op.business_cohorts[2].businesses, 1);
+    assert.ok(BigInt(op.business_cohorts[2].spending_buck) > 0n);
+    await firm.selectOption("Small businesses");
+    assert.equal(await firm.inputValue(), "Small businesses");
+    assert.deepEqual(errors, []);
+  });
 
 test("the Savings tab runs its world in the tab: watch, save, pause and step, shock, redeem",
   { skip, timeout: 900_000 }, async (t) => {

@@ -343,6 +343,54 @@ def test_population_settings_read_the_older_keys_and_validate():
     assert [hp.growth_factor(g, 50, 100) for g in hp.GROWTH] == [1., 1., 1.]
 
 
+OPENING_MEMBER = dict(id="young-family", label="Young families", role="debtor")
+
+
+@pytest.mark.parametrize("rows, error", [
+    (None, "list"), ({}, "list"), ([1], "object"),
+    ([OPENING_MEMBER | {"id": "Family"}], "id"),
+    ([OPENING_MEMBER | {"id": "family\n"}], "id"),
+    ([OPENING_MEMBER | {"id": "a" * 41}], "id"),
+    ([OPENING_MEMBER | {"label": "  "}], "label"),
+    ([OPENING_MEMBER | {"role": "household"}], "role"),
+    ([OPENING_MEMBER | {"represented": True}], "represented"),
+    ([OPENING_MEMBER | {"represented": 1.5}], "represented"),
+    ([OPENING_MEMBER | {"represented": 0}], "represented"),
+    ([OPENING_MEMBER | {"represented": 10_001}], "represented"),
+    ([OPENING_MEMBER | {"sale_day": 0}], "sale_day"),
+    ([OPENING_MEMBER | {"sale_day": 1.5}], "sale_day"),
+    ([OPENING_MEMBER | {"sale_day": 2**53}], "sale_day"),
+    ([OPENING_MEMBER | {"role": "investor", "sale_day": 40}], "sale_day"),
+    ([OPENING_MEMBER | {"settings": []}], "settings"),
+    ([OPENING_MEMBER | {"settings": {"role": "saver"}}], "unknown household settings"),
+    ([OPENING_MEMBER | {"settings": {"unlisted": 2}}], "unknown household settings"),
+    ([OPENING_MEMBER | {"sale_year": 1}], "unknown fields"),
+    ([OPENING_MEMBER, OPENING_MEMBER | {"role": "saver"}], "duplicate"),
+])
+def test_opening_members_reject_invalid_rosters(rows, error):
+    with pytest.raises(ValueError, match=error):
+        hp.population({"opening_members": rows})
+
+
+def test_opening_members_and_retirees_count_as_actors_toward_max_members():
+    settings = dict(opening_members=[OPENING_MEMBER | {"represented": 10_000}],
+                    initial=0, initial_investors=1, initial_retirees=1)
+    assert hp.population(settings | {"max_members": 3})["opening_members"] == [
+        OPENING_MEMBER | {"represented": 10_000, "settings": {}}
+    ]
+    with pytest.raises(ValueError, match="max_members"):
+        hp.population(settings | {"max_members": 2})
+
+
+def test_represented_profile_scales_only_resolved_money():
+    settings = dict(home_k=100, premium_fixed_usd=100, premium_bp=25)
+    p = hp.profile(5, "population/debtor/named-young-family", settings)
+    aggregate = hp.profile(5, "population/debtor/named-young-family", settings, represented=8)
+    scaled = ("home_k", "cash_k", "invest_cash_k", "invest_income_k", "buffer_k", "switch_k", "premium_fixed_usd")
+    assert aggregate == p | {key: p[key] * 8 for key in scaled}
+    assert aggregate["premium_bp"] == p["premium_bp"] == 35
+
+
 @pytest.mark.parametrize("case", FIXTURE["investor"])
 def test_investor_buys_unless_the_buck_is_dear(case):
     assert hp.investor_action(*case[:-1]) == case[-1]

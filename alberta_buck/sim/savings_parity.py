@@ -21,11 +21,14 @@ OPENING_FIELDS = {
 }
 
 
-def replay_inputs(days, seed, *, lending=False):
+def replay_inputs(days, seed, *, lending=False, mature=False):
     """Resolve one price tape and opening cohort for both EVMs."""
     # This parity fixture compares the bootstrap shared with WebEVM.
-    settings = [f"scenario.days={days}", f"scenario.seed={seed}", "scenario.startup_days=0",
-                *(f"{POP}.initial_{role}s=1" for role in ("debtor", "saver", "investor"))]
+    settings = [f"scenario.days={days}", f"scenario.seed={seed}", "scenario.startup_days=0"]
+    if mature:
+        settings.append("scenario.community=mature")
+    else:
+        settings.extend(f"{POP}.initial_{role}s=1" for role in ("debtor", "saver", "investor"))
     if lending:
         settings.append("machine.lending_enabled=true")
     exp = experiment.load(ECONOMY, settings)
@@ -40,7 +43,6 @@ def replay_inputs(days, seed, *, lending=False):
         "opening_fields": OPENING_FIELDS,
         "sets": {"scenario.seed": scenario.seed, "scenario.ticks_per_day": scenario.ticks_per_day,
                  "scenario.borrower": "",
-                 # This fixture compares the household-only worlds.
                  "scenario.citizens_per_household": 0, "scenario.citizen_arrival_rate": 0,
                  **{f"{POP}.{key}": value for key, value in household_settings.items()}},
         "deployment": {
@@ -57,6 +59,10 @@ def replay_inputs(days, seed, *, lending=False):
             "series": {"history": [series[:scenario.days + 1] for series in prices]},
         },
     }
+    if mature:
+        del spec["sets"]["scenario.citizen_arrival_rate"]
+        spec["sets"].update({f"scenario.{k}": v for k, v in exp.scenario.items()
+                             if k.startswith(("citizen", "operating_"))})
     spec["price_digest"] = hashlib.sha256(json.dumps(spec["prices"], sort_keys=True).encode()).hexdigest()
     if lending:
         spec["sets"]["machine.lending_enabled"] = True
@@ -161,6 +167,7 @@ def python_frame(frame):
         "conventional_mortgages": {agent["member"]: agent["statement"]["mortgage"]
                                    for agent in frame["octl"] if agent.get("statement")},
         "basket_lending": frame.get("basket_lending"),
+        "operating_economy": frame.get("operating_economy"),
     }
 
 
@@ -192,7 +199,7 @@ def compare(python, javascript):
         print(f"Frame count differs: pyrevm={len(python)}, WebEVM={len(javascript)}")
         return 1
     status = 0
-    for section in ("day", "reference", "households", "conventional_mortgages", "money", "basket_lending"):
+    for section in ("day", "reference", "households", "conventional_mortgages", "money", "basket_lending", "operating_economy"):
         for expected, observed in zip(python, javascript, strict=True):
             difference = first_difference(expected[section], observed[section], section)
             if difference is not None:
@@ -239,6 +246,7 @@ def main(argv=None):
     parser.add_argument("--check-opening-wheel", action="store_true",
                         help="require matching bootstrap wheel work, separate from exact ledger parity")
     parser.add_argument("--lending", action="store_true", help="enable the TOKEN lending sleeve in both worlds")
+    parser.add_argument("--mature", action="store_true", help="compare the shared mature community and business accounts")
     parser.add_argument("--records", type=Path, help="write dashboard records for both runtimes")
     parser.add_argument("--record-prefix", help="prefix for the two run IDs")
     args = parser.parse_args(argv)
@@ -248,6 +256,8 @@ def main(argv=None):
         parser.error("--seed must be a positive JavaScript-safe integer")
     if args.record_prefix is None:
         args.record_prefix = "economy-lending-parity" if args.lending else "economy-parity"
+        if args.mature:
+            args.record_prefix += "-mature"
     if args.records is not None and not args.record_prefix.replace("-", "").isalnum():
         parser.error("--record-prefix must contain letters, digits or hyphens")
 
@@ -255,7 +265,7 @@ def main(argv=None):
     from alberta_buck.sim.pyrevm_backend import PyrevmAnvil
     from alberta_buck.sim.chain import Journal
 
-    scenario, spec = replay_inputs(args.days, args.seed, lending=args.lending)
+    scenario, spec = replay_inputs(args.days, args.seed, lending=args.lending, mature=args.mature)
     recorder = None
     js_id = f"{args.record_prefix}-webevm"
     if args.records is not None:

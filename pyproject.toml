@@ -113,7 +113,7 @@ include = ["alberta_buck*"]
 "alberta_buck.sim.quotes" = ["data/*.csv", "data/us/*.csv"]
 # The simulation's own inputs: the price series basket_flow and the scenarios
 # replay, and the TOML experiments the harness runs (python -m alberta_buck.sim).
-"alberta_buck.sim" = ["prices/*.csv", "experiments/*.toml"]
+"alberta_buck.sim" = ["prices/*.csv", "experiments/*.toml", "experiments/mature-community.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["alberta_buck/test"]

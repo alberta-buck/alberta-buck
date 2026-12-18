@@ -23,6 +23,9 @@ test("household resumes only known cash remainders and keeps original credit", a
   const world = await buildEquilibriumWorld(s, artifact, { identity, wheelArb: false, targetBuck: 1_000_000n * RAW,
     urArtifact: JSON.parse(readFileSync(new URL("../../../alberta_buck/sim/artifacts/UniversalRouter.json", import.meta.url))),
   });
+  // SavingsWorld dispatches all agents before it values the closing books.
+  // Recovering a bank transfer must work even while no BUCK quote is available.
+  world.householdCloseMarks = true;
   const { buck, credit, usdc, basket } = world;
   const execute = world.netMarket.execute;
   world.netSettlementOps = settlementOps(s, usdc, { execute: (who, c, name, args) =>
@@ -68,11 +71,13 @@ test("household resumes only known cash remainders and keeps original credit", a
     const originals = Object.fromEntries(["issue", "issueCandidate", "assessIssueCandidate", "issueCoverageMenu", "quoteGlobalReliefRate"]
       .map((key) => [key, world.netCreditOps[key]]));
     const read = s.client.readContract;
+    let marketReads = 0;
     const unavailable = () => { throw new Error("resumption must not quote or issue new credit"); };
     for (const key of Object.keys(originals)) world.netCreditOps[key] = unavailable;
     if (c.phase === "mortgage") s.client.readContract = (request) => {
       if (request.address.toLowerCase() === world.poolUB.address.toLowerCase()
           || request.address.toLowerCase() === basket.address.toLowerCase() && request.functionName === "basketValueInBuck") {
+        marketReads++;
         throw new Error("BUCK market unavailable during bank-only completion");
       }
       return read(request);
@@ -135,6 +140,11 @@ test("household resumes only known cash remainders and keeps original credit", a
         await assert.rejects(a.resumeNetRefinance(world, day, ctr), /refused settlement/);
         const sent = [...sends];
         await a.act(world, day, 0);
+        assert.equal(marketReads, 0, "bank recovery should not need a BUCK quote");
+        assert.equal(a.ledger.length, 0);
+        s.client.readContract = read;
+        await a.record(world, day);
+        assert.equal(a.ledger.at(-1).mortgageOwing, a.mortgage);
         if (c.unknown) {
           assert.ok(m.active); assert.equal(m.flow.hash, null); assert.deepEqual(sends, sent);
           assert.match(a.lastError, /hash unavailable/); assert.equal(a.mortgage, debtBefore); assert.equal(a.externalPaid, paidBefore);

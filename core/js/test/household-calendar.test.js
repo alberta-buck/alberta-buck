@@ -97,3 +97,19 @@ test("absolute day clock absorbs five years of keeper work without calendar drif
   await assert.rejects(clock.act(world, 1828, 0), /exceeded its calendar day/);
   for (const day of [-1, .5, NaN, 2 ** 53]) await assert.rejects(clock.act(world, day, 0), /invalid/);
 });
+
+test("a nearly paid mortgage closes in its remaining 24 installments", () => {
+  const principal = 35_000_000_000n;
+  const payment = mortgagePayment(principal, .05, 24);
+  assert.ok(payment > mortgagePayment(principal, .05));
+  assert.equal(mortgagePayment(principal, 0, 24), (principal + 23n) / 24n);
+  for (const bad of [0, 1.5, true, "24", 1201]) assert.throws(() => mortgagePayment(principal, .05, bad), /mortgage_payments/);
+  const book = new MortgageBook(principal, 50_000_000n);
+  for (let n = 1; n <= 24; n++) {
+    book.advance(n * 30);
+    assert.ok(book.state.balance > 0n);
+    book.recordPayment(String(n), n * 30, book.state.balance < payment ? book.state.balance : payment);
+  }
+  assert.equal(book.state.balance, 0n);
+  assert.equal(book.state.paid, principal + book.state.interest);
+});

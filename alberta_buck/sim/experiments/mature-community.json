@@ -1,0 +1,52 @@
+{
+  "scenario": {
+    "citizens_per_household": 10,
+    "operating_capital_usd": 1000000,
+    "operating_farm": true
+  },
+  "agents": {
+    "HouseholdPopulationAgent": {
+      "initial_debtors": 0, "initial_savers": 0, "initial_investors": 0, "initial_retirees": 0,
+      "debtor_rate": 2, "saver_rate": 2, "investor_rate": 6,
+      "lifecycle": true, "switch_k": 0, "penalty_months": 0,
+      "opening_members": [
+        {
+          "id": "first-home", "label": "First home", "role": "debtor",
+          "settings": {"age": 29, "mortgage_payments": 300, "home_k": 500, "ltv": 0.8, "income_frac": 0.22, "cash_k": 25, "divest_rate": 0}
+        },
+        {
+          "id": "families", "label": "Established families", "role": "debtor", "represented": 3,
+          "settings": {"age": 43, "mortgage_payments": 144, "home_k": 600, "ltv": 0.4, "income_frac": 0.2, "cash_k": 45, "divest_rate": 0}
+        },
+        {
+          "id": "nearly-paid", "label": "Nearly paid off", "role": "debtor",
+          "settings": {"age": 59, "mortgage_payments": 24, "home_k": 700, "ltv": 0.05, "income_frac": 0.15, "cash_k": 60, "divest_rate": 0}
+        },
+        {
+          "id": "moving", "label": "Moving household", "role": "debtor", "sale_day": 180,
+          "settings": {"age": 48, "mortgage_payments": 120, "home_k": 650, "ltv": 0.4, "income_frac": 0.2, "cash_k": 55}
+        },
+        {
+          "id": "downsizing", "label": "Downsizing household", "role": "debtor", "sale_day": 540,
+          "settings": {"age": 64, "mortgage_payments": 60, "home_k": 800, "ltv": 0.125, "income_frac": 0.15, "cash_k": 95}
+        },
+        {
+          "id": "owners", "label": "Mortgage-free owners", "role": "saver", "represented": 2,
+          "settings": {"age": 54, "home_k": 600, "income_frac": 0.18, "cash_k": 75, "divest_rate": 0}
+        },
+        {
+          "id": "investors", "label": "Working investors", "role": "investor", "represented": 5,
+          "settings": {"age": 40, "invest_cash_k": 45, "invest_income_k": 10}
+        },
+        {
+          "id": "retiring", "label": "Approaching retirement", "role": "investor",
+          "settings": {"age": 64, "invest_cash_k": 180, "invest_income_k": 12}
+        },
+        {
+          "id": "retired", "label": "Retired investors", "role": "investor", "represented": 2,
+          "settings": {"age": 72, "invest_cash_k": 150, "invest_income_k": 0}
+        }
+      ]
+    }
+  }
+}

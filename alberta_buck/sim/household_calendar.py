@@ -15,21 +15,22 @@ from web3.logs import DISCARD
 MAX = 2**256 - 1
 DAY_RATE_DENOMINATOR = 365 * 10**9
 DAY_SECONDS = 86400
-MORTGAGE_INSTALLMENTS = 300
+MORTGAGE_INSTALLMENTS = policy.DEFAULTS["mortgage_payments"]
 ZERO = "0x0000000000000000000000000000000000000000"
 
 
-def mortgage_payment(principal, apr):
-    """Level payment for 300 installments at the bank book's 30-day rate."""
+def mortgage_payment(principal, apr, installments=MORTGAGE_INSTALLMENTS):
+    """Level payment over the remaining installments at the bank book's 30-day rate."""
+    installments = policy.mortgage_payments(installments)
     rate = int(apr * 10**9)
     if not principal or not rate:
-        return (principal + MORTGAGE_INSTALLMENTS - 1) // MORTGAGE_INSTALLMENTS
+        return (principal + installments - 1) // installments
     scale = 10**36
     daily = scale + rate * scale // DAY_RATE_DENOMINATOR
     period, term = scale, scale
     for _ in range(policy.MONTH_DAYS):
         period = period * daily // scale
-    for _ in range(MORTGAGE_INSTALLMENTS):
+    for _ in range(installments):
         term = term * period // scale
     divisor = scale * (term - scale)
     return (principal * (period - scale) * term + divisor - 1) // divisor

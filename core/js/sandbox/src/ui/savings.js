@@ -12,6 +12,7 @@ import { lineChart } from "./chart.js";
 import { addr, amount, fill, h, parseAmount, prefs } from "./dom.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
+import { communitySettings, matureCapital, maturePopulation } from "../savings/community.js";
 import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
 import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
@@ -213,12 +214,40 @@ export function mountSavings(ctx) {
     [key, h("select", { "aria-label": label }, ...choices.map(([value, text]) => h("option", { value: String(value) }, text)))]));
   const householdFields = Object.entries(householdChoices).map(([key, [label]]) =>
     h("label", { class: "field" }, h("span", { class: "field-label" }, label), householdSelects[key]));
+  const communitySel = h("select", { "aria-label": "Opening community" },
+    h("option", { value: "" }, "Choose household counts"),
+    h("option", { value: "mature" }, "Mature community"));
+  const communityField = priceField("Opening community", communitySel);
+  const communityHint = h("p", { class: "hint" });
+  const farmIn = h("input", { type: "checkbox" });
   const citizensIn = h("input", { type: "number", min: 0, max: 100000, step: 1, value: 10, required: true,
     "aria-label": "Opening citizens per investor or debtor" });
   const citizenArrivalsIn = h("input", { type: "number", min: 0, max: 10000000, step: "any",
     "aria-label": "New citizens per year" });
   const capitalIn = h("input", { type: "number", min: 1, max: 100000000, step: 1, placeholder: "$50 per citizen",
     "aria-label": "Opening operating capital (USD)" });
+  const capitalHint = h("p", { class: "hint" });
+  function drawCommunity() {
+    const mature = communitySel.value === "mature";
+    for (const [key, select] of Object.entries(householdSelects)) {
+      if (key.startsWith("initial_")) select.closest("label").hidden = mature;
+    }
+    communityHint.hidden = !mature;
+    const roster = maturePopulation.opening_members;
+    const total = roster.reduce((n, m) => n + (m.represented ?? 1), 0);
+    communityHint.textContent = `${total} households share ${roster.length} accounts, from first homes to retirement. `
+      + "Two owners plan sales on days " + roster.filter((m) => m.sale_day).map((m) => m.sale_day).join(" and ")
+      + ". Each group acts together. Your featured household remains separate.";
+    const opening = mature ? `$${matureCapital.toLocaleString("en-US")} total` : "$50 per citizen";
+    capitalIn.placeholder = opening;
+    capitalHint.textContent = "Blank arrivals use the citizen multiplier times the combined investor and debtor "
+      + "arrival rates. Enter zero for no arrivals. Blank capital provides " + opening
+      + ". New citizens bring the same starting amount per person.";
+  }
+  communitySel.addEventListener("change", () => {
+    farmIn.checked = communitySel.value === "mature";
+    drawCommunity();
+  });
   function drawCitizenArrivalDefault() {
     const rate = defaultCitizenArrivalRate(citizensIn.valueAsNumber || 0, {
       investor_rate: Number(householdSelects.investor_rate.value),
@@ -238,9 +267,9 @@ export function mountSavings(ctx) {
       priceField("Opening operating capital (USD)", capitalIn),
       h("button", { type: "button", onclick: () => { citizensIn.value = "1000"; drawCitizenArrivalDefault(); } },
         "Use 1,000 per investor or debtor")),
-    h("p", { class: "hint" }, "Blank arrivals use the citizen multiplier above times the combined investor and debtor "
-      + "arrival rates. Enter zero for no arrivals. Blank capital provides $50 USDC per opening citizen. "
-      + "New citizens bring the same starting amount per person."));
+    capitalHint,
+    h("label", { class: "inline" }, farmIn, "Track one example farm in place of the large business group"),
+    h("p", { class: "hint" }, "The farm uses 10% of operating capital. Its payroll and supplier accounts are separate from the farm land mortgage."));
   const worldLink = h("code", { class: "wrap" });
   const newWorldHint = h("p", { class: "hint" });
   const worldSettings = h("details", {});
@@ -257,6 +286,7 @@ export function mountSavings(ctx) {
         accumulationField, kField),
       h("div", { class: "row" }, noiseField), sineFields, priceAction,
       h("h3", { class: "grid-title" }, "Simulated households"),
+      communityField, communityHint,
       h("div", { class: "row" }, ...householdFields),
       borrowerField, customFields, operatingSettings,
       h("div", { class: "row" },
@@ -341,6 +371,10 @@ export function mountSavings(ctx) {
   const operatingBalances = h("dl", { class: "kv" });
   const operatingFlows = h("dl", { class: "kv" });
   const businessRows = h("tbody");
+  const firmSelect = h("select", { "aria-label": "Business account", onchange: drawFirm });
+  const firmLedger = h("dl", { class: "kv" });
+  const firmBooks = h("div", { hidden: true }, priceField("Business account", firmSelect),
+    h("p", { class: "hint" }, "Each account covers the whole group. Payments and receipts are cumulative."), firmLedger);
   const operatingCard = h("section", { class: "card operating-economy", hidden: true, "aria-labelledby": "operating-economy-title" },
     h("h3", { id: "operating-economy-title" }, "Citizen and business economy"),
     operatingPopulation,
@@ -350,7 +384,7 @@ export function mountSavings(ctx) {
       h("div", { class: "table-wrap" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Group", "Businesses", "BUCK held", "Reserve target (days)"]
           .map((label, i) => h("th", { scope: "col", class: i ? "r" : "" }, label)))),
-        businessRows))));
+        businessRows)), firmBooks));
   // How a saving works on the world's basket (the equity basket; the pro-rata one is retired).
   const HOW = {
     equity: ["Saving mints the TOKEN at its market price (the world's TOKENs are faucets), ",
@@ -573,6 +607,15 @@ export function mountSavings(ctx) {
     }
     borrowerField.hidden = !S.local;
     operatingSettings.hidden = !S.local;
+    communityField.hidden = !S.local;
+    if (!S.local) {
+      delete S.sets["scenario.community"];
+      delete S.sets["scenario.operating_farm"];
+    }
+    communitySel.value = S.sets["scenario.community"] ?? "";
+    const farm = S.sets["scenario.operating_farm"] ?? (communitySel.value === "mature");
+    farmIn.checked = farm === true || farm === "true";
+    drawCommunity();
     citizensIn.value = S.sets["scenario.citizens_per_household"] ?? 10;
     citizenArrivalsIn.value = S.sets["scenario.citizen_arrival_rate"] ?? "";
     capitalIn.value = S.sets["scenario.operating_capital_usd"] ?? "";
@@ -636,7 +679,7 @@ export function mountSavings(ctx) {
     const Link = S.local ? LocalLink : SimLink;
     S.link = new Link({
       urls: S.local ? undefined : channels(S.base, S.sid, S.sets),
-      sets: S.sets,
+      sets: S.local ? communitySettings(S.sets) : S.sets,
       onState: (state, detail) => {
         if (state === "building") S.rows = [];          // the replay redraws from day 0
         stateChip.textContent = STATES[state] ?? state;
@@ -691,6 +734,7 @@ export function mountSavings(ctx) {
             : HOW.equity);
           drawTreatment();
           for (const [key, select] of Object.entries(householdSelects)) {
+            if (S.sets["scenario.community"] && key.startsWith("initial_")) continue;
             select.value = String(info.households?.[key] ?? householdDefaults[key]);
           }
           drawCitizenArrivalDefault();
@@ -859,6 +903,8 @@ export function mountSavings(ctx) {
     if (sets && S.local) {
       if (![citizensIn, citizenArrivalsIn, capitalIn].every((input) => input.reportValidity())) return;
       sets["scenario.citizens_per_household"] = citizensIn.value;
+      if (communitySel.value) sets["scenario.community"] = communitySel.value;
+      sets["scenario.operating_farm"] = farmIn.checked;
       if (citizenArrivalsIn.value !== "") sets["scenario.citizen_arrival_rate"] = citizenArrivalsIn.value;
       if (capitalIn.value !== "") sets["scenario.operating_capital_usd"] = capitalIn.value;
     }
@@ -870,7 +916,10 @@ export function mountSavings(ctx) {
     }
     if (!sets || !confirm(S.local ? "Start a new world? This resets the household population and clears the savings wallet’s simulated balances and receipts."
       : "Start a new world? This one keeps running until it is idle, but this tab leaves it.")) return;
-    for (const [key, select] of Object.entries(householdSelects)) sets[`agents.HouseholdPopulationAgent.${key}`] = select.value;
+    for (const [key, select] of Object.entries(householdSelects)) {
+      if (sets["scenario.community"] && key.startsWith("initial_")) continue;
+      sets[`agents.HouseholdPopulationAgent.${key}`] = select.value;
+    }
     if (S.local && borrowerSel.value) sets["scenario.borrower"] = borrowerSel.value;
     if (!chooseProtected() && rebalanceSel.value !== "motion") sets["machine.rebalance_mode"] = rebalanceSel.value;
     if (S.local && ["true", "timed", "timed365"].includes(accumulationSel.value)) sets["machine.accumulation_enabled"] = "true";
@@ -1126,6 +1175,17 @@ export function mountSavings(ctx) {
     drawWallet();
   }
 
+  function drawFirm() {
+    const group = S.rows.at(-1)?.operatingEconomy?.business_cohorts[firmSelect.selectedIndex];
+    firmBooks.hidden = group?.usdc == null;
+    if (firmBooks.hidden) return;
+    fill(firmLedger, [
+      ["BUCK balance", "buck"], ["USDC balance", "usdc"], ["Payroll paid", "payroll_buck"],
+      ["Overdue wages", "payroll_arrears_buck"], ["Customer receipts", "spending_buck"],
+      ["Supplier payments", "supplier_paid_buck"], ["Supplier receipts", "supplier_received_buck"],
+    ].flatMap(([label, key]) => [h("dt", {}, label), h("dd", {}, walletCurrency(group[key], key === "usdc" ? "USDC" : "BUCK"))]));
+  }
+
   function drawOperatingEconomy(economy) {
     operatingCard.hidden = !economy;
     if (!economy) return;
@@ -1166,6 +1226,12 @@ export function mountSavings(ctx) {
       h("td", { class: "r num" }, quantity(group.businesses)),
       h("td", { class: "r num" }, currency(group.buck)),
       h("td", { class: "r num" }, quantity(group.reserve_days)))));
+    const groups = economy.business_cohorts;
+    if (firmSelect.length !== groups.length || groups.some((g, i) => firmSelect.options[i].text !== g.label)) {
+      fill(firmSelect, groups.map((g) => h("option", {}, g.label)));
+      firmSelect.selectedIndex = Math.max(0, groups.findIndex((g) => g.label === "Example farm"));
+    }
+    drawFirm();
   }
 
   function clearHouseholdBooks() {
@@ -1236,9 +1302,17 @@ export function mountSavings(ctx) {
     const { property, mortgage, income, apr } = selected.profile;
     const mark = wallet?.statement ?? selected.statement;
     borrowerTitle.textContent = roster.find((m) => m.member === selected.member)?.label ?? selected.member;
+    const details = [
+      selected.represented > 1 ? `Totals for ${selected.represented} households sharing one account and decision schedule.` : "",
+      selected.age > 0 ? `Opening age ${Math.floor(selected.age)}.` : "",
+      selected.mortgage_payments ? `Opening schedule of ${selected.mortgage_payments} payments at ${dollars(units(selected.payment))} every 30 days.` : "",
+      selected.sale_day != null ? `Scheduled sale on day ${selected.sale_day}.` : "",
+    ].filter(Boolean).join(" ");
     fill(borrowerDetails, h("p", { class: "hint" },
-      `Arrived on day ${selected.arrived}. ${dollars(units(property))} property, ${dollars(units(mortgage))} opening mortgage `
-      + `at ${pct2(apr * 100)}, ${dollars(units(income))} annual income.`),
+      `Arrived on day ${selected.arrived}. ` + (details ? details + " " : "")
+      + (BigInt(property) ? `${dollars(units(property))} property, ${dollars(units(mortgage))} opening mortgage `
+        + `at ${pct2(apr * 100)}, ${dollars(units(income))} annual income.`
+        : `${dollars(units(income))} annual investment contributions.`)),
       wallet ? h("p", { class: "hint" }, `Block ${wallet.block} · BUCK cash totals all household accounts. Basket holdings value the open receipts.`) : null,
       h("dl", { class: "kv" },
         h("dt", {}, "External mortgage remaining"), h("dd", {}, usdAmount(mark.buck.mortgage)),

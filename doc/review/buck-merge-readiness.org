@@ -4004,6 +4004,9 @@ writes JSON lines. =buck-mix-review.py= reads the six guarded archives.
   failed quotes and remaining eligible cash. Track each firm's USDC,
   payroll due, supplier bills and realized receipts. Preserve these
   small daily totals even when full agent logs are disabled.
+  December 18 added balances and cumulative payments by business,
+  including realized supplier flows. Outstanding supplier bills and
+  household settlement categories remain open.
 - [ ] Separate wage scale from opening working capital and from the
   fraction of spending and reserves in BUCK. Route participating
   detailed households' actual purchases to vendors, replacing the
@@ -4037,3 +4040,113 @@ redemption with the message mapped to =Underwater()=. Isolate the
 reverting branch and inspect the low equity mark and burn proceeds
 before attributing it to liquidity. The UI changes leave redemption
 logic untouched. No simulation defaults changed.
+
+** Opening a community at different stages of life (December 18)
+
+The household engine already supports debtors, mortgage-free owners
+and investors. Keep one set of decision rules. Use age, current loan
+balance, cash, income and a planned sale as profile inputs. Retain
+the role wrappers for existing experiments. Group routine households
+when they share a decision schedule and keep the example household
+as a separate wallet with its own statement.
+
+- [X] Share =alberta_buck/sim/experiments/mature-community.json= between
+  Python and the local browser. In World settings select Opening
+  community → Mature community → New world. In Python load
+  =economy.toml= with =scenario.community=mature=. Command-line
+  overrides take precedence. The resolved TOML records the roster.
+- [X] Use nine named accounts for 17 households. Debtors start with
+  mortgages of 5–80% of property value. Two plan to sell on days 180
+  and 540. Include outright owners, working investors, an investor
+  approaching retirement and retired investors. Each entry under
+  =agents.HouseholdPopulationAgent.opening_members= has a unique =id=,
+  =label= and =role=. Optional =settings= are per household. A group
+  with =represented= greater than one scales its money once and shares
+  one EVM wallet, loan, schedule and decision. Use separate entries
+  for independently timed sales. =sale_day= is an absolute simulation
+  day. Named entries add to any numbered opening counts.
+- [X] Count represented debtors and investors for operating demand.
+  The preset starts 150 citizens, or 160 with one featured borrower.
+  Base annual arrivals are two debtors, two owners, six investors and
+  80 citizens. The $1M opening operating budget is illustrative.
+  The original counts mode and existing five-year runs are unchanged.
+- [X] Show a selectable business account under Citizen and business
+  economy → Business groups. Record actual BUCK and USDC balances,
+  wages paid and overdue, customer receipts and both sides of supplier
+  transfers per firm group. With =scenario.operating_farm=true= the
+  third account represents one farm with the same 10% capital share,
+  28-day payroll and 56-day reserve target. This is an operating ledger
+  separate from the featured farm mortgage. It models no seasonal crop
+  revenue or new source of funds.
+
+*** Opening mortgage schedules
+
+Previously a small outstanding balance received another 300 payments.
+The optional household setting =mortgage_payments= now controls the
+remaining amortization on both books. It is independent of the rate
+renewal term. The first payment still falls on the next household
+payday and the final payment is capped at the outstanding balance.
+The unchanged default is 300. The preset uses these illustrative
+opening balances and payment counts. Payments are group totals at
+seed 41404, rounded here to cents.
+
+| Account | Mortgage USD | Payments remaining | USD per 30 days |
+|---------+--------------+--------------------+-----------------|
+| First home | 400,000 | 300 | 2,420.65 |
+| Established families × 3 | 720,000 | 144 | 7,460.56 |
+| Nearly paid off | 35,000 | 24 | 1,552.85 |
+| Moving household | 260,000 | 120 | 3,065.67 |
+| Downsizing household | 100,000 | 60 | 1,970.72 |
+
+The preset tests population mix. Opening mortgages are conventional
+balances. BUCK liabilities arise through actual refinancing.
+There are no pre-existing BUCK liens or
+matched historical holders yet. The wage and funding coupling, supplier
+imbalance and long-run missed payroll above remain open. Keep the
+preset opt-in until those budgets reconcile.
+
+*** Cross-runtime checks
+
+=test_community_parity.py= compares the independently resolved browser
+and Python settings. All nine profiles, payments, retirement dates,
+drawdown shares, wallet targets and discount paydown decisions matched.
+At K 0.75 with alternating 90-day intervals of 1% premium and discount,
+all 68 arrivals matched by day, role, ID and age over 1,827 days.
+=test_business_settlements.py= matches all 185 transfer requests and
+deliveries over 28 days with identical initial balances, including
+partial payroll, and the closing operating frame. Market trades and
+basket deposits are stubbed for this check.
+
+The local browser checks passed for the roster, featured household
+and business ledger. In the two-day =--mature= paired replay all nine household
+summaries and conventional mortgage statements matched on both days.
+Strict world parity failed. Both the original one-day control and the
+mature run already differ at the first deposit, before household action.
+The pyrevm and WebEVM TOKEN/BUCK ticks were −290260 and −290259,
+with low marks 248197 and 248222 respectively. BUCK is token1
+on pyrevm and token0 on WebEVM. Opening supply and day-zero K
+also differ. Day-zero mid-term reserves were 49,294.236325 and
+49,294.279348 BUCK equivalent. Keep the exact comparison in
+=make nix-venv-savings-parity SAVINGS_PARITY_ARGS="--mature --days 2"=.
+Align the deployment clock and pool ordering before attributing a
+difference in market balances to agent decisions.
+
+The local replay evidence is in =build/sim/community-parity-20261218/=
+as =control.json= and =mature.json=. The focused Python suite passed
+254 tests and the archive suite passed ten. The JS household and
+operating policy plus household WebEVM suite passed 172 tests.
+Five SavingsWorld checks passed for funded payroll, BUCK and USDC
+reserves and citizen arrivals. The Make policy target passed 98
+tests, overlapping the JS suite.
+Three Chromium cases passed against the rebuilt local bundle.
+The recovery fixture now follows SavingsWorld's close order. Block
+market reads while completing a lost bank payment, assert zero
+attempts, then restore pricing to value the statement. No production
+recovery logic changed.
+
+The new checks run under =make nix-core-equilibrium-policy-test=
+(JS) and =make nix-venv-economy-accounting-test= (paired policies and
+business settlements). Run the smaller paired checks directly with
+=python -m pytest -q alberta_buck/test/test_community_parity.py alberta_buck/test/test_business_settlements.py=
+with the JS dependencies installed. Check that neither paired test
+was skipped. The strict EVM replay is a separate diagnostic.

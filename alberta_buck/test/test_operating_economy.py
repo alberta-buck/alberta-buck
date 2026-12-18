@@ -21,6 +21,19 @@ def test_operating_settings_link_only_opening_debtors_investors_and_retirees():
     assert override.opening_usdc == 190_000_000_000
 
 
+def test_operating_settings_use_opening_household_equivalents():
+    households = population(dict(initial_debtors=2, initial_investors=3, initial_retirees=1,
+                                 opening_members=[
+                                     dict(id="family", label="Families", role="debtor", represented=40),
+                                     dict(id="saver", label="Savers", role="saver", represented=500),
+                                     dict(id="investor", label="Investors", role="investor", represented=20),
+                                 ]))
+    settings = operating_settings(dict(citizens_per_household=5), [households])
+    assert settings.initial_citizens == 330
+    assert settings.annual_micros == 15_000_000
+    assert settings.opening_usdc == 16_500_000_000
+
+
 def test_delayed_entrant_funding_is_cumulative():
     settings = operating_settings(dict(citizen_arrival_rate=365.25, operating_start_day=31), [])
     operating = OperatingEconomy(settings)

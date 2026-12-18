@@ -3,10 +3,9 @@
 // movements and Buck/Jubilee accounting remain the existing SDK's concern.
 import { parseEventLogs, zeroAddress } from "viem";
 import { TransactionReceiptPending, TransactionReverted } from "../session.js";
-import { firstPayday, fundGrowth, MONTH_DAYS, stage } from "./household-policy.js";
+import { DEFAULTS, firstPayday, fundGrowth, MONTH_DAYS, mortgagePayments, stage } from "./household-policy.js";
 const MAX = (1n << 256n) - 1n, DENOMINATOR = 365n * 1_000_000_000n;
 const DAY = 86400n, BANK = "0x000000000000000000000000000000000000dEaD";
-const MORTGAGE_INSTALLMENTS = 300n;
 const PHASES = ["income", "living", "insurance", "mortgage"];
 const min = (...xs) => xs.reduce((a, b) => a < b ? a : b);
 const money = (v) => {
@@ -16,13 +15,14 @@ const dayValue = (v) => {
   if (!Number.isSafeInteger(v) || v < 0) throw new Error("invalid external mortgage day");
 };
 
-export function mortgagePayment(principal, apr) {
+export function mortgagePayment(principal, apr, installments = DEFAULTS.mortgage_payments) {
+  const count = BigInt(mortgagePayments(installments));
   const rate = BigInt(Math.trunc(apr * 1e9));
-  if (!principal || !rate) return (principal + MORTGAGE_INSTALLMENTS - 1n) / MORTGAGE_INSTALLMENTS;
+  if (!principal || !rate) return (principal + count - 1n) / count;
   const scale = 10n ** 36n, daily = scale + rate * scale / DENOMINATOR;
   let period = scale, term = scale;
   for (let i = 0; i < MONTH_DAYS; i++) period = period * daily / scale;
-  for (let i = 0n; i < MORTGAGE_INSTALLMENTS; i++) term = term * period / scale;
+  for (let i = 0n; i < count; i++) term = term * period / scale;
   const divisor = scale * (term - scale);
   return (principal * (period - scale) * term + divisor - 1n) / divisor;
 }

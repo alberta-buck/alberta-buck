@@ -13,11 +13,14 @@ from buck_core.session import _txhex
 
 from alberta_buck.sim import experiment as expmod, household_policy as policy, identity as idmod
 from alberta_buck.sim.chain import Chain
-from alberta_buck.sim.credit_households import CreditHouseholdAgent, CreditSaverAgent, HouseholdInvestorAgent
+from alberta_buck.sim.credit_households import (
+    CreditHouseholdAgent, CreditSaverAgent, HouseholdInvestorAgent, HouseholdPopulationAgent,
+)
 from alberta_buck.sim.deploy import deploy
 from alberta_buck.sim.gauge import active_reserves
 from alberta_buck.sim.net_household import RefinancePlan
 from alberta_buck.sim.pyrevm_backend import PyrevmAnvil
+from alberta_buck.sim.runrecord import agent_records
 from alberta_buck.sim.scenario import ROUTING
 
 RAW = 10**6
@@ -55,6 +58,53 @@ def household_world(monkeypatch):
             agent.setup(d, scenario, rng)
             return agent
         yield d, scenario, make
+
+
+def test_named_opening_members_use_live_accounts_with_aggregate_money(household_world):
+    d, scenario, _ = household_world
+    scenario.experiment.agents["HouseholdPopulationAgent"] = dict(
+        population="community", initial_debtors=1, initial_savers=0, initial_investors=0, initial_retirees=1,
+        debtor_rate=0, saver_rate=0, investor_rate=0, lifecycle=True, young_age=[25, 25], mortgage_supply_share=.01,
+        home_k=200, ltv=.5, pay_day=15, premium_bp=25, premium_fixed_usd=100, decision_days=1,
+        opening_members=[
+            dict(id="older-debtors", label="Older debtors", role="debtor", represented=8, sale_day=20,
+                 settings=dict(age=64.99, home_k=100, cash_k=10, divest_rate=0, income_frac=.25)),
+            dict(id="savers", label="Savers", role="saver", represented=5, settings=dict(age=50, divest_rate=1)),
+            dict(id="investors", label="Investors", role="investor", represented=3,
+                 settings=dict(age=70, invest_cash_k=40, invest_income_k=4)),
+        ],
+    )
+    rng = idmod.seeded_rng(scenario.seed)
+    population = HouseholdPopulationAgent(0)
+    population.setup(d, scenario, rng)
+    agents, arbs, counters = [population], [], {}
+    population.day_start(d, scenario, 0, counters, agents, arbs, rng)
+    assert [a.member for a in arbs] == [
+        "community/debtor/named-older-debtors", "community/saver/named-savers",
+        "community/investor/named-investors", "community/debtor/0", "community/investor/r0",
+    ]
+    debtor, saver, investor, numbered, _ = arbs
+    assert debtor._face0 == 800_000 * RAW and debtor._mortgage0 == 400_000 * RAW
+    assert debtor.income_annual == 200_000 * RAW and debtor.premium_rate == 35
+    assert debtor.p["age"] == 64.99 and debtor.p["pay_day"] == 15 and debtor._divest_day == 20
+    assert saver._divest_day == policy.divest_day(scenario.seed, saver.member, 0, 1)
+    assert numbered.p["age"] == 25 and numbered.p["home_k"] < 200
+    assert len(debtor._token_ids) == 1
+    assert d.credit.functions.ownerOf(debtor._token_ids[0]).call() == debtor.address
+    assert d.credit.functions.creditInfo(debtor._token_ids[0]).call()[0] == debtor._face0
+    assert len({a.address for a in arbs}) == len(arbs)
+    assert investor.income_annual == 12_000 * RAW and not investor._token_ids
+    for a in arbs[:3]:
+        a.act(d, scenario, 0, 0, {})
+    assert debtor.hypo_cash == 80_000 * RAW and investor.hypo_cash == 120_000 * RAW
+    assert population.summary(0)["stages"] == dict(young=0, middle=2, retired=1)
+    assert population.summary(10)["stages"] == dict(young=0, middle=1, retired=2)
+    assert debtor.telemetry_static()["represented"] == 8
+    ledger = agent_records(dict(day=0, octl=[debtor.octl_state(d), numbered.octl_state(d)]))
+    assert {key: ledger[0][key] for key in ("label", "represented", "sale_day")} == {
+        "label": "Older debtors", "represented": 8, "sale_day": 20,
+    }
+    assert "represented" not in ledger[1]
 
 
 def test_primary_household_setup_and_per_facility_credit_marks(household_world):

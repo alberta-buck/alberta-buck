@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import math
+import re
 
 from alberta_buck.sim import carry
 
@@ -16,6 +17,8 @@ DEFAULTS                        = dict(
     # small loan (a car) is proportionally higher than a home's. One straight line in 1 / insured value:
     # premium_bp + premium_fixed_usd / value. 0 keeps the rate alone.
     premium_fixed_usd=0.,
+    # Remaining amortization at entry, independent of the interest-rate renewal term.
+    mortgage_payments=300,
     risk=[0., .01], switch_k=[1., 3.], penalty_months=3., term_months=60., renew_frac=[0., 1.],
     retire_disc=[.005, .03], issue_premium=[.005, .025], utilization=[.65, .85],
     buffer_k=10., max_impact_bp=[25., 100.], decision_days=[5., 20.], surplus_policy="adaptive",
@@ -65,7 +68,8 @@ ROLES                           = ("debtor", "saver", "investor")
 SUPPLY                          = ("debtor", "saver")   # drawn while the BUCK is dear; investors while it is cheap
 GROWTH                          = ("steady", "rising", "falling")
 POPULATION                      = dict(
-    initial_debtors=5, initial_savers=5, initial_investors=0, debtor_rate=3., saver_rate=3., investor_rate=0.,
+    opening_members=[], initial_debtors=5, initial_savers=5, initial_investors=0,
+    debtor_rate=3., saver_rate=3., investor_rate=0.,
     growth="steady", gain=50., gain_cap=4., signal_halflife_days=30., settle_days=7, max_members=2000,
     # Issuers arrive faster as K rises, by (1 - k_ref) / (1 - K): the BUCKs an insured dollar yields
     # grow without bound as K nears 1, so no rational household stays away.
@@ -120,7 +124,13 @@ def normal(seed, member, key, mean, sd, lo, hi):
     return min(hi, max(lo, mean + sd * (z - 6.)))
 
 
-def profile(seed, member, overrides=None):
+def mortgage_payments(value):
+    if type(value) not in (int, float) or not 1 <= value <= 1200 or int(value) != value:
+        raise ValueError("mortgage_payments must be a whole number from 1 to 1200")
+    return int(value)
+
+
+def profile(seed, member, overrides=None, *, represented=1):
     settings                    = DEFAULTS | (overrides or {})
     result                      = {}
     for key, value in settings.items():
@@ -173,6 +183,7 @@ def profile(seed, member, overrides=None):
         raise ValueError("invalid household budget fractions")
     if type(result["pay_day"]) not in (int, float) or not math.isfinite(result["pay_day"]) or not 0 <= result["pay_day"] < 30:
         raise ValueError("pay_day must be a day of the 30-day month, 0 to 29")
+    result["mortgage_payments"] = mortgage_payments(result["mortgage_payments"])
     result["pay_day"]            = int(result["pay_day"])
     result["decision_days"]      = max(1, int(result["decision_days"]))
     result["phase"]              = int(uniform(seed, member, "phase") * result["decision_days"])
@@ -181,6 +192,14 @@ def profile(seed, member, overrides=None):
     if result["mortgage_cap_k"] > 0 and result["role"] == "debtor" and result["ltv"] > 0:
         result["home_k"]         = min(result["home_k"], result["mortgage_cap_k"] / result["ltv"])
     result["premium_bp"]         = int(result["premium_bp"] + result["premium_fixed_usd"] * 10000 / (result["home_k"] * 1000))
+    if represented != 1:
+        # Scale resolved money once. Folding the premium first preserves the per-household rate,
+        # including its rounding at a whole basis point.
+        for key in ("home_k", "cash_k", "invest_cash_k", "invest_income_k", "buffer_k", "switch_k",
+                    "premium_fixed_usd"):
+            result[key] *= represented
+            if not math.isfinite(result[key]):
+                raise ValueError(f"invalid represented household amount: {key}")
     return result
 
 
@@ -190,12 +209,61 @@ def _count(value, key):
     return int(value)
 
 
+def opening_members(rows):
+    """Validate and normalize explicit opening cohorts in their configured order."""
+    if not isinstance(rows, list):
+        raise ValueError("opening_members must be a list")
+    members = []
+    ids = set()
+    for index, row in enumerate(rows):
+        field = f"opening_members[{index}]"
+        if not isinstance(row, dict):
+            raise ValueError(f"{field} must be an object")
+        unknown = row.keys() - {"id", "label", "role", "represented", "sale_day", "settings"}
+        if unknown:
+            raise ValueError(f"{field} has unknown fields: {sorted(unknown)}")
+        member_id = row.get("id")
+        if not isinstance(member_id, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", member_id):
+            raise ValueError(f"{field}.id must match [a-z][a-z0-9-]{{0,39}}")
+        if member_id in ids:
+            raise ValueError(f"duplicate opening_members id: {member_id}")
+        ids.add(member_id)
+        label = row.get("label")
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError(f"{field}.label must be a nonempty string")
+        role = row.get("role")
+        if role not in ROLES:
+            raise ValueError(f"{field}.role must be one of {ROLES}")
+        represented = row.get("represented", 1)
+        if (type(represented) not in (int, float) or not 1 <= represented <= 10_000
+                or represented != int(represented)):
+            raise ValueError(f"{field}.represented must be a whole number from 1 to 10000")
+        settings = row.get("settings", {})
+        if not isinstance(settings, dict):
+            raise ValueError(f"{field}.settings must be an object")
+        unknown = settings.keys() - (DEFAULTS.keys() - {"role"})
+        if unknown:
+            raise ValueError(f"{field} has unknown household settings: {sorted(unknown)}")
+        member = dict(id=member_id, label=label, role=role, represented=int(represented), settings=dict(settings))
+        if "sale_day" in row:
+            day = row["sale_day"]
+            if role == "investor":
+                raise ValueError(f"{field}.sale_day is only available to debtors and savers")
+            if type(day) not in (int, float) or not 1 <= day < 2**53 or day != int(day):
+                raise ValueError(f"{field}.sale_day must be a positive safe integer")
+            member["sale_day"] = int(day)
+        members.append(member)
+    return members
+
+
 def population(given):
     """The population's settings: those a world names, defaults for the rest.
 
     The older keys (initial, arrival_rate, saver_share) are read first when any is named: savers take
-    saver_share of the total and debtors the rest. Keys naming a role then override them.
+    saver_share of the total and debtors the rest. Keys naming a role then override them. Each named
+    opening member adds one agent to that roster, regardless of its represented household count.
     """
+    members                     = opening_members(given.get("opening_members", []))
     given                       = {k: v for k, v in given.items() if v is not None}
     result                      = dict(POPULATION)
     if any(k in given for k in LEGACY_POPULATION):
@@ -209,6 +277,7 @@ def population(given):
         result.update(initial_savers=savers, initial_debtors=initial - savers, saver_rate=rate * share,
                       debtor_rate=rate * (1 - share))
     result.update({k: given[k] for k in POPULATION if k in given})
+    result["opening_members"]   = members
     for role in ROLES:
         result[f"initial_{role}s"] = _count(float(result[f"initial_{role}s"]), f"initial_{role}s")
         result[f"{role}_rate"]  = float(result[f"{role}_rate"])
@@ -237,7 +306,7 @@ def population(given):
             or not math.isfinite(result["gain_cap"]) or result["gain_cap"] < 1
             or not math.isfinite(result["signal_halflife_days"]) or result["signal_halflife_days"] <= 0):
         raise ValueError("invalid household population rates, gain or averaging")
-    if result["max_members"] < sum(result[f"initial_{r}s"] for r in ROLES):
+    if result["max_members"] < len(members) + result["initial_retirees"] + sum(result[f"initial_{r}s"] for r in ROLES):
         raise ValueError("max_members is smaller than the opening population")
     return result
 

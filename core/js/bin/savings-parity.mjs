@@ -111,6 +111,7 @@ for (let i = 0; i < days; i++) {
     .filter((member) => member.ledger.at(-1)?.statement)
     .map((member) => [member.member, member.ledger.at(-1).statement.mortgage]));
   rows.push({ day: f.day, reference: f.refUsd, households, conventional_mortgages,
+    operating_economy: f.operating_economy ?? null,
     basket_lending: f.basket_lending ?? null,
     money: { k: f.buckK, basket_value: f.basketVal, supply: f.supply,
       share_price: f.sv.sp, basket_lien: f.sv.L } });
@@ -119,6 +120,7 @@ for (let i = 0; i < days; i++) {
     for (const member of world.pop.members) {
       const ledger = member.ledger.at(-1);
       if (ledger?.day === f.day) agents.push({ member: member.member, role: member.p.role,
+        ...(member.label ? { label: member.label, represented: member.represented, sale_day: member.divestDay } : {}),
         drawn: ledger.drawn, limit: ledger.limit, basket: ledger.basket, basket_mark: ledger.basketMark,
         cash: ledger.banked, mortgage: ledger.mortgageOwing, nw: ledger.nw, nw_buck: ledger.nwBuck,
         hypo: ledger.hypo, held_buck: ledger.held, action: ledger.action, error: member.lastError,

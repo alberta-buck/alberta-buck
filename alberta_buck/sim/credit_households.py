@@ -29,7 +29,8 @@ class CreditHouseholdAgent(_HouseholdAccounts):
         overrides               = {k: spec(scenario, cls, k, v) for k, v in policy.DEFAULTS.items()}
         overrides.update(getattr(self, "settings", {}))
         self.member             = getattr(self, "member", str(self.idx))
-        self.p                  = policy.profile(scenario.seed, self.member, overrides)
+        self.p                  = policy.profile(scenario.seed, self.member, overrides,
+                                                represented=getattr(self, "represented", 1))
         p                       = self.p
         self.arrive_day         = getattr(self, "arrive_day", int(spec(scenario, cls, "arrive_day", 0)))
         self._last_day          = self.arrive_day
@@ -60,7 +61,7 @@ class CreditHouseholdAgent(_HouseholdAccounts):
         self.income_annual      = (int(p["invest_income_k"] * 1000 * PARITY) if self.investor
                                    else int(self._face0 * p["income_frac"]))
         self.apr                = p["apr"]
-        self.payment            = mortgage_payment(self.mortgage, self.apr)
+        self.payment            = mortgage_payment(self.mortgage, self.apr, p["mortgage_payments"])
         self.premium_rate       = p["premium_bp"]
         self.cash_buffer        = 0 if self.investor else int(p["buffer_k"] * 1000 * PARITY)
         self._exit_day          = self.arrive_day + int(365 * p["hold_years"]) if self.investor else None
@@ -77,8 +78,9 @@ class CreditHouseholdAgent(_HouseholdAccounts):
         self.hypo_fund          = 0
         self._next_drawdown     = None                  # the next day a retired investor draws its month
         self._drawdown_to_sell  = 0                     # BUCK a month's redemption paid, still to sell
-        self._divest_day        = (None if self.investor
-                                   else policy.divest_day(scenario.seed, self.member, self.arrive_day, p["divest_rate"]))
+        self._divest_day        = getattr(self, "sale_day", None)
+        if self._divest_day is None and not self.investor:
+            self._divest_day    = policy.divest_day(scenario.seed, self.member, self.arrive_day, p["divest_rate"])
         self._wallet            = None                  # the BUCK working balance, apart from the lien
         self._net_repayment_reserve = None              # pre-buyback balance while acquired BUCK waits
         self._net_repayment_target = None               # remaining principal of the original buyback
@@ -2124,7 +2126,12 @@ class CreditHouseholdAgent(_HouseholdAccounts):
 
     def telemetry_static(self):
         return self.p | dict(member=self.member, arrive_day=self.arrive_day, face=self._face0,
-                             mortgage0=self._mortgage0)
+                             mortgage0=self._mortgage0) | self._opening_metadata()
+
+    def _opening_metadata(self):
+        if hasattr(self, "label"):
+            return dict(label=self.label, represented=self.represented, sale_day=self._divest_day)
+        return {}
 
     def octl_state(self, d):
         arrears                 = self.living_arrears + self.premium_arrears
@@ -2173,6 +2180,7 @@ class CreditHouseholdAgent(_HouseholdAccounts):
                   income_total=self.income_total, living_paid=self.living_paid, hypo_living=self.hypo_living,
                   decision=self._last_verdict, error=self.last_error, arrive_day=self.arrive_day)
         st.update(self.exit_state())
+        st.update(self._opening_metadata())
         if self.lifecycle:
             # Its age and stage on the day of its books (the calendar's day), and its external fund.
             day                 = getattr(self, "_last_day", self.arrive_day)
@@ -2259,15 +2267,17 @@ class HouseholdPopulationAgent(Agent):
     It stays in the cast. Each morning (day_start, called by the loop before any agent acts) it reads
     the basket's price in BUCKs, advances each role's arrival intensity (household_policy.arrivals_step)
     and adds the households that arrive to the world's own lists, where they act like any other agent.
-    Members are named <population>/<role>/<k>; their draws are keyed by that name alone.
+    Members are named <population>/<role>/<k> or <population>/<role>/named-<id>;
+    their draws are keyed by that name alone.
     """
     is_eoa                      = False
 
     def setup(self, d, scenario, rng):
         cls                     = type(self).__name__
         self.population         = str(spec(scenario, cls, "population", 0))
-        self.pop                = policy.population({k: spec(scenario, cls, k, None)
-                                                     for k in (*policy.POPULATION, *policy.LEGACY_POPULATION)})
+        settings                = {k: spec(scenario, cls, k, [] if k == "opening_members" else None)
+                                   for k in (*policy.POPULATION, *policy.LEGACY_POPULATION)}
+        self.pop                = policy.population(settings)
         self.settings           = {k: spec(scenario, cls, k, v) for k, v in policy.DEFAULTS.items()}
         self.state              = policy.arrival_state(scenario.seed, self.population)
         self.members            = []
@@ -2318,6 +2328,9 @@ class HouseholdPopulationAgent(Agent):
         self._restore           = [r for r in self._restore if r[0] > day]
         if not self._opened:
             self._opened        = True
+            for member in self.pop["opening_members"]:
+                self._add_member(d, scenario, rng, agents, arbs, member["role"], f"named-{member['id']}",
+                                 day, member["settings"], opening=member)
             for role in policy.ROLES:
                 for k in range(self.pop[f"initial_{role}s"]):
                     self._arrive(d, scenario, rng, agents, arbs, role, k, day)
@@ -2335,8 +2348,8 @@ class HouseholdPopulationAgent(Agent):
             k_now               = None  # an unreadable K leaves the issuers' pace at its reference
         pop                     = self.pop
         if pop["young_rate"]:
-            # Young families arrive at young_rate a year per member present, on top of the debtor rate.
-            present             = sum(1 for a in self.members if a._started and not a.exited)
+            # Young families arrive at young_rate a year per household present, on top of the debtor rate.
+            present             = sum(getattr(a, "represented", 1) for a in self.members if a._started and not a.exited)
             pop                 = pop | {"debtor_rate": pop["debtor_rate"] + pop["young_rate"] * present}
         for role, k in policy.arrivals_step(self.state, scenario.seed, self.population, day, scenario.days,
                                             bvib, k_now, pop):
@@ -2344,16 +2357,24 @@ class HouseholdPopulationAgent(Agent):
         ctr["pop"]              = self.summary(day)
 
     def _arrive(self, d, scenario, rng, agents, arbs, role, k, day, stage=None):
+        self._add_member(d, scenario, rng, agents, arbs, role, k, day, self._lifecycle_settings(d, role, stage))
+
+    def _add_member(self, d, scenario, rng, agents, arbs, role, k, day, settings, *, opening=None):
         if len(self.members) >= self.pop["max_members"]:
             raise ValueError("household arrivals exceed max_members; raise the bound or lower the rates")
         agent                   = ROLE_CLASSES[role](max(a.idx for a in agents) + 1)
-        agent.settings          = self.settings | {"role": role} | self._lifecycle_settings(d, role, stage)
+        agent.settings          = self.settings | settings | {"role": role}
         agent.member            = f"{self.population}/{role}/{k}"
         agent.arrive_day        = day
+        if opening is not None:
+            agent.label         = opening["label"]
+            agent.represented   = opening["represented"]
+            agent.sale_day      = opening.get("sale_day")
         agent.setup(d, scenario, rng)
         agents.append(agent)
         arbs.append(agent)
         self.members.append(agent)
+        return agent.member
 
     def _lifecycle_settings(self, d, role, stage):
         """A new member's age by its stage, a retiree's savings, and a young family's mortgage cap."""
@@ -2377,18 +2398,8 @@ class HouseholdPopulationAgent(Agent):
         unknown                 = set(overrides or {}) - set(policy.DEFAULTS) - {"role"}
         if unknown:
             raise ValueError(f"unknown household settings: {sorted(unknown)}")
-        if len(self.members) >= self.pop["max_members"]:
-            raise ValueError("household arrivals exceed max_members; raise the bound or lower the rates")
         k                       = sum(1 for a in self.members if a.member.startswith(f"{self.population}/{role}/op"))
-        agent                   = ROLE_CLASSES[role](max(a.idx for a in agents) + 1)
-        agent.settings          = self.settings | dict(overrides or {}) | {"role": role}
-        agent.member            = f"{self.population}/{role}/op{k}"
-        agent.arrive_day        = day
-        agent.setup(d, scenario, rng)                   # draws and validates its settings; may refuse
-        agents.append(agent)
-        arbs.append(agent)
-        self.members.append(agent)
-        return agent.member
+        return self._add_member(d, scenario, rng, agents, arbs, role, f"op{k}", day, dict(overrides or {}))
 
     def summary(self, day=None):
         s                       = self.state
@@ -2399,12 +2410,17 @@ class HouseholdPopulationAgent(Agent):
             out[role]           = dict(arrived=len(mine), active=sum(a._started and not a.exited for a in mine),
                                        exited=sum(a.exited for a in mine))
         if self.pop["lifecycle"]:
-            # Present members by life stage on their last mark (young families are the debtors).
+            # Named members age through the stages. Numbered members retain their role-based groups.
             out["stages"]       = stages = dict(young=0, middle=0, retired=0)
             for a in self.members:
                 if a._started and not a.exited:
-                    life        = policy.stage(a.p, a.arrive_day, day) if day is not None else None
-                    st          = "young" if a.p["role"] == "debtor" else (
-                        "retired" if a.lifecycle and a.investor and life == "retired" else "middle")
+                    if hasattr(a, "label") and a.lifecycle:
+                        age     = policy.age_on(a.p, a.arrive_day, day if day is not None else a._last_day)
+                        st      = ("retired" if age >= a.p["retire_age"] else
+                                   "young" if age < self.pop["middle_age"][0] else "middle")
+                    else:
+                        life    = policy.stage(a.p, a.arrive_day, day) if day is not None else None
+                        st      = "young" if a.p["role"] == "debtor" else (
+                            "retired" if a.lifecycle and a.investor and life == "retired" else "middle")
                     stages[st] += 1
         return out

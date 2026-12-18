@@ -18,6 +18,8 @@ export const DEFAULTS = {
   pension_frac: .2,
   // A debtor's mortgage at most this ($k; 0: no cap), its home scaled down to fit at its loan-to-value.
   mortgage_cap_k: 0,
+  // Remaining amortization at entry, independent of the interest-rate renewal term.
+  mortgage_payments: 300,
   risk: [0, .01], switch_k: [1, 3], penalty_months: 3, term_months: 60, renew_frac: [0, 1],
   retire_disc: [.005, .03], issue_premium: [.005, .025], utilization: [.65, .85],
   buffer_k: 10, max_impact_bp: [25, 100], decision_days: [5, 20], surplus_policy: "adaptive",
@@ -59,6 +61,7 @@ export const POPULATION = {
   // mortgage_supply_share of the BUCK supply (at least mortgage_floor_k).
   lifecycle: false, young_age: [25, 40], middle_age: [40, 64], retired_age: [65, 85], initial_retirees: 0,
   retiree_cash_k: [100, 500], young_rate: 0, mortgage_supply_share: 0, mortgage_floor_k: 10,
+  opening_members: [],
 };
 // Older settings, still accepted when no role is named: a total split between savers and debtors.
 export const LEGACY_POPULATION = { initial: 10, arrival_rate: 6, saver_share: .5 };
@@ -185,7 +188,14 @@ export function normal(seed, member, key, mean, sd, lo, hi) {
   return Math.min(hi, Math.max(lo, mean + sd * (z - 6)));
 }
 
-export function profile(seed, member, overrides = {}) {
+export function mortgagePayments(value) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 1200) {
+    throw new Error("mortgage_payments must be a whole number from 1 to 1200");
+  }
+  return value;
+}
+
+export function profile(seed, member, overrides = {}, represented = 1) {
   const p = {};
   for (const [key, setting] of Object.entries({ ...DEFAULTS, ...overrides })) {
     let value = setting;
@@ -222,6 +232,7 @@ export function profile(seed, member, overrides = {}) {
   }
   p.asset_count = p.role === "investor" ? 0 : p.asset_count;
   if (!Number.isFinite(p.pay_day) || p.pay_day < 0 || p.pay_day >= 30) throw new Error("pay_day must be a day of the 30-day month, 0 to 29");
+  mortgagePayments(p.mortgage_payments);
   p.pay_day = Math.trunc(p.pay_day);
   if (!(p.retire_disc >= 0 && p.retire_disc < 1 && p.issue_premium >= 0 && Number.isFinite(p.bvib_tolerance)
       && p.bvib_tolerance >= 0 && p.bvib_tolerance < 1)) throw new Error("invalid household price thresholds");
@@ -241,6 +252,13 @@ export function profile(seed, member, overrides = {}) {
   }
   if (p.mortgage_cap_k > 0 && p.role === "debtor" && p.ltv > 0) p.home_k = Math.min(p.home_k, p.mortgage_cap_k / p.ltv);
   p.premium_bp = Math.trunc(p.premium_bp + p.premium_fixed_usd * 10000 / (p.home_k * 1000));
+  // The fixed premium and its insured face scale together, leaving the folded rate unchanged.
+  if (represented !== 1) {
+    for (const key of ["home_k", "cash_k", "invest_cash_k", "invest_income_k", "buffer_k", "switch_k", "premium_fixed_usd"]) {
+      p[key] *= represented;
+      if (!Number.isFinite(p[key])) throw new Error(`invalid grouped household parameter: ${key}`);
+    }
+  }
   return p;
 }
 
@@ -249,9 +267,43 @@ const count = (value, key) => {
   return value;
 };
 
+const OPENING_MEMBER_KEYS = ["id", "label", "role", "represented", "sale_day", "settings"];
+const isRecord = (value) => value !== null && typeof value === "object"
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+function openingMembers(rows) {
+  if (!Array.isArray(rows)) throw new Error("opening_members must be a list");
+  const ids = new Set();
+  return Array.from(rows, (row, index) => {
+    const path = `opening_members[${index}]`;
+    if (!isRecord(row) || Object.keys(row).some((key) => !OPENING_MEMBER_KEYS.includes(key))) {
+      throw new Error(`${path} must be a record with supported fields`);
+    }
+    const { id, label, role, represented = 1, sale_day, settings = {} } = row;
+    if (typeof id !== "string" || !/^[a-z][a-z0-9-]{0,39}$/.test(id)) {
+      throw new Error(`${path}.id must start with a lowercase letter and contain at most 40 lowercase letters, digits or hyphens`);
+    }
+    if (ids.has(id)) throw new Error(`duplicate opening_members id: ${id}`);
+    ids.add(id);
+    if (typeof label !== "string" || !label.trim()) throw new Error(`${path}.label must be a nonempty string`);
+    if (!ROLES.includes(role)) throw new Error(`${path}.role must be one of ${ROLES}`);
+    if (!Number.isSafeInteger(represented) || represented < 1 || represented > 10000) {
+      throw new Error(`${path}.represented must be a whole number from 1 to 10000`);
+    }
+    if (sale_day !== undefined && (!Number.isSafeInteger(sale_day) || sale_day <= 0 || role === "investor")) {
+      throw new Error(`${path}.sale_day must be a positive simulation day for a debtor or saver`);
+    }
+    if (!isRecord(settings)) throw new Error(`${path}.settings must be a record`);
+    const unknown = Object.keys(settings).filter((key) => key === "role" || !Object.hasOwn(DEFAULTS, key));
+    if (unknown.length) throw new Error(`unknown household settings in ${path}: ${unknown.join(", ")}`);
+    return { ...row, represented, settings: { ...settings } };
+  });
+}
+
 // The population's settings: those a world names, defaults for the rest. The older keys (initial,
 // arrival_rate, saver_share) are read first when any is named; keys naming a role then override them.
-export function population(given = {}) {
+export function population(given = {}, { featured = false } = {}) {
+  const opening = given.opening_members === undefined ? POPULATION.opening_members : given.opening_members;
   given = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined && v !== null));
   const p = { ...POPULATION };
   if (Object.keys(LEGACY_POPULATION).some((k) => k in given)) {
@@ -285,13 +337,15 @@ export function population(given = {}) {
   }
   p.settle_days = count(Number(p.settle_days), "settle_days");
   p.max_members = count(Number(p.max_members), "max_members");
+  p.opening_members = openingMembers(opening);
   if (!GROWTH.includes(p.growth)) throw new Error(`growth must be one of ${GROWTH}`);
   if (!ROLES.every((r) => Number.isFinite(p[`${r}_rate`]) && p[`${r}_rate`] >= 0)
     || !(Number.isFinite(p.gain) && p.gain >= 0) || !(Number.isFinite(p.gain_cap) && p.gain_cap >= 1)
     || !(Number.isFinite(p.signal_halflife_days) && p.signal_halflife_days > 0)) {
     throw new Error("invalid household population rates, gain or averaging");
   }
-  if (p.max_members < ROLES.reduce((s, r) => s + p[`initial_${r}s`], 0)) throw new Error("max_members is smaller than the opening population");
+  const openingCount = ROLES.reduce((s, r) => s + p[`initial_${r}s`], p.initial_retirees + p.opening_members.length + Number(featured));
+  if (p.max_members < openingCount) throw new Error("max_members is smaller than the opening population");
   return p;
 }
 

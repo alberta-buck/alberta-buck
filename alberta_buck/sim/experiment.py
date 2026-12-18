@@ -346,6 +346,17 @@ def load(path: str | Path | None = None, sets: list[str] | None = None
     merged = _deep_merge(DEFAULTS, cfg)
     for expr in (sets or []):
         _apply_set(merged, expr)
+    # Expand once so the archive contains the actual roster. Replaying its
+    # resolved TOML must not depend on a later revision of the preset.
+    community = merged["scenario"].pop("community", None)
+    if community is not None:
+        if community != "mature":
+            raise ValueError("unknown scenario.community (expected mature)")
+        preset = Path(__file__).with_name("experiments") / "mature-community.json"
+        merged = _deep_merge(merged, json.loads(preset.read_text()))
+        for expr in (sets or []):
+            _apply_set(merged, expr)
+        merged["scenario"].pop("community", None)
     if not path and not merged.get("name"):
         merged["name"] = "cli"
     return Experiment(merged, source=src)
