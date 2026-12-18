@@ -4025,3 +4025,15 @@ writes JSON lines. =buck-mix-review.py= reads the six guarded archives.
   discount duration, stress exits and time to release. Require a
   multi-year budget check through the known day-938 failure before
   promoting defaults or ranking basket ROI in a replacement campaign.
+
+*** Sandbox display verification
+
+=ba7fb7e3= and =eb70785a= aligned the operating economy, wallet,
+receipt and household position amounts and units. The build and three
+local Chromium tests passed, including 1280 and 390 pixel views,
+balance-sheet agreement, save, redeem and shocks. Two remote simulation
+tests passed the receipt display check, then refused the day-4
+redemption with the message mapped to =Underwater()=. Isolate the
+reverting branch and inspect the low equity mark and burn proceeds
+before attributing it to liquidity. The UI changes leave redemption
+logic untouched. No simulation defaults changed.
