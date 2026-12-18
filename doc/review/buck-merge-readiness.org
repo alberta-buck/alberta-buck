@@ -3832,3 +3832,196 @@ common dates, including realized cash exits, treasury holdback,
 remaining debt, slippage refusals, incremental keeper gas, drawdowns,
 parity and direct recipe performance. The timed settings are still
 experimental. Historical net returns are pending.
+
+** December 17 operating demand and household debt review
+
+In the browser's default historical world (seed 41404, standard upkeep,
+four ticks/day), the first close has three debtors including the custom
+household, two credit-eligible savers and six investors. The opening
+households have $482,390 of starting cash and $1,512,673 of mortgages.
+The mortgages are external dollar debt. There is no drawn household BUCK
+principal at this close. The liquidity provider alone issues 18 million
+BUCK for market infrastructure. Total first-close supply is 67.65 million.
+
+The 90 citizens and seven firms share $4,500. Their combined operating
+wallets hold 916 BUCK and $3,577 USDC. Increasing the headcount alone
+at fixed aggregate capital leaves the spending rule unchanged. Each
+$50 of funding sets 37.50 BUCK of annual wages and 33.75 BUCK of
+annual spending, about nine cents per person per day at par. The
+14-day and 45-day citizen targets therefore total only 5.46 BUCK
+per person. The firms aim to hold 21/35/56 days of payroll and invoices.
+These targets also scale with opening and entrant capital. Arrivals
+use the base investor and debtor rates, while actual household arrivals
+respond to market conditions. Detailed household wages enter as USDC
+and the calendar pays living expenses to BANK. These transactions bypass
+the firms in the citizen model.
+
+*** A structural shortfall in payroll
+
+In both =operating-economy.js= and the Python operating agent, every
+firm sends half its payroll to the next cohort as supplier payments.
+With full spending, the following are annual planned BUCK flows per
+100 units of unchanged funding before trading costs and demurrage.
+
+| Firm group | Sales | Invoices in | Wages | Invoices out | Net |
+|------------+-------+-------------+-------+--------------+-----|
+| Small      |  36.0 |         5.0 |  40.0 |         20.0 | -19 |
+| Medium     |  22.5 |        20.0 |  25.0 |         12.5 |  +5 |
+| Large      |   9.0 |        12.5 |  10.0 |          5.0 | +6.5 |
+| Total      |  67.5 |        37.5 |  75.0 |         37.5 | -7.5 |
+
+Net saving by citizens drains the sector even with balanced trade among
+firms. The unequal supplier loop concentrates the drain. Firms cannot
+spend another firm's USDC. The aggregate bank balance masks this.
+
+Read =build/sim/protected-basket-20261216-guarded6/runs/futures-*/frames.jsonl=
+through common day 1440. All six first exceed one BUCK of overdue wages
+on day 931 (41405) or 938 (41404). On day 1440 the community has 1,778
+citizens, 73.1–73.3k liquid BUCK (0.295–0.307% of supply), $341.6–342.6k
+banked and 52.2–52.6k BUCK overdue. Mid-term savings cover 24.4–24.6
+days against 45 targeted. Planned spending still clears. In 41404 core
+the small firms hold 2,400 BUCK against roughly 17,050 targeted before
+arrears, medium and large 21,834 and 13,770. Record each firm's USDC,
+receivables, invoices paid and missed, and overdue wages to localize
+the shortage directly. The current frame reports only aggregate arrears.
+
+On closes 30–1440, basket value in BUCK exceeds one on 82–91% of
+dates, consistent with BUCK cheap against the basket. This measure
+cannot identify executable net discounts at household decision time.
+Day 1440 has 343–377 active investors vs 15–18 debtors and 19–21 savers.
+The household principal stock falls on 88–252 days across these arms.
+Net daily changes combine new draws and reductions, including exits.
+Compact records cannot separate market buybacks from receipt redemptions.
+
+*** When do asset owners buy back BUCK?
+
+The local opening cohort has four owners with a 0.10/year sale hazard.
+The featured household never sells automatically. With the default seed
+the two other debtors plan to sell on days 5527 and 3264. The savers
+sell on days 1632 and 6270. Only one original owner is due to sell in
+five years. Arrivals can also sell. Even in the larger protected-core
+campaign, through day 1440 only three debtors and savers combined had
+exited per 41404 arm versus 18 per 41405 arm. Some may have no lien.
+The sale date is independent of price. The current exit credits an
+external sale at insured face, pays bills and any conventional mortgage,
+collects savings and buys any remaining BUCK shortfall in bounded daily
+trades before releasing coverage. The working wallet can actually sell
+BUCK for USDC first. Check whether transferring its spendable BUCK
+directly to the lien owner could avoid a sale and repurchase.
+
+The separate voluntary paydown rule in =netSurplusPurchase= already
+rises steeply. For a discount d on the marginal net quote and a household
+threshold r, it targets min(1, 0.01 × (2^(max(0,d-r)/0.005) - 1)) of
+principal per decision. On the first 32 default four-tick closes,
+1,339,370 BUCK of household principal was still drawn and 2,005 had
+been retired. The three indebted households had just $2,685 in total
+above their individual $10k floors. All three are mortgage debtors.
+
+Apply the actual rule to the day 31 books, holding each balance fixed.
+Assume $1 fair value, simultaneous decisions and no other cash needs.
+The right column is the most these households would spend in USDC at
+that flat net price before impact limits, reserve protection, minimum
+trade size and the preference for redeeming automatic basket receipts.
+
+| Net discount | Intended principal retirement (BUCK) | Potential market spend (USDC) |
+|--------------+--------------------------------------+-------------------------------|
+|           1% |                                    0 |                             0 |
+|         1.5% |                                4,387 |                         1,509 |
+|           2% |                               18,926 |                         2,513 |
+|           3% |                              108,686 |                         2,685 |
+|           5% |                            1,104,265 |                         2,685 |
+
+One-tick diagnostic worlds used 32 closes from 2020-09-01 with seed
+41404 and standard upkeep. At the normal thresholds one world retired
+19,432 BUCK by receipt redemption alone. At a flat 25 bp threshold
+six purchase plans accounted for about 27,880 BUCK retired and a
+redemption for 5,112. With five-day decisions as well, nine purchase
+plans and nine redemption plans retired 56,847 in total. Funding the
+community with $4.5M instead of $4,500 brought its day 31 liquid stock
+to 1,003,402 BUCK, and left $3.77M in USDC. These are mechanism checks.
+A repeat with the same seed showed different intra-run fills. Decision
+cadence changes other behavior too. No causal ranking follows from
+single paths. Do not adopt the 25 bp setting on this evidence.
+
+On the premium side =investmentWant= values accessible issuance against
+a possible market sale, but the mortgage-free investment path actually
+deposits the proceeds in the basket. Distinguish this from a mortgage
+refinance export. Credit limits, insurance costs, activation, pool depth
+and the future cost of retiring a lien bound effective issuance.
+
+*** Reconcile the USDC demand before tuning K
+
+A separate instrumented one-tick repeat at normal settings summed
+confirmed transactions over the same 32 closes. The total matches
+the member cash ledgers. Sales peaked at $625,493 over days 9–15.
+Peak single-day exports were $92,607.
+
+| Source or use                                     | USDC |
+|---------------------------------------------------+------|
+| Mortgage BUCK sales, proceeds                      | 1,145,662 |
+| Of which paid as refinance principal to the bank  | 1,139,773 |
+| Investors buying BUCK                             |   253,023 |
+| Other household purchases including reserve buys  |   136,928 |
+| Net operating purchases                           |     1,022 |
+| Net sale proceeds after the above purchases       |   754,690 |
+
+The last line is the flow left to pools and other participants. It is
+neither a failed settlement nor an amount the simulated households
+must be forced to buy. Reserve accumulation supplies a one-time bid.
+Repeated payroll and spending can reuse the same money. Ongoing
+conversion requires new saving, new adoption, outside sales or lien
+settlements with genuine external purchasing power.
+
+For scale, the Federal Reserve's 2025 Q4 financial accounts reported
+$5.93T in checkable deposits and currency and $9.21T in time and
+savings deposits for [[https://www.federalreserve.gov/releases/z1/20260319/html/l101.htm][households and nonprofits]], plus $2.79T and $1.94T
+respectively for [[https://www.federalreserve.gov/releases/z1/20260319/html/l102.htm][nonfinancial businesses]]. These include interest-bearing
+products. Use them to identify balance-sheet categories, not to assign
+a deposit share to demurraging BUCK.
+
+An illustrative annual income of $37,500 and 90% spending produces
+$1,295 of 14-day household cash, $4,161 of 45-day mid-term reserves
+and $4,675 in associated business reserves per represented person.
+At 25% BUCK adoption this is $228k of opening demand for 90 citizens
+and about $203k/year from 80 new citizens at par. Even at 100% adoption
+($912k) accumulated over 90 days, the observed household flows would
+leave a peak $460k to other buyers. This is arithmetic at fixed volume
+and price. The $37,500 is an experiment assumption. Test lower adoption
+and lower funding alongside it. Do not give each participant $50k of
+capital merely to obtain that wage in the current model.
+
+Local evidence lives under =build/sim/savings-demand-20261217/=.
+From the repository root run =node build/sim/savings-demand-20261217/discount.mjs=
+and =python3 build/sim/savings-demand-20261217/flows.py=. The repeat
+uses =probe.mjs '{"scenario.ticks_per_day":1}' 32= under Node and
+writes JSON lines. =buck-mix-review.py= reads the six guarded archives.
+
+*** Next experiment in priority order
+
+- [ ] Reconcile separate daily flows in both runtimes. Sum export USDC,
+  reserve buys, external mortgage principal paid, voluntary and exit
+  buybacks, direct repayment from existing BUCK and redeemed receipts,
+  failed quotes and remaining eligible cash. Track each firm's USDC,
+  payroll due, supplier bills and realized receipts. Preserve these
+  small daily totals even when full agent logs are disabled.
+- [ ] Separate wage scale from opening working capital and from the
+  fraction of spending and reserves in BUCK. Route participating
+  detailed households' actual purchases to vendors, replacing the
+  corresponding external settlement. Avoid double-counting wages or
+  sales. Give firms balanced supplier flows and a separately funded
+  external customer sector. Stress the loss of those sales. Savings
+  must reconcile to another sector's financing or asset drawdown.
+- [ ] Test a staggered opening population with existing insured liens
+  and matched opening BUCK holders. Introduce a sale preparation window
+  for owners with real planned sales. Accumulate BUCK early at a
+  discount with spare cash, then settle the residual at closing against
+  sale proceeds. Compare with the fixed exit rule. On the premium side
+  test funded purchasers of outside assets, accounting for the actual
+  BUCK sold, acquired asset and future lien. Never synthesize a trade
+  from the parity gap alone.
+- [ ] Evaluate zero, partial and full adoption at fixed real incomes,
+  staggered refinancing and synchronized refinancing. Reconcile cash
+  and debt, missed payroll and spending, reserve days, market depth,
+  discount duration, stress exits and time to release. Require a
+  multi-year budget check through the known day-938 failure before
+  promoting defaults or ranking basket ROI in a replacement campaign.
