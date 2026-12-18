@@ -133,6 +133,23 @@ test("settings fund a local citizen and business economy", { skip, timeout: 360_
   await economy.getByText("Citizen mid-term savings target", { exact: true }).waitFor();
   await economy.getByText("USDC spent buying BUCK").waitFor();
   await economy.getByText("Payroll", { exact: true }).waitFor();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const rows = await economy.locator("dd").evaluateAll((cells) => cells.map((cell) => {
+      const value = cell.querySelector(".num"), unit = cell.querySelector(".unit");
+      return { value: value.textContent, unit: unit.textContent,
+        right: value.getBoundingClientRect().right, left: unit.getBoundingClientRect().left,
+        alignment: getComputedStyle(unit).textAlign };
+    }));
+    assert.ok(rows.some((r) => r.value === "450,000.000000" && r.unit === "USDC"));
+    assert.ok(rows.some((r) => r.unit === "BUCK"));
+    for (const row of rows) {
+      assert.match(row.value, /^(?:–|-?[\d,]+\.\d{6})$/);
+      assert.equal(row.alignment, "left");
+      assert.ok(row.left > row.right);
+      assert.ok(Math.abs(row.right - rows[0].right) < 1 && Math.abs(row.left - rows[0].left) < 1);
+    }
+  }
   await economy.getByText("Business groups", { exact: true }).click();
   await economy.getByRole("rowheader", { name: "Small businesses" }).waitFor();
   const frame = await page.evaluate(() => globalThis.savings.rows.at(-1).operatingEconomy);

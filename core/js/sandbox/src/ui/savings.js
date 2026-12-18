@@ -317,7 +317,7 @@ export function mountSavings(ctx) {
   const operatingBalances = h("dl", { class: "kv" });
   const operatingFlows = h("dl", { class: "kv" });
   const businessRows = h("tbody");
-  const operatingCard = h("section", { class: "card", hidden: true, "aria-labelledby": "operating-economy-title" },
+  const operatingCard = h("section", { class: "card operating-economy", hidden: true, "aria-labelledby": "operating-economy-title" },
     h("h3", { id: "operating-economy-title" }, "Citizen and business economy"),
     operatingPopulation,
     h("h4", {}, "Operating balances"), operatingBalances,
@@ -325,7 +325,7 @@ export function mountSavings(ctx) {
     h("details", {}, h("summary", {}, "Business groups"),
       h("div", { class: "table-wrap" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Group", "Businesses", "BUCK held", "Reserve target (days)"]
-          .map((label) => h("th", { scope: "col" }, label)))),
+          .map((label, i) => h("th", { scope: "col", class: i ? "r" : "" }, label)))),
         businessRows))));
   // How a saving works on the world's basket (the equity basket; the pro-rata one is retired).
   const HOW = {
@@ -1101,46 +1101,51 @@ export function mountSavings(ctx) {
     drawWallet();
   }
 
+  const currency = (raw) => amount(BigInt(raw));
+  const quantity = new Intl.NumberFormat("en-US", { minimumFractionDigits: 6, maximumFractionDigits: 6 }).format;
+
   function drawOperatingEconomy(economy) {
     operatingCard.hidden = !economy;
     if (!economy) return;
     const count = (value) => Number(value).toLocaleString("en-US");
     operatingPopulation.textContent = `${count(economy.citizens)} citizens and `
       + `${count(economy.businesses)} businesses represented by shared wallets.`;
-    const entries = (fields) => fields.flatMap(([label, key, format]) =>
-      [h("dt", {}, label), h("dd", {}, economy[key] == null ? "–" : format(economy[key]))]);
+    const entries = (fields) => fields.flatMap(([label, key, unit, format = currency]) =>
+      [h("dt", {}, label), h("dd", {}, h("span", { class: "money" },
+        h("span", { class: "num" }, economy[key] == null ? "–" : format(economy[key])),
+        h("span", { class: "unit" }, unit)))]);
     fill(operatingBalances, entries([
-      ["Opening citizens", "initial_citizens", count],
-      ["Citizens added", "arrived_citizens", count],
-      ["Opening capital", "opening_usdc", usdAmount],
-      ["Capital from new citizens", "entrant_usdc", usdAmount],
-      ["Citizen short-term spending", "citizen_short_buck", buckAmount],
-      ["Citizen short-term spending target", "citizen_short_target_buck", buckAmount],
-      ["Citizen mid-term savings", "citizen_mid_buck", buckAmount],
-      ["Citizen mid-term savings target", "citizen_mid_target_buck", buckAmount],
-      ["Mid-term savings shortfall", "citizen_mid_shortfall_buck", buckAmount],
-      ["Days of spending in mid-term savings", "citizen_mid_days_of_spending", count],
-      ["Business BUCK", "business_buck", buckAmount],
-      ["USDC reserves", "banked_usdc", usdAmount],
-      ["BUCK awaiting deposit", "pending_savings_buck", buckAmount],
+      ["Opening citizens", "initial_citizens", "citizens", quantity],
+      ["Citizens added", "arrived_citizens", "citizens", quantity],
+      ["Opening capital", "opening_usdc", "USDC"],
+      ["Capital from new citizens", "entrant_usdc", "USDC"],
+      ["Citizen short-term spending", "citizen_short_buck", "BUCK"],
+      ["Citizen short-term spending target", "citizen_short_target_buck", "BUCK"],
+      ["Citizen mid-term savings", "citizen_mid_buck", "BUCK"],
+      ["Citizen mid-term savings target", "citizen_mid_target_buck", "BUCK"],
+      ["Mid-term savings shortfall", "citizen_mid_shortfall_buck", "BUCK"],
+      ["Days of spending in mid-term savings", "citizen_mid_days_of_spending", "days", quantity],
+      ["Business BUCK", "business_buck", "BUCK"],
+      ["USDC reserves", "banked_usdc", "USDC"],
+      ["BUCK awaiting deposit", "pending_savings_buck", "BUCK"],
     ]));
     fill(operatingFlows, entries([
-      ["USDC spent buying BUCK", "bought_usdc", usdAmount],
-      ["USDC received from BUCK sales", "sold_usdc", usdAmount],
-      ["Payroll", "payroll_buck", buckAmount],
-      ["Citizen spending", "spending_buck", buckAmount],
-      ["Unmet spending target", "spending_gap_buck", buckAmount],
-      ["Payroll less spending", "citizen_net_saving_buck", buckAmount],
-      ["Payroll transferred to mid-term savings", "reserve_refill_buck", buckAmount],
-      ["Mid-term savings released", "reserve_release_buck", buckAmount],
-      ["Supplier payments", "supplier_buck", buckAmount],
-      ["Basket contributions (USD)", "basket_usdc", usdAmount],
+      ["USDC spent buying BUCK", "bought_usdc", "USDC"],
+      ["USDC received from BUCK sales", "sold_usdc", "USDC"],
+      ["Payroll", "payroll_buck", "BUCK"],
+      ["Citizen spending", "spending_buck", "BUCK"],
+      ["Unmet spending target", "spending_gap_buck", "BUCK"],
+      ["Payroll less spending", "citizen_net_saving_buck", "BUCK"],
+      ["Payroll transferred to mid-term savings", "reserve_refill_buck", "BUCK"],
+      ["Mid-term savings released", "reserve_release_buck", "BUCK"],
+      ["Supplier payments", "supplier_buck", "BUCK"],
+      ["Basket contributions", "basket_usdc", "USD"],
     ]));
     fill(businessRows, economy.business_cohorts.map((group) => h("tr", {},
       h("th", { scope: "row" }, group.label),
-      h("td", {}, group.businesses.toLocaleString("en-US")),
-      h("td", {}, buckAmount(group.buck)),
-      h("td", {}, group.reserve_days))));
+      h("td", { class: "r num" }, quantity(group.businesses)),
+      h("td", { class: "r num" }, currency(group.buck)),
+      h("td", { class: "r num" }, quantity(group.reserve_days)))));
   }
 
   function clearHouseholdBooks() {
