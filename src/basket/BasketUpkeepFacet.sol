@@ -255,9 +255,11 @@ contract BasketUpkeepFacet is BasketCreditSetup {
             // some. Below, it is dear, and the book lets some out. Each side has its own gain.
             int256 error = parity.rawValue() - 1e18;
             aim = -error * int256(error > 0 ? parityGain : parityGainDear) / 1e18 * equity / 1e18;
+            // A smaller ceiling on BUCK holdings must not turn a parity sale into a buy.
+            int256 floor = -int256(b.ceiling);
+            if (aim < 0 && aim <= floor) aim = b.issued < floor ? b.issued : floor;
         }
         if (aim > int256(b.ceiling)) aim = int256(b.ceiling);
-        if (aim < -int256(b.ceiling)) aim = -int256(b.ceiling);
         b.total = equity + aim > 0 ? uint256(equity + aim) : 0;
         b.target = _targets(s, b.total);
         b.grain = _grainS(s);

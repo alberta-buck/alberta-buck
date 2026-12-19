@@ -11,6 +11,7 @@ import {BasketUpkeepMaintenanceControl} from "../harness/BasketUpkeepMaintenance
 import {BasketUpkeepAccumulation} from "../harness/BasketUpkeepAccumulation.sol";
 import {BasketUpkeepSignalTraceMaintenance} from "../harness/BasketUpkeepSignalTraceMaintenance.sol";
 import {ControlledPairIntent} from "../harness/BasketIntent.sol";
+import {Test} from "forge-std/Test.sol";
 
 /// A parity reference the test sets: the basket's cost in BUCK, and whether it is fresh.
 contract ParityStub {
@@ -21,6 +22,55 @@ contract ParityStub {
     function setRenew(bool renew_) external { renew = renew_; }
     function isDue() external view returns (bool) { return !fresh; }
     function observe() external { if (renew) fresh = true; }
+}
+
+contract BasketBookHarness is BasketUpkeepFacet {
+    constructor(address parity_) BasketUpkeepFacet(address(0), parity_, 5e18, 5e18) {
+        netAccounting = true;
+        portfolioLimits = true;
+        constituents.push().targetWeightBp = 10000;
+    }
+
+    function bookTarget(uint256 k, uint256 lpHalf, uint256 lien) external view returns (uint256) {
+        Snap memory s;
+        s.k = k;
+        s.lien = lien;
+        s.m = new IBuckBasketVenue.Marks[](1);
+        s.m[0].posTwap = 2 * lpHalf;
+        return _book(s).total;
+    }
+}
+
+contract BasketUpkeepBookTest is Test {
+    ParityStub parity;
+    BasketBookHarness upkeep;
+
+    function setUp() public {
+        parity = new ParityStub();
+        upkeep = new BasketBookHarness(address(parity));
+    }
+
+    function test_cheapBuckAtCeilingCannotGrowTheBookWhenKFalls() public {
+        parity.set(1.135e18, true);
+        // A 100-BUCK LP half and an 80-BUCK lien leave net issuance at -20 BUCK.
+        // At K = 0.22 the cheap-BUCK target calls for a smaller TOKEN book.
+        assertLt(upkeep.bookTarget(0.22e18, 100e6, 80e6), 100e6);
+        assertEq(upkeep.bookTarget(0.10e18, 100e6, 80e6), 100e6, "a lower K cannot turn the sale into a buy");
+        assertEq(upkeep.bookTarget(0, 100e6, 80e6), 100e6, "a zero ceiling still binds a negative aim");
+    }
+
+    function test_cheapBuckAtCeilingCannotGrowTheBookWhenLpMarksRise() public {
+        parity.set(1.135e18, true);
+        assertLt(upkeep.bookTarget(0.17398e18, 100e6, 80e6), 100e6);
+        assertEq(upkeep.bookTarget(0.17398e18, 106e6, 80e6), 106e6, "repriced LPs deepen the net BUCK holding");
+        parity.set(1.02e18, true);
+        assertGt(upkeep.bookTarget(0.17398e18, 106e6, 80e6), 106e6, "a fresh recovery permits growth");
+    }
+
+    function test_staleParityDoesNotGrowTheBookWhenKFalls() public {
+        parity.set(1.135e18, false);
+        assertEq(upkeep.bookTarget(0.1e18, 100e6, 80e6), 100e6, "resizing waits for a fresh sample");
+    }
 }
 
 contract BasketUpkeepFacetTest is BuckBasketEquityFixture {
