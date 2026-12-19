@@ -255,8 +255,8 @@ export function installHouseholdOps(world) {
       basketShares: positions.positions.reduce((sum, p) => sum + p.shares, 0n), basketReceipts: positions.positions.length,
       pending, nw: usd + value(scaled), nwBuck: scaled / Q + usd * d2 / n2, statement };
   };
-  // The investor deposits the BUCKs it holds. When the basket's price guard refuses, it offers half,
-  // up to four times; what is still refused stays for the next decision.
+  // The investor deposits the BUCKs it holds, halving the amount after a confirmed revert.
+  // It makes at most four attempts and keeps the remainder for the next decision.
   const depositBuck = async (agent, savings = false) => {
     const proxy = savings ? agent.savings : await world.proxyFor(agent.account);
     const me = savings ? agent.savings.address : world.holderAddress(agent.account);
@@ -272,10 +272,13 @@ export function installHouseholdOps(world) {
       && l.topics[0] === DEPOSITED);
     if (!log) throw new Error("deposit receipt event missing");
     const rid = BigInt(log.topics[2]);
-    const dep = await s.call(basket, "deposits", [rid]);
-    const shares = world.basketKind === "machine" ? (await s.call(basket, "holdings", [rid]))[0] : 0n;
+    const atReceipt = { blockNumber: receipt.blockNumber };
+    const [principal, tokenPrincipal] = await s.call(basket, "deposits", [rid], atReceipt);
+    const machine = world.basketKind === "machine";
+    const shares = machine ? (await s.call(basket, "holdings", [rid], atReceipt))[0] : 0n;
     world.receipts += 1;
-    return { rid, principal: dep[0], amount: dep[1], shares, refusals };
+    // The machine records received BUCK as basis and reserves tokenPrincipal for constituents.
+    return { rid, principal, amount: machine ? principal : tokenPrincipal, shares, refusals };
   };
   // Mirrors equilibrium_agents._impact_cap: the input that moves a constant-product pool at most `bp`.
   const impactCap = (reserve, bp) => bp <= 0 || reserve <= 0n ? 0n
