@@ -1,15 +1,8 @@
-// The Savings tab: the BuckBasket as a savings facility, in a world far
-// bigger than a browser tab can run -- the full stack (the ops basket, the
-// undertakings, the work wheel, K, the arbs that pin every TOKEN to its real
-// commodity, depositors, retirees) runs on a server (alberta_buck/sim/
-// server.py), and this tab watches it day by day, steers it (pause, step,
-// shocks, the wheel's gas) and saves in it with a key of its own.
-//
-// Nothing here is the in-tab world of the other tools: its own chain, its
-// own clock, its own key.
+// The Savings tab runs its own WebEVM worker or connects to a simulation server.
 
 import { lineChart } from "./chart.js";
-import { addr, amount, fill, h, parseAmount, prefs } from "./dom.js";
+import { addr, amount, download, fill, h, parseAmount, prefs } from "./dom.js";
+import { savingsDiagnostics } from "../savings/diagnostics.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
 import { communitySettings, matureCapital, maturePopulation } from "../savings/community.js";
@@ -242,7 +235,8 @@ export function mountSavings(ctx) {
     capitalIn.placeholder = opening;
     capitalHint.textContent = "Blank arrivals use the citizen multiplier times the combined investor and debtor "
       + "arrival rates. Enter zero for no arrivals. Blank capital provides " + opening
-      + ". New citizens bring the same starting amount per person.";
+      + ". New citizens bring the same starting amount per person. "
+      + "With fixed total capital, adding more opening citizens divides the same payroll among more people.";
   }
   communitySel.addEventListener("change", () => {
     farmIn.checked = communitySel.value === "mature";
@@ -294,6 +288,10 @@ export function mountSavings(ctx) {
       newWorldHint, worldLink));
 
   const noServer = h("div", { class: "notice", hidden: true });
+  const diagnosticsButton = h("button", { type: "button", hidden: true, disabled: true,
+    title: "Save settings, daily markets and simulated household finances as JSON on this device.",
+    onclick: () => download(`buck-savings-day-${S.rows.at(-1).day}.json`, JSON.stringify(savingsDiagnostics(S))),
+  }, "Download diagnostics");
   const worldCard = h("div", { class: "card" },
     h("div", { class: "card-head" }, h("h2", {}, "The savings world"), stateChip),
     noServer,
@@ -303,7 +301,7 @@ export function mountSavings(ctx) {
     h("div", { class: "row ctl" },
       h("label", { class: "inline", title: "The world's pace: at most one simulated day each this many seconds "
         + "(0: as fast as it runs). A day that takes longer to compute runs at its own speed." },
-        "Pace", secondsIn, "s / day")),
+        "Pace", secondsIn, "s / day"), diagnosticsButton),
     h("div", { class: "row ctl" },
       h("span", { class: "seg-label" }, "Shock"),
       h("button", { type: "button", title: "Someone buys BUCK with USDC, uncapped, over the days",
@@ -328,9 +326,11 @@ export function mountSavings(ctx) {
     drawHouseholdPosition(S.rows.at(-1));
   } });
   let householdRoster = "", positionMember = null;
+  const investorSummary = h("p", { class: "hint", hidden: true });
   const householdCard = h("div", { class: "card" }, h("h3", {}, "Simulated household basket positions"),
+    investorSummary,
     priceField("Simulated household", householdSelector),
-    householdPosition, h("p", { class: "hint" }, "Open receipts only. Basis is the BUCK deposited for those receipts. "
+    householdPosition, h("p", { class: "hint" }, "Basis is the BUCK deposited for open receipts. "
       + "The share mark values them before exit costs. The balance sheet expresses that mark in USD."));
   const borrowerTitle = h("h4", {});
   const borrowerDetails = h("div", {});
@@ -348,7 +348,7 @@ export function mountSavings(ctx) {
   const borrowerChart = lineChart({ title: "Debt remaining (USD)", fmt: dollars, series: [
     { label: "Mortgage", color: S1 }, { label: "Mortgage + marked BUCK debt", color: S2 },
     { label: "Conventional mortgage", color: S4, dash: true },
-  ] });
+  ], note: "A fall in the dollar value of BUCK reduces marked debt even if the household repays no principal." });
   const worthChart = lineChart({ title: "Net worth including property (USD)", fmt: dollars, series: [
     { label: "BUCK household", color: S1 }, { label: "Conventional household", color: S4, dash: true },
   ] });
@@ -418,9 +418,8 @@ export function mountSavings(ctx) {
     householdMortgage: lineChart({ title: "External mortgages remaining (USD)", fmt: dollars, series: [
       { label: "BUCK route", color: S1 }, { label: "untouched mortgage", color: S2 }] }),
     householdFlows: lineChart({ title: "Households: cumulative allocation", fmt: bucks, series: [
-      { label: "basket purchases (USD)", color: S1 }, { label: "liabilities retired (BUCK)", color: S2 }],
-      note: "Purchases include assets awaiting an accepted deposit. The lines use different currencies, "
-        + "so their levels are not a return comparison." }),
+      { label: "investment purchases (USD)", color: S1 }, { label: "liabilities retired (BUCK)", color: S2 }],
+      note: "Purchases include BUCK kept in wallets while investors wait to deposit. The two lines use different currencies." }),
     householdBasket: lineChart({ title: "Households: open basket positions (BUCK)", fmt: bucks, series: [
       { label: "capital at risk", color: S1 }, { label: "share mark", color: S2 }],
       note: "Remaining deposit basis and current share mark, before exit costs. Deposits and redemptions "
@@ -1020,6 +1019,13 @@ export function mountSavings(ctx) {
 
   function drawHouseholdPosition(last) {
     const wallet = S.local ? S.holdings : null;
+    const hh = last?.households;
+    investorSummary.hidden = !hh?.investors || hh.investor_wait_count == null;
+    if (!investorSummary.hidden) {
+      investorSummary.textContent = `At day ${last.day} close, ${hh.investor_basket_count} of ${hh.investors} investor accounts held basket deposits. `
+        + `Investor wallets held ${buckAmount(hh.investor_wallet_buck)}. `
+        + `${hh.investor_wait_count} last chose to wait for a lower basket price in BUCK before depositing more.`;
+    }
     const closedPositions = last?.positions ?? [];
     const positions = wallet
       ? [{ member: wallet.member, label: wallet.label, role: wallet.role, roi: wallet.basket.roi, wallet },
@@ -1191,7 +1197,10 @@ export function mountSavings(ctx) {
     if (!economy) return;
     const count = (value) => Number(value).toLocaleString("en-US");
     operatingPopulation.textContent = `${count(economy.citizens)} citizens and `
-      + `${count(economy.businesses)} businesses represented by shared wallets.`;
+      + `${count(economy.businesses)} businesses represented by shared wallets.`
+      + (economy.initial_citizens && economy.opening_usdc != null
+        ? ` Opening operating capital averaged ${usd(units(economy.opening_usdc) / economy.initial_citizens)} per citizen.`
+        : "");
     const entries = (fields) => fields.flatMap(([label, key, unit, format = currency]) =>
       [h("dt", {}, label), h("dd", {}, amountWithUnit(economy[key] == null ? "–" : format(economy[key]), unit))]);
     fill(operatingBalances, entries([
@@ -1208,6 +1217,7 @@ export function mountSavings(ctx) {
       ["Business BUCK", "business_buck", "BUCK"],
       ["USDC reserves", "banked_usdc", "USDC"],
       ["BUCK awaiting deposit", "pending_savings_buck", "BUCK"],
+      ["Citizen basket receipts", "basket_receipts", "receipts", quantity],
     ]));
     fill(operatingFlows, entries([
       ["USDC spent buying BUCK", "bought_usdc", "USDC"],
@@ -1219,7 +1229,9 @@ export function mountSavings(ctx) {
       ["Payroll transferred to mid-term savings", "reserve_refill_buck", "BUCK"],
       ["Mid-term savings released", "reserve_release_buck", "BUCK"],
       ["Supplier payments", "supplier_buck", "BUCK"],
-      ["Basket contributions", "basket_usdc", "USD"],
+      ["Payroll set aside for the basket", "savings_transfer_buck", "BUCK"],
+      ["Basket contributions", "basket_buck", "BUCK"],
+      ["Contributions at deposit prices", "basket_usdc", "USD"],
     ]));
     fill(businessRows, economy.business_cohorts.map((group) => h("tr", {},
       h("th", { scope: "row" }, group.label),
@@ -1317,6 +1329,7 @@ export function mountSavings(ctx) {
       h("dl", { class: "kv" },
         h("dt", {}, "External mortgage remaining"), h("dd", {}, usdAmount(mark.buck.mortgage)),
         h("dt", {}, "BUCK principal outstanding"), h("dd", {}, buckAmount(wallet?.principal ?? selected.principal)),
+        h("dt", {}, "BUCK debt at current mark"), h("dd", {}, usdAmount(mark.buck.buck_debt)),
         h("dt", {}, "Paid to the mortgage lender"),
         h("dd", {}, usd(units(mark.buck.normal_bank_paid) + units(mark.buck.refinance))),
         h("dt", {}, "Last action"), h("dd", {}, wallet?.action ?? selected.action)),
@@ -1326,6 +1339,8 @@ export function mountSavings(ctx) {
 
   function drawControls() {
     const st = S.status;
+    diagnosticsButton.hidden = !S.local;
+    diagnosticsButton.disabled = !S.rows.length;
     const live = S.link?.state === "live";
     applyPrices.disabled = !live || !S.priceTape;
     runBtn.disabled = !live;

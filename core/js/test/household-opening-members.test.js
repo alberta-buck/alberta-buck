@@ -80,3 +80,41 @@ test("named opening members keep their profile, absolute sale date and own stabl
   assert.deepEqual(roster, [{ member: family.member, role: "debtor", exited: false, ...details }]);
   assert.deepEqual(Object.fromEntries(Object.keys(details).map((key) => [key, selected[key]])), details);
 });
+
+test("investor aggregates track marked BUCK, basket holders and recorded BVIB decisions", () => {
+  const decision = (action, day) => ({ day, context: { action, bvib_wad: "1020000000000000000" } });
+  const member = (id, role, mark, events, exited = false) => ({
+    member: id, p: { role }, ledger: [{ day: 5, ...mark }], exited, refinanceMachine: { events },
+  });
+  const members = [
+    member("waiting", "investor", { held: 30n, basketAtRisk: 2n }, [decision("wait", 4), { day: 5 }]),
+    member("investing", "investor", { held: 5n }, [decision("wait", 4), decision("invest", 5)]),
+    member("closed", "investor", {}, [decision("wait", 4)], true),
+    member("unassessed", "investor", { receipts: 1 }, []),
+    member("debtor", "debtor", { held: 100n, basketAtRisk: 50n }, [decision("wait", 4)]),
+  ];
+  const sim = Object.assign(Object.create(SavingsWorld.prototype), { pop: { members } });
+  const { households } = sim.households();
+  assert.equal(households.investor_wallet_buck, "35");
+  assert.equal(households.investor_basket_count, 1);
+  assert.equal(households.investor_wait_count, 1);
+});
+
+test("local savings frames read an installed sleeve's valuation", async () => {
+  const sleeve = {};
+  const observed = [];
+  const sim = Object.assign(Object.create(SavingsWorld.prototype), {
+    world: { tokens: [], machine: { parity: {}, accumulationSleeve: sleeve }, poolUB: {},
+      K: async () => 0n, bvib: async () => 0n, spotUB: async () => 0n },
+    session: { async call(contract, name) {
+      if (contract === sleeve) observed.push(name);
+      return 0n;
+    } },
+    pop: { members: [] }, shock: {}, keeper: { responseCounters: {}, arb: { triangles: 0 } },
+    savings: async () => null,
+  });
+  assert.equal((await sim.frame(0)).sleeve_value, "0");
+  delete sim.world.machine.accumulationSleeve;
+  assert.equal((await sim.frame(1)).sleeve_value, undefined);
+  assert.deepEqual(observed, ["value"]);
+});

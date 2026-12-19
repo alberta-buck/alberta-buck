@@ -79,6 +79,21 @@ test("a frame cut down to what the tab draws", () => {
   assert.ok(Math.abs(p.viaBuck - 1.9 * 1.05) < 1e-12);
 });
 
+test("market diagnostics preserve raw integers and freshness", () => {
+  const diagnostics = { pool_usdc: "1000000000", pool_buck: "990000000", pool_liquidity: "9007199254740993",
+    basket_price_fresh: false, buck_bid: "998000", buck_ask: "1001000", arb_triangles: 0 };
+  const frame = { market_diagnostics: diagnostics, eq_token_exposure: "9007199254740993", eq_net_issued: "-42",
+    eq_hard_limit: "0", eq_ceiling: "17", sv: { Q: 0, relief: "123" }, sleeve_value: "5000",
+    eq_signal_raw: "1030000000000000000", book_net_issued: "-5042", book_ceiling: "20" };
+  assert.deepEqual(row(frame).marketDiagnostics, { ...diagnostics, eq_token_exposure: "9007199254740993",
+    eq_net_issued: "-42", eq_hard_limit: "0", eq_ceiling: "17", basket_cash: "0", basket_relief: "123",
+    sleeve_value: "5000", eq_signal_raw: "1030000000000000000", book_net_issued: "-5042", book_ceiling: "20" });
+  assert.deepEqual(row({ sv: { Q: "0" } }).marketDiagnostics, { eq_token_exposure: null, eq_net_issued: null,
+    eq_hard_limit: null, eq_ceiling: null, basket_cash: "0", basket_relief: null, sleeve_value: null,
+    eq_signal_raw: null, book_net_issued: null, book_ceiling: null });
+  assert.equal(row({}).marketDiagnostics, null);
+});
+
 test("a frame's basket and desks: decisions in BUCK, books against holding, the desk's signal", () => {
   const r = row({ day: 40, sv: { E: "5000000000000", L: "3000000000000", Q: "100000000000", D: 1.01 },
                   eq_hold: 1.004, eq_lean: [3400, 3300, 3300], eq_w: [3333, 3333, 3334], eq_decl: [3333, 3333, 3334],

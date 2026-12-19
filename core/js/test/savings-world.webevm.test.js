@@ -66,6 +66,18 @@ test("the savings world runs days, frames them for the page, and serves the page
   assert.ok(r.k > 0.5 && r.k < 1, `K ${r.k}`);
   assert.ok(r.bv > 0.9 && r.bv < 1.1, `BVIB ${r.bv}`);
   assert.ok(r.bu > 0.9 && r.bu < 1.1, `BUCK/USD ${r.bu}`);
+  const { usdc, buck, poolUB, machine: { parity } } = world.world;
+  assert.deepEqual(f.market_diagnostics, {
+    pool_usdc: String(await session.call(usdc, "balanceOf", [poolUB.address])),
+    pool_buck: String(await session.call(buck, "balanceOf", [poolUB.address])),
+    pool_liquidity: String(await session.call(poolUB, "liquidity")),
+    basket_price_fresh: await session.call(parity, "fresh"),
+    buck_bid: String(await session.call(parity, "buckBid")),
+    buck_ask: String(await session.call(parity, "buckAsk")),
+    arb_triangles: world.keeper.arb.triangles,
+  });
+  assert.ok(frames.every((frame, i) => i === 0 ||
+    frame.market_diagnostics.arb_triangles >= frames[i - 1].market_diagnostics.arb_triangles));
   assert.equal(r.ref.length, world.world.tokens.length);
   if (prices) {
     assert.deepEqual(world.world.tokens.map((t) => t.sym), ["LABR", "CNST", "FOOD", "NRGC", "PAXG"],
@@ -94,6 +106,8 @@ test("the savings world runs days, frames them for the page, and serves the page
   assert.equal(info.tokens.length, world.world.tokens.length);
   const household = await link.call("sim_households");
   assert.equal(household.selected.member, world.pop.featured.member);
+  assert.deepEqual(household.selected.history.map(({ day, buckPrincipal }) => [day, buckPrincipal]),
+    world.pop.featured.ledger.filter((mark) => mark.statement).map((mark) => [mark.day, String(mark.drawn)]));
   assert.equal(household.roster[0].label, "Custom household");
   assert.equal(household.roster.filter((member) => member.label === "Custom household").length, 1);
   assert.equal(household.roster.filter((member) => member.role === "debtor").length, world.population.initial_debtors + 1);
@@ -238,6 +252,36 @@ test("implied citizen arrival rate uses the configured multiplier", () => {
   assert.equal(operatingSettings({ ...sets, "scenario.citizen_arrival_rate": 0 }, pop).annualMicros, 0n);
 });
 
+test("falling K cannot fund a maintenance buy past the cheap-BUCK absorption limit", {
+  skip: skip || (!existsSync(pricesPath) && "build the historical prices first"),
+}, async () => {
+  const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
+  const sets = { "scenario.ticks_per_day": 1, "scenario.borrower": "", "scenario.citizens_per_household": 0,
+    "machine.accumulation_enabled": true, "deploy.k0": 0.5 };
+  for (const key of ["initial_investors", "initial_debtors", "initial_savers", "initial_retirees",
+    "investor_rate", "debtor_rate", "saver_rate"]) sets[`agents.HouseholdPopulationAgent.${key}`] = 0;
+  const sim = new SavingsWorld({ session, identity, artifacts: loadAnyArtifact, sets,
+    prices: JSON.parse(readFileSync(pricesPath, "utf8")), urArtifact: JSON.parse(readFileSync(urPath, "utf8")) });
+  await sim.boot();
+  await sim.step();
+  sim.shock.arm("sell", 10_000_000, 1);
+  const shock = await sim.step();
+  assert.ok(shock.shk_sold_usd > 0);
+  await sim.step();
+  const before = await sim.step();
+  // Isolate a reduction in the controller's ceiling while the sleeve is still warming up.
+  const floor = 10n ** 17n;
+  await session.send(sim.world.kctrl, "setRails", [floor, floor], { tag: "test:lower-K" });
+  for (const frame of [await sim.step(), await sim.step()]) {
+    assert.equal(BigInt(frame.buckK), floor);
+    assert.ok(frame.market_diagnostics.basket_price_fresh);
+    assert.ok(BigInt(frame.eq_signal_raw) > 1_100_000_000_000_000_000n);
+    assert.ok(BigInt(frame.book_net_issued) < -BigInt(frame.book_ceiling));
+    assert.equal(frame.rebalance_fills.some((f) => f.side === "buy"), false);
+    assert.ok(BigInt(frame.sv.L) <= BigInt(before.sv.L));
+  }
+});
+
 test("funded operating wallets settle accrued payroll and refill depleted reserves from wages", { skip }, async () => {
   const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
   const prices = existsSync(pricesPath) ? JSON.parse(readFileSync(pricesPath, "utf8")) : null;
@@ -291,8 +335,13 @@ test("funded operating wallets settle accrued payroll and refill depleted reserv
   assert.ok(BigInt(close.payroll_buck) > BigInt(open.payroll_buck));
   assert.ok(BigInt(close.spending_buck) > BigInt(open.spending_buck));
   assert.ok(BigInt(close.supplier_buck) > BigInt(open.supplier_buck));
-  assert.ok(BigInt(close.basket_usdc) > 0n || BigInt(close.pending_savings_buck) > 0n);
-  assert.ok(world.operatingEconomy.receipts.length > 0, "some long-term saving is deposited into the basket");
+  const receipts = world.operatingEconomy.receipts;
+  assert.ok(receipts.length > 0, "some long-term saving is deposited into the basket");
+  assert.equal(close.basket_receipts, receipts.length);
+  const holdings = await Promise.all(receipts.map((rid) => session.call(world.world.basket, "holdings", [rid])));
+  const basis = holdings.reduce((sum, [, amount]) => sum + amount, 0n);
+  assert.ok(basis > 0n && BigInt(close.basket_usdc) > 0n);
+  assert.equal(BigInt(close.basket_buck), basis, "contributions match actual receipt basis");
   assert.ok(frames.filter((frame) => BigInt(frame.daily_flows.reserve_refill_buck) > 0n).length >= 2);
 });
 

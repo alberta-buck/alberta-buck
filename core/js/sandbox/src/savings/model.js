@@ -70,6 +70,16 @@ export function row(f) {
   const sv = f.sv ?? {};
   const hh = f.households;
   const core = f.protected_core;
+  const basketDiagnostics = {
+    eq_token_exposure: f.eq_token_exposure, eq_net_issued: f.eq_net_issued,
+    eq_hard_limit: f.eq_hard_limit, eq_ceiling: f.eq_ceiling,
+    eq_signal_raw: f.eq_signal_raw, book_net_issued: f.book_net_issued, book_ceiling: f.book_ceiling,
+    basket_cash: sv.Q, basket_relief: sv.relief, sleeve_value: f.sleeve_value,
+  };
+  const marketDiagnostics = f.market_diagnostics || Object.values(basketDiagnostics).some((value) => value != null)
+    ? { ...f.market_diagnostics, ...Object.fromEntries(Object.entries(basketDiagnostics)
+      .map(([key, value]) => [key, value == null ? null : String(value)])) }
+    : null;
   const weights = f.eq_w?.length && f.eq_w.length === f.eq_lean?.length
     ? f.eq_w.map((w, i) => [w / 10000, f.eq_lean[i] / 10000]) : (f.poolWeights ?? []);
   return {
@@ -77,6 +87,7 @@ export function row(f) {
     ref: f.refUsd ?? [], su: f.spotUsdc ?? [], sb: f.spotBuck ?? [],
     weights,
     bu: (f.buck_usd ?? 0) / 1e6,                   // USD per BUCK, the pool
+    marketDiagnostics,
     bv: e18(f.basketVal),                          // the basket, in BUCK
     k: e18(f.buckK),
     supply: Number(big(f.supply)) / 1e6,

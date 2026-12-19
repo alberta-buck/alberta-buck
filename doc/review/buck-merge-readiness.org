@@ -4150,3 +4150,154 @@ business settlements). Run the smaller paired checks directly with
 =python -m pytest -q alberta_buck/test/test_community_parity.py alberta_buck/test/test_business_settlements.py=
 with the JS dependencies installed. Check that neither paired test
 was skipped. The strict EVM replay is a separate diagnostic.
+
+** December 18 mature Savings world issuance spiral
+*** Reproduction and observations
+
+Browser report on the mature community. History, zero noise, 4 ticks/day,
+K0 0.5, accumulation on without protected core, adaptive, debtor/saver/investor
+arrivals 2/2/6 per year, 1,000 citizens per household, example farm, default
+custom borrower. The operating capital is still $1M. More citizens within
+that budget do not scale the available wages. The exact settings and local
+WebEVM probes are in =build/sim/mature-shock-20261218/=, starting from
+=e76ed661=. The table is the user's browser trace, independent of replay.
+The lien and supply are in millions of BUCK. Buys are daily ordinary
+rebalance fills in millions of BUCK, excluding placement of the matching
+LP side. No recorded shock sale, no ordinary sales on the rows below.
+
+| day | USD/BUCK | basket BUCK |      K |   supply |    lien | buys | open household accounts |
+|-----+----------+-------------+--------+----------+---------+------+-------------------------|
+| 285 |  1.07819 |     1.04816 | .17560 |    62.37 |   43.37 | 0.00 |                       4 |
+| 286 |  1.06645 |     1.04688 | .17398 |    62.69 |   43.69 | 0.16 |                       4 |
+| 287 |  1.03526 |     1.06781 | .16958 |    64.06 |   45.05 | 0.68 |                       4 |
+| 289 |  0.97006 |     1.13470 | .15308 |    67.82 |   48.82 | 1.06 |                       4 |
+| 292 |  0.82192 |     1.34550 | .10000 |    79.36 |   60.36 | 2.34 |                       3 |
+| 300 |  0.48659 |     2.23465 | .10000 |   128.38 |  109.37 | 3.55 |                       3 |
+| 334 |  0.05319 |    20.42262 | .10000 |  1128.05 | 1109.06 |40.81 |                       3 |
+
+Days 286 to 289 added 5,131,552.752168 BUCK to both supply and the
+basket lien. The sum of buys was 2,573,150.820834 BUCK. A buy also pairs
+the purchased TOKEN with BUCK. Gross issuance includes BUCK held in LPs.
+To measure net pressure, reconcile LP balances, cash, sleeve value, actual
+swaps and retirements. From day 286 to 334 the basket reference in USD
+moved from about $1.116 to $1.086. The apparent 24-fold BUCK share price
+increase is unsafe to interpret as purchasing power or withdrawable profit.
+
+The featured borrower still owed 253,656.496660 BUCK on both days.
+The day 334 statement marked it at $13,803.986548 alongside a $368,802.91
+external mortgage. The combined debt was ~$382,607. The lower USD mark
+did not release collateral. Household basis peaked at least as high as
+623,534 BUCK on day 90 before falling to 346,099 on day 285. Cumulative
+USD allocation also counts purchases held in wallets. Investors can buy
+and wait for the basket price in BUCK to fall before depositing.
+
+*** Diagnosis and checks in progress
+
+At a sufficiently high basket price, =BasketUpkeepFacet._book= asks to
+absorb BUCK. Clipping that negative target symmetrically to the falling
+positive issuance ceiling can order fresh buys when existing holdings
+exceed the new limit. LP repricing compounds this effect. The original
+contract reproduces it in a controlled test with 100 BUCK of TOKEN
+exposure and a new target of 108.131869, even on a stale observation.
+Check a guard against expansion at saturation, positive debt reductions,
+fresh recovery, deployable size, and matched runs. The closes alone do
+not identify the first intra-day trade. Protected core uses other upkeep.
+
+The operating account's zero basket total was misleading. The WebEVM
+replay recorded one receipt by day 14 and four by day 65 at one tick/day.
+The JS agent counted TOKEN principal on a BUCK receipt. Check credited
+BUCK against the actual receipt and the corresponding Python operation.
+
+*** December 19 controlled comparison and practical limits
+
+Implemented the negative-side guard. While a fresh parity target asks to
+absorb at least the ceiling, keep any already larger net BUCK holding.
+A stale observation leaves the negative position alone. Positive issuance
+remains capped. A fresh signal back inside the band can release the holding.
+This changes the overall maintenance target. The separate pairing, sleeve
+and relative-weight trades can still operate.
+
+All three canonical book regressions failed on the old code and all 21
+tests in =test/basket/BasketUpkeepFacet.t.sol= passed on the new code.
+Solc 0.8.28 runtime sizes are 24,548 bytes for standard upkeep and
+24,461 for accumulation. Only 28 bytes remain on the standard contract.
+
+Paired WebEVM check in =rail-before.jsonl= and =rail-stress.jsonl=.
+Start at K 0.50, one tick/day, no households, 10M supply shock on day 1,
+force both rails to 0.10 before day 4, sleeve still warming up. Both
+had a 46,983,777.061933 BUCK lien at day 3. On days 4 and 5 old upkeep
+bought 573,785.601641 and 477,920.134223 BUCK of TOKEN. The lien rose
+to 49,084,558.501165. Guarded upkeep bought zero and the lien declined
+to 46,975,852.477217. On day 21 the reference still cost 1.1957 BUCK
+vs 1.2329 without the guard. This isolates the wrong-direction purchases.
+It does not show that the broader community restores parity.
+
+In =guard-4.jsonl= day 334, the reference cost 1.0372 BUCK, K was 0.12163,
+supply 63.42M, lien 44.41M. Two of 29 investor accounts had basket
+basis. 27 last assessed the basket above their individual entry tolerance.
+These groups can overlap. Investor primary wallets held 1.614M net BUCK.
+Citizens had 23 receipts with 22,863.781315 BUCK cumulative contributions.
+This is a replay with the same settings, not the original tab. The original
+code in =k50-accum-4.jsonl= also avoided runaway through day 304, with
+K still 0.203. The initial runs differed at day 0. WebEVM's default block
+zero uses the wall clock. Fix the Savings genesis to pyrevm's 1700000000
+and include it and the seed in diagnostics. The commodity date is separate.
+
+The four-tick Node probe exhausted its default 4 GiB heap after day 337
+(~99k blocks). One tick/day completed through day 365 with different
+economics. WebEVM retains historical blocks, transactions, receipts and
+logs in both Node and the browser worker. With revm, 5,000 empty blocks
+alone added ~104 MB of retained JS heap. Follow up upstream on lazy
+reconstruction of old Block objects. Preserve historical receipt and
+timestamp queries needed for household accounting. Avoid deleting state
+or silently changing the user's tick cadence.
+
+Launched =pinned-before.jsonl= and =pinned-after.jsonl= in the same local
+folder with 8 GiB Node heaps and the fixed genesis, 4 ticks/day, days
+0 to 365. Both use corrected citizen reporting and the same JS agents.
+Only the old arm substitutes the saved 24,414-byte accumulation facet.
+Check first divergence in the TWAP book, maintenance trades and lien,
+then compare days 285–334. These results are pending.
+
+*** Checks and handoff
+
+The short WebEVM test =falling K= reproduces the saturation condition
+on the deployed stack and checks both absence of buys and no increase
+in lien. The funded operating wallets test reconciles the sum of
+=holdings(id).basis= against =basket_buck= through day 28 and checks
+the USD contribution is positive. Both pass, as do the other eight
+SavingsWorld tests and 24 model, diagnostics and policy tests. Changes
+to the Solidity guard and JS receipt counter are in =28fc15ea= and
+=569b963a=. No change to investor thresholds or deposit cadence.
+
+The local Savings world now offers *Download diagnostics*. JSON includes
+simulated custom finances, selected household history, per-day household
+and operating totals, pool reserves, price observations, rebalance
+volumes and credit. The selected household can differ from the featured
+borrower. The data is a record of closes. It cannot reconstruct transaction
+order or manual operations. =eq_net_issued= uses the LOW credit marks
+before the sleeve offset. =book_net_issued= and =book_ceiling= follow
+the TWAP maintenance calculation including the last sleeve value, and
+are omitted from the source frame for protected core. Transaction-time
+decisions can differ from a close. Inspect settings before sharing.
+
+In this browser case the 1,000 multiplier means 16,000 opening citizens
+sharing $1M, or $62.50 each. With 10 per household and the same total,
+the opening average is $6,250. The operating model ties payroll and the
+3% long-term savings allowance to funded capital. A headcount change
+alone cannot resolve weak demand. Compare funded payroll, short/mid-term
+balances and investor liquid holdings as fractions of circulating supply
+at fixed arrivals before changing the investor rule.
+
+Run =python3 build/sim/mature-shock-20261218/compare.py= locally to see
+paired closes, the first difference and the first close beyond the
+negative ceiling. The pinned runs matched through day 28, including
+two citizen receipts and 1,067.265048 BUCK of contributions. For the
+committed short tests after =make nix-sandbox-build=, use
+=node --test --test-name-pattern='falling K|funded operating wallets' core/js/test/savings-world.webevm.test.js=.
+
+All eight local Chromium tests passed, including the mature diagnostics
+download, selection, deposit, redemption, live shocks and price changes.
+Rebuilt after adding the per-citizen capital note and reran both community
+cases successfully. Existing tabs retain their own contracts. To pick up
+the fix, start a new local worker from the rebuilt page.

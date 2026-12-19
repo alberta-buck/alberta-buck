@@ -1,0 +1,226 @@
+import { CUSTOM_BORROWER_FIELDS } from "../../../src/scenarios/savings-presets.js";
+
+const PRICE_MODES = ["history", "revert", "walk", "three-phase", "sine"];
+const POPULATION_FIELDS = [
+  "initial_debtors", "initial_savers", "initial_investors",
+  "debtor_rate", "saver_rate", "investor_rate", "surplus_policy",
+];
+const SETTINGS_FIELDS = [
+  "scenario.seed", "scenario.ticks_per_day", "scenario.community",
+  "scenario.citizens_per_household", "scenario.citizen_arrival_rate",
+  "scenario.operating_capital_usd", "scenario.operating_farm", "scenario.borrower",
+  "scenario.prices", "scenario.price_noise_pct", "scenario.sine_amplitude_pct",
+  "scenario.usd_inflation_pct", "deploy.k0", "machine.rebalance_mode",
+  "machine.protected_core", "machine.accumulation_enabled", "machine.sleeve_warmup_days",
+  "machine.lending_enabled", "agents.BasketWheelAgent.chain",
+  ...POPULATION_FIELDS.map((key) => `agents.HouseholdPopulationAgent.${key}`),
+];
+const HOUSEHOLD_FIELDS = [
+  "active", "scheduled", "exited", "errors", "debtors", "savers", "investors",
+  "drawn", "mortgage", "external_paid", "external_interest", "invested_usd",
+  "basket_at_risk", "basket_mark", "basket_mtm",
+  "investor_wallet_buck", "investor_basket_count", "investor_wait_count",
+];
+const MARKET_FIELDS = [
+  "pool_usdc", "pool_buck", "pool_liquidity", "basket_price_fresh",
+  "buck_bid", "buck_ask", "arb_triangles", "eq_token_exposure", "eq_net_issued",
+  "eq_hard_limit", "eq_ceiling", "eq_signal_raw", "book_net_issued", "book_ceiling",
+  "basket_cash", "basket_relief", "sleeve_value",
+];
+const OPERATING_FLOWS = [
+  "opening_usdc", "entrant_usdc", "bought_usdc", "sold_usdc", "payroll_buck",
+  "spending_buck", "savings_transfer_buck", "basket_buck", "basket_usdc",
+];
+const OPERATING_FIELDS = [
+  ...OPERATING_FLOWS, "banked_usdc", "liquid_operating_buck", "pending_savings_buck",
+  "basket_receipts", "citizens", "initial_citizens", "arrived_citizens", "businesses",
+];
+
+function scalar(value) {
+  if (typeof value === "bigint") return String(value);
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  return typeof value === "string" || typeof value === "boolean" ? value : null;
+}
+
+const pick = (source, keys) => Object.fromEntries(keys.map((key) => [key, scalar(source?.[key])]));
+
+function number(value) {
+  if (typeof value === "string" && !/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value)) return null;
+  if (!["string", "number", "bigint"].includes(typeof value)) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function microToWhole(value) {
+  const parsed = number(value);
+  return parsed === null ? null : parsed / 1e6;
+}
+
+function delta(value, previous) {
+  return value === null || previous == null ? null : value - previous;
+}
+
+function positionTotal(positions, field) {
+  let total = 0;
+  for (const position of positions) {
+    const amount = number(position[field]);
+    if (amount === null) return null;
+    total += amount;
+  }
+  return total;
+}
+
+function positionSummary(positions) {
+  if (!Array.isArray(positions)) return null;
+  return {
+    count: positions.length,
+    debtors: positions.filter(({ role }) => role === "debtor").length,
+    savers: positions.filter(({ role }) => role === "saver").length,
+    investors: positions.filter(({ role }) => role === "investor").length,
+    atRiskBuck: positionTotal(positions, "atRisk"),
+    markBuck: positionTotal(positions, "mark"),
+  };
+}
+
+function fillTotals(fills, side) {
+  let count = 0;
+  let buckRaw = 0n;
+  let hasAmounts = true;
+  for (const fill of fills) {
+    if (fill.side !== side) continue;
+    count += 1;
+    if (/^\d+$/.test(scalar(fill.buck_amount) ?? "")) {
+      buckRaw += BigInt(fill.buck_amount);
+    } else {
+      hasAmounts = false;
+    }
+  }
+  return { count, buckRaw: hasAmounts ? String(buckRaw) : null };
+}
+
+function rebalanceSummary(fills) {
+  if (!Array.isArray(fills)) return null;
+  return { buy: fillTotals(fills, "buy"), sell: fillTotals(fills, "sell") };
+}
+
+const UNITS = {
+  usdPerBuck: "USD per BUCK",
+  basketInBuck: "BUCK per basket",
+  k: "ratio",
+  supply: "BUCK",
+  basketLienBuck: "BUCK",
+  basketEquityBuck: "BUCK",
+  commodityReferences: "USD per whole token",
+  tokenUsd: "USDC per whole token",
+  tokenBuck: "BUCK per whole token",
+  "borrower.principal": "BUCK",
+  "borrower.deltaPrincipal": "BUCK",
+  "borrower.mortgageUsd": "USD",
+  "borrower.markedDebtUsd": "USD",
+  "borrower.deltaMarkedDebtUsd": "USD",
+  "household.drawn": "BUCK",
+  "household.{mortgage,external_paid,external_interest,invested_usd}": "USD",
+  "household.{basket_at_risk,basket_mark,basket_mtm}": "BUCK",
+  "household.investor_wallet_buck": "BUCK base units (6 decimals)",
+  "markets.pool_usdc": "USDC base units (6 decimals)",
+  "markets.buck_bid": "USDC base units (6 decimals) per full-value BUCK",
+  "markets.buck_ask": "USDC base units (6 decimals) per net BUCK",
+  "markets.eq_signal_raw": "net BUCK per reference basket, signed fixed point (18 decimals)",
+  "markets.book_net_issued": "BUCK base units (6 decimals) at TWAP, less sleeve value",
+  "markets.book_ceiling": "BUCK base units (6 decimals) at TWAP",
+  "markets.pool_liquidity": "raw Uniswap V3 liquidity",
+  "markets.{pool_buck,eq_token_exposure,eq_net_issued,eq_hard_limit,eq_ceiling,basket_cash,basket_relief,sleeve_value}":
+    "BUCK base units (6 decimals)",
+  "positions.{atRiskBuck,markBuck}": "BUCK",
+  "rebalances.*.buckRaw": "BUCK base units (6 decimals)",
+  "operating.*_buck": "BUCK base units (6 decimals)",
+  "operating.*_usdc": "USDC base units (6 decimals)",
+  "operating.daily_flows.*_buck": "BUCK base units (6 decimals)",
+  "operating.daily_flows.*_usdc": "USDC base units (6 decimals)",
+  "shock.{shockBought,shockSold}": "USD",
+  "wheel.{credited,callers,gasUsd}": "USD",
+  "selectedHousehold.history.{debt,buckDebt,baselineDebt,worth,baselineWorth}": "USD base units (6 decimals)",
+  "selectedHousehold.history.buckPrincipalRaw": "BUCK base units (6 decimals)",
+};
+
+export function savingsDiagnostics({ rows = [], sets = {}, info, books, priceMode, priceChangeDay } = {}) {
+  const tokens = (info?.tokens ?? []).map(({ symbol, decimals }) => ({
+    symbol: typeof symbol === "string" && /^[A-Z0-9_-]{1,16}$/i.test(symbol) ? symbol : null,
+    decimals: number(decimals),
+  }));
+  const periods = tokens.filter(({ symbol }) => symbol !== null)
+    .map(({ symbol }) => `scenario.sine_period.${symbol}`);
+  const settings = pick(sets, [...SETTINGS_FIELDS, ...periods]);
+  const custom = sets["scenario.custom_borrower"];
+  settings["scenario.custom_borrower"] = custom && typeof custom === "object"
+    ? Object.fromEntries(Object.keys(CUSTOM_BORROWER_FIELDS).map((key) => [key, number(custom[key])]))
+    : null;
+
+  const daily = rows.map((row, i) => {
+    const day = number(row.day);
+    const previous = rows[i - 1];
+    const previousDay = number(previous?.day);
+    const consecutive = day !== null && previousDay !== null && day === previousDay + 1;
+    const principal = number(row.borrower?.buckPrincipal);
+    const markedDebtUsd = microToWhole(row.borrower?.statement?.buck?.buck_debt);
+    return {
+      day,
+      usdPerBuck: number(row.bu),
+      basketInBuck: number(row.bv),
+      k: number(row.k),
+      supply: number(row.supply),
+      basketLienBuck: number(row.L),
+      basketEquityBuck: number(row.E),
+      commodityReferences: (row.ref ?? []).map(microToWhole),
+      tokenUsd: (row.su ?? []).map(microToWhole),
+      tokenBuck: (row.sb ?? []).map(microToWhole),
+      household: pick(row.households, HOUSEHOLD_FIELDS),
+      borrower: {
+        principal,
+        mortgageUsd: number(row.borrower?.mortgage),
+        markedDebtUsd,
+        stale: scalar(row.borrower?.stale),
+        deltaPrincipal: consecutive ? delta(principal, number(previous.borrower?.buckPrincipal)) : null,
+        deltaMarkedDebtUsd: consecutive
+          ? delta(markedDebtUsd, microToWhole(previous.borrower?.statement?.buck?.buck_debt))
+          : null,
+      },
+      positions: positionSummary(row.positions),
+      operating: {
+        ...pick(row.operatingEconomy, OPERATING_FIELDS),
+        daily_flows: pick(row.operatingEconomy?.daily_flows, OPERATING_FLOWS),
+      },
+      markets: pick(row.marketDiagnostics, MARKET_FIELDS),
+      rebalances: rebalanceSummary(row.rebalanceFills),
+      shock: pick(row, ["shockBought", "shockSold", "shockActive"]),
+      wheel: pick(row, ["credited", "callers", "gasUsd", "cycles"]),
+    };
+  });
+  const selected = books?.selected;
+  const mode = priceMode ?? info?.prices?.[0];
+  return {
+    version: 1,
+    units: UNITS,
+    settings,
+    metadata: {
+      ...pick(info, [
+        "ticks_per_day", "seed", "genesis_timestamp", "start_date", "local", "days", "chain_id", "basket_kind",
+        "machine", "protected_core", "accumulation", "sleeve_warmup_days", "rebalance_mode", "borrower",
+      ]),
+      priceMode: PRICE_MODES.includes(mode) ? mode : null,
+      priceChangeDay: number(priceChangeDay),
+      households: pick(info?.households, POPULATION_FIELDS),
+      tokens: tokens.map(({ symbol }) => symbol),
+      token_decimals: tokens.map(({ decimals }) => decimals),
+    },
+    days: daily.length,
+    daily,
+    selectedHousehold: selected ? {
+      member: scalar(selected.member),
+      history: (books.rows ?? selected.history ?? []).map((point) => ({
+        ...pick(point, ["day", "debt", "buckDebt", "baselineDebt", "worth", "baselineWorth"]),
+        buckPrincipalRaw: /^-?\d+$/.test(scalar(point.buckPrincipal) ?? "") ? String(point.buckPrincipal) : null,
+      })),
+    } : null,
+  };
+}

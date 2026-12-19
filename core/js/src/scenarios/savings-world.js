@@ -32,7 +32,10 @@ const E18 = 10n ** 18n;
 /** The savings world's node (webevmSession's nodeOptions): the world acts as a visitor it enrolls
  *  (trusted sends), and gas is free, as on the Python server's pyrevm chain: the page's wallet signs
  *  legacy transactions at gas price 0 and holds no ETH. */
-export const SAVINGS_NODE_OPTIONS = { senderMode: "trusted", baseFeePerGas: 0n, gasPrice: 0n,
+// Match pyrevm_backend.GENESIS_TS. Wall-clock genesis shifts fee accrual and sample boundaries
+// even when the commodity tape and the population seed are identical.
+export const SAVINGS_NODE_OPTIONS = { genesisTimestamp: 1_700_000_000n,
+                                      senderMode: "trusted", baseFeePerGas: 0n, gasPrice: 0n,
                                       maxPriorityFeePerGas: 0n };
 
 // economy.toml's population ([agents.HouseholdPopulationAgent]), scaled down by default: a tab
@@ -336,6 +339,18 @@ export class SavingsWorld {
       shk_bought_usd: this.shock.boughtUsd, shk_sold_usd: this.shock.soldUsd, shk_active: this.shock.active,
       wh_turns: this.keeper.turns, wh_work: Number(this.keeper.work), wh_settled: this.keeper.settled,
     };
+    try {
+      const { poolUB, machine: { parity } } = w;
+      const [usdc, buck, liquidity, fresh, bid, ask] = await Promise.all([
+        s.call(w.usdc, "balanceOf", [poolUB.address]), s.call(w.buck, "balanceOf", [poolUB.address]),
+        s.call(poolUB, "liquidity"), s.call(parity, "fresh"), s.call(parity, "buckBid"), s.call(parity, "buckAsk"),
+      ]);
+      frame.market_diagnostics = {
+        pool_usdc: String(usdc), pool_buck: String(buck), pool_liquidity: String(liquidity),
+        basket_price_fresh: fresh, buck_bid: String(bid), buck_ask: String(ask),
+        arb_triangles: this.keeper.arb.triangles,
+      };
+    } catch { /* Diagnostics are optional when a market read fails. */ }
     if (this.operatingEconomy) frame.operating_economy = await this.operatingEconomy.frame(w, day);
     if (w.protectedCore) {
       const [custody, [coreDebt, overlayDebt], cash, target] = await Promise.all([
@@ -380,6 +395,10 @@ export class SavingsWorld {
       frame.eq_hold = prices.reduce((sum, price, i) => sum + basis.weights[i] * price / basis.prices[i], 0)
         / (basis.total || 1);
     }
+    const sleeve = w.machine?.accumulationSleeve;
+    if (sleeve) {
+      try { frame.sleeve_value = String(await s.call(sleeve, "value")); } catch { /* no sleeve valuation */ }
+    }
     if (await s.call(b, "portfolioLimits")) {
       const [gross, lien, equity, relief, cash] = await Promise.all([
         s.call(b, "grossAt", [2]), s.call(b, "lien"), s.call(b, "equity"),
@@ -392,6 +411,18 @@ export class SavingsWorld {
       frame.eq_net_issued = String(lien - held - cash);
       frame.eq_hard_limit = String(exposure * K / E18);
       frame.eq_ceiling = String((equity > relief ? equity - relief : 0n) * effectiveK / (E18 - effectiveK));
+      // The credit limit uses LOW marks. The maintenance plan uses TWAP halves,
+      // idle TOKEN and the last sleeve valuation (BasketUpkeepFacet._book).
+      if (!w.protectedCore && (!sleeve || frame.sleeve_value != null)) {
+        const idle = await Promise.all(w.tokens.map((_, i) => s.call(b, "idleToken", [BigInt(i)])));
+        const half = marks.reduce((sum, mark) => sum + mark.posTwap / 2n, 0n);
+        const tokens = marks.reduce((sum, mark, i) =>
+          sum + idle[i] * mark.pTwap / (10n ** BigInt(w.tokens[i].dec)), half);
+        const issued = lien - cash - half - big(frame.sleeve_value);
+        const bookEquity = tokens > issued ? tokens - issued : 0n;
+        frame.book_net_issued = String(issued);
+        frame.book_ceiling = String(bookEquity * effectiveK / (E18 - effectiveK));
+      }
     }
     frame.sv = await this.savings();
     for (const [key, value] of Object.entries(this.keeper.responseCounters)) {
@@ -459,6 +490,7 @@ export class SavingsWorld {
     if (!members.length) return { households: null, household_positions: [] };
     const out = Object.fromEntries(Object.keys(MONEY).map((k) => [k, 0n]));
     let active = 0, exited = 0, errors = 0;
+    let investorWalletBuck = 0n, investorBasketCount = 0, investorWaitCount = 0;
     const positions = [];
     for (const m of members) {
       const r = m.ledger?.at(-1);
@@ -467,15 +499,26 @@ export class SavingsWorld {
       if (m.exited) exited += 1;
       if (m.lastError) errors += 1;
       for (const [k, field] of Object.entries(MONEY)) out[k] += big(r[field]);
-      if (big(r.basketAtRisk) || r.receipts) {
-        positions.push({ member: m.member, label: this.householdLabel(m), role: m.p.role, basket_at_risk: String(big(r.basketAtRisk)),
+      const atRisk = big(r.basketAtRisk);
+      if (m.p.role === "investor") {
+        investorWalletBuck += big(r.held);
+        if (atRisk) investorBasketCount += 1;
+        // The assessment records the BVIB policy even if the investor goes on to buy and hold BUCK.
+        const assessment = m.refinanceMachine?.events.findLast(({ day, context }) =>
+          day <= r.day && context?.bvib_wad != null);
+        if (!m.exited && assessment?.context.action === "wait") investorWaitCount += 1;
+      }
+      if (atRisk || r.receipts) {
+        positions.push({ member: m.member, label: this.householdLabel(m), role: m.p.role, basket_at_risk: String(atRisk),
                          basket_mark: String(big(r.basketMark)), basket_roi: r.basketRoi ?? null });
       }
     }
     const aggregate = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, String(v)]));
     const roles = (role) => members.filter((m) => m.p.role === role && m.ledger?.length).length;
     Object.assign(aggregate, { active, exited, errors, scheduled: members.length,
-      savers: roles("saver"), investors: roles("investor"), debtors: roles("debtor") });
+      savers: roles("saver"), investors: roles("investor"), debtors: roles("debtor"),
+      investor_wallet_buck: String(investorWalletBuck), investor_basket_count: investorBasketCount,
+      investor_wait_count: investorWaitCount });
     return { households: aggregate, household_positions: positions };
   }
 
@@ -508,8 +551,8 @@ export class SavingsWorld {
       statement: selected.ledger.at(-1).statement,
       history: selected.ledger.filter((mark) => mark.statement && (selected.member !== member || mark.day > after)).map((mark) => {
         const { buck, mortgage } = mark.statement;
-        return { day: mark.day, debt: buck.mortgage, buckDebt: buck.buck_debt, baselineDebt: mortgage.mortgage,
-          worth: buck.net_worth, baselineWorth: mortgage.net_worth };
+        return { day: mark.day, debt: buck.mortgage, buckDebt: buck.buck_debt, buckPrincipal: String(mark.drawn),
+          baselineDebt: mortgage.mortgage, worth: buck.net_worth, baselineWorth: mortgage.net_worth };
       }),
     } : null };
   }
@@ -553,7 +596,8 @@ export class SavingsWorld {
       protected_core: Boolean(w.protectedCore), accumulation: Boolean(w.machine.accumulationSleeve),
       sleeve_warmup_days: w.machine.accumulationSleeve ? (await s.call(w.machine.accumulationSleeve, "params"))[2] : null,
       rebalance_mode: ["motion", "gap", "turn"][Number(await s.call(w.machine.policy, "signalMode"))],
-      start_date: this.startDate,
+      start_date: this.startDate, seed: this.seed,
+      genesis_timestamp: String((await s.client.getBlock({ blockNumber: 0n })).timestamp),
       borrower: this.borrower,
       households: { ...this.population, ...this.settings }, local: true, ticks_per_day: this.ticksPerDay,
     };
