@@ -5,9 +5,8 @@ Can ordinary payments and savings sustain demand for BUCK as adoption
 grows and then stops? Start in the local Savings sandbox. Hold contracts,
 K parameters and commodity inputs fixed within each experiment.
 
-Next, reconcile [[file:buck-curculation/task-003.org][opening balances]] before extending the runs. Two 16,000-citizen
-worlds had identical prices and K for 100 closes and very different
-overdue payroll. See [[file:buck-curculation/task-005.org][the comparison]].
+Distinguish [[file:buck-curculation/task-007.org][conversion from USDC]] from [[file:buck-curculation/task-003.org][an established BUCK opening]].
+Compare both before interpreting equilibrium K.
 
 * Sandbox first
 - [X] [[file:buck-curculation/task-001.org][001 · Income, adoption and population controls]]
@@ -15,6 +14,7 @@ overdue payroll. See [[file:buck-curculation/task-005.org][the comparison]].
 - [-] [[file:buck-curculation/task-003.org][003 · Mature opening balances and gradual adoption]]
 - [-] [[file:buck-curculation/task-004.org][004 · Wallet diagnostics and Python / JavaScript agreement]]
 - [-] [[file:buck-curculation/task-005.org][005 · Matched short runs measuring K and purchasing power]]
+- [-] [[file:buck-curculation/task-007.org][007 · Conversion of an existing USDC economy]]
 
 * After qualification
 - [ ] [[file:buck-curculation/task-006.org][006 · Pinned five-year campaigns and dashboard comparison]]

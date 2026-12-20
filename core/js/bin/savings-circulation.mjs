@@ -26,6 +26,7 @@ const { values: args } = parseArgs({
     days: { type: "string" },
     "citizens-per-household": { type: "string" },
     "citizens-per-year": { type: "string" },
+    "debtor-multiplier": { type: "string" },
     "capital-usd": { type: "string" },
     "external-budget-usd": { type: "string" },
     "external-days": { type: "string" },
@@ -37,6 +38,7 @@ if (args.help) {
   console.log("--days <closes> counts from day 0. Default is 31.");
   console.log("--citizens-per-household <integer> accepts 1–100,000. Default is 10.");
   console.log("--citizens-per-year <integer> adds 0–10,000,000 citizens per year with per-capita funding. Default is 0.");
+  console.log("--debtor-multiplier <integer> scales named opening debtor cohorts, up to 10,000 households each. Default is 1.");
   console.log("--external-budget-usd <integer> optionally endows outside customers once, up to 100,000,000.");
   console.log(`--external-days <integer> spans 1–36,500 days of outside sales. Default is ${circulationDefaults.operating_external_days}.`);
   console.log("--capital-usd <integer> accepts 1–100,000,000. Default is 1,000,000.");
@@ -59,6 +61,7 @@ async function run() {
   const days = integerOption("days", 31);
   const citizensPerHousehold = integerOption("citizens-per-household", 10, 100_000);
   const citizenRate = integerOption("citizens-per-year", 0, 10_000_000, 0);
+  const debtorMultiplier = integerOption("debtor-multiplier", 1);
   const defaultExternalBudget = circulationDefaults.operating_external_budget_usd;
   const externalBudget = integerOption("external-budget-usd", defaultExternalBudget, 100_000_000, 0);
   const externalDays = integerOption("external-days", circulationDefaults.operating_external_days, 36_500);
@@ -99,6 +102,17 @@ async function run() {
     "machine.protected_core": false,
     "machine.sleeve_warmup_days": 60,
   });
+  const rosterKey = "agents.HouseholdPopulationAgent.opening_members";
+  if (debtorMultiplier !== 1) {
+    sets[rosterKey] = sets[rosterKey].map((member) => {
+      if (member.role !== "debtor") return member;
+      const represented = (member.represented ?? 1) * debtorMultiplier;
+      if (!Number.isSafeInteger(represented) || represented < 1 || represented > 10_000) {
+        throw new Error(`--debtor-multiplier makes ${member.id} represent more than 10,000 households`);
+      }
+      return { ...member, represented };
+    });
+  }
   const { default: identity } = await import("../src/identity.js");
   const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
   const world = new SavingsWorld({
@@ -106,6 +120,12 @@ async function run() {
     urArtifact: JSON.parse(readFileSync(join(root, "alberta_buck/sim/artifacts/UniversalRouter.json"), "utf8")),
   });
   await world.boot();
+  const population = world.pop.pop;
+  const named = population.opening_members.reduce((count, member) =>
+    count + (member.role === "saver" ? 0 : member.represented), 0);
+  const openingHouseholds = population.initial_investors + population.initial_debtors
+    + population.initial_retirees + named + Number(Boolean(world.pop.openingDebtor));
+  const openingCitizens = openingHouseholds * citizensPerHousehold;
   const { kctrl } = world.world;
   const [info, k0, kMin, kMax] = await Promise.all([
     world.info(),
@@ -121,11 +141,13 @@ async function run() {
     settings: sets, featured_borrower: world.openingDebtor, genesis_timestamp: info.genesis_timestamp,
     start_date: info.start_date, price_artifact: pricePath,
     price_sha256: createHash("sha256").update(priceData).digest("hex"),
-    closes: days, k0: Number(k0) / 1e18, k_min: Number(kMin) / 1e18, k_max: Number(kMax) / 1e18,
+    closes: days, debtor_multiplier: debtorMultiplier,
+    k0: Number(k0) / 1e18, k_min: Number(kMin) / 1e18, k_max: Number(kMax) / 1e18,
   };
 
   const fundingSelector = toFunctionSelector("InsufficientMintFunding()");
-  let fundingRefusals = 0;
+  const creditSelector = toFunctionSelector("CreditExceeded()");
+  let fundingRefusals = 0, creditRefusals = 0;
   for (let day = 0; day < days; day++) {
     const frame = await world.step();
     const { operating_economy: op, households, sv, market_diagnostics: market } = frame;
@@ -140,8 +162,6 @@ async function run() {
       ? start * 100 + Math.floor((end - start) * 100 * day / adoptionDays)
       : end * 100;
     assert.equal(op?.adoption_bp, expectedAdoption, `day ${day}: unexpected adoption`);
-    // The mature roster and featured borrower represent 16 debtors and investors.
-    const openingCitizens = 16 * citizensPerHousehold;
     const arrivals = Math.floor(day * citizenRate * 4 / 1461);
     assert.equal(op.citizens, openingCitizens + arrivals, `day ${day}: unexpected operating population`);
     assert.equal(op.arrived_citizens, arrivals);
@@ -149,12 +169,13 @@ async function run() {
     assert.equal(op.opening_usdc, String(BigInt(capitalUsd) * 1_000_000n), `day ${day}: unexpected operating capital`);
     assert.equal(households?.scheduled, 10, `day ${day}: unexpected household roster`);
     assert.equal(op.reserve_currency, "BUCK");
-    // Issuance can fail its live funding check after quoting. Retain these
-    // confirmed refusals in the journal and count them separately from errors.
-    for (const entry of session.mismatches.slice(fundingRefusals)) {
-      assert.ok(entry.tag === "credit:issue" && entry.outcome === "revert" && entry.tx
-        && entry.err.endsWith(fundingSelector), `day ${day}: unexpected transaction ${JSON.stringify(entry)}`);
-      fundingRefusals++;
+    // A quoted issue can fail the live funding or credit checks. Preserve
+    // each revert in the journal and reject any other transaction mismatch.
+    for (const entry of session.mismatches.slice(fundingRefusals + creditRefusals)) {
+      const issue = entry.tag === "credit:issue" && entry.outcome === "revert" && entry.tx;
+      if (issue && entry.err.endsWith(fundingSelector)) fundingRefusals++;
+      else if (issue && entry.err.endsWith(creditSelector)) creditRefusals++;
+      else assert.fail(`day ${day}: unexpected transaction ${JSON.stringify(entry)}`);
     }
 
     const k = scaled(frame.buckK, "K", 1e18);
@@ -175,6 +196,8 @@ async function run() {
     assert.equal(BigInt(op.opening_usdc) + BigInt(op.entrant_usdc) + BigInt(op.sold_usdc) + sales,
       BigInt(op.banked_usdc) + BigInt(op.bought_usdc));
     assert.equal(BigInt(frame.supply), BigInt(market.pooled_net_buck) + BigInt(market.outside_pools_buck));
+    const debtors = world.pop.members.filter((member) => member.p.role === "debtor");
+    const debtorsTotal = (value) => Number(debtors.reduce((sum, member) => sum + value(member), 0n)) / 1e6;
     const row = {
       arm: args.arm, day, ...(day === 0 && { controls }),
       k, k_at_floor: BigInt(frame.buckK) === kMin, k_at_ceiling: BigInt(frame.buckK) === kMax,
@@ -197,9 +220,17 @@ async function run() {
       investor_wait_count: households.investor_wait_count,
       investor_basket_count: households.investor_basket_count,
       household_principal_buck: scaled(households.drawn, "household principal"),
+      debtor_mortgage_opening_usd: debtorsTotal((member) => member.mortgage0),
+      debtor_mortgage_usd: debtorsTotal((member) => member.mortgage),
+      debtor_insured_face_usd: debtorsTotal((member) => member.face),
+      debtor_buys_usdc: debtorsTotal((member) => member.marketPurchases),
+      debtor_sales_usdc: debtorsTotal((member) => member.marketSales),
+      debtor_external_paid_usdc: debtorsTotal((member) => member.externalPaid),
+      debtor_principal_buck: debtorsTotal((member) => BigInt(member.ledger.at(-1).drawn)),
       household_messages: world.pop.members.filter((m) => m.ledger?.length && m.lastError)
         .map((m) => ({ member: m.member, action: m.lastAction, reason: m.lastError })),
-      funding_refusals: fundingRefusals, household_errors: households.errors, household_exits: households.exited,
+      funding_refusals: fundingRefusals, credit_refusals: creditRefusals,
+      household_errors: households.errors, household_exits: households.exited,
     };
     if (day === 0) {
       for (const field of ["pool_usdc", "pool_buck", "supply", "price", "bvib", "annual_payroll_buck",

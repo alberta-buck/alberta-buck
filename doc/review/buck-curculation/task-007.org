@@ -1,0 +1,141 @@
+#+title: 007 · Conversion of an existing USDC economy
+[[file:../buck-circulation.org][Circulation index]] · [[file:task-003.org][Opening balances]] · [[file:task-005.org][Short-run controls]]
+
+* Two different starting conditions
+In a conversion, old-currency savings, insured assets, income and
+interest-bearing loans already exist. BUCK use expands over time.
+Measure demand and issuance from the first trade. In an established
+BUCK economy, opening holders and outstanding BUCK liabilities already
+exist. Reconcile those books before measuring a steady economy. Keep
+these experiments separate.
+
+* What the sandbox does now
+- Detailed debtors, investors and owners bring role-specific books.
+  Separate income, living expenses and BANK settlement are in
+  [[file:../../../core/js/src/agents/household-calendar.js][household-calendar.js]]. The population responds to an averaged
+  premium and K when base rates are positive. The short circulation
+  comparisons set all three detailed arrival rates to zero.
+- [[file:../../../core/js/src/agents/operating-economy.js][Operating wallets]] share a fixed cash endowment. Arrivals inherit the
+  opening per-capita USDC. The new income input sets BUCK obligations.
+  It does not create a USDC income stream, loan book, insured business
+  capital or existing BUCK lien. Firms pay wages from actual balances.
+  The example farm uses an operating wallet separate from the mortgage.
+- The operating sector trades directly with BUCK/USDC. Each order is
+  capped at 1/400 of the relevant reserve. [[file:../../../core/js/src/agents/arb.js][Parity arbitrage]] connects
+  the commodity pools. The operating agents do not split their orders
+  across these routes. In [[file:../../../core/js/src/scenarios/savings-world.js][SavingsWorld]] they act after the wheel,
+  controller keeper and households on the first tick. A single tick
+  per day can leave market responses until the following day.
+- A debtor sells BUCK for USDC to pay a lender. The lender receives
+  the USDC. It does not become cash in business or citizen wallets.
+  Outstanding BUCK principal includes insurance and can differ from
+  proceeds sold. A discount buyback needs both an issued liability
+  and disposable purchasing power. See [[file:../../../core/js/src/agents/net-household.js][net-household.js]].
+
+* Controller interpretation
+[[file:../../../src/BuckKControllerDirect.sol][The direct controller]] observes one minus the reference basket cost in
+BUCK. A premium gives positive error. A discount gives negative error.
+The sandbox uses [[file:../../../core/js/src/buckworld.js][proportional and integral gains]], zero derivative
+and a 365-day integral leak. With zero error long enough K tends back
+to K0. K is a constrained response to price history. It does not
+uniquely identify a ratio of willingness to issue to willingness to hold.
+
+The [[file:../../../src/BuckKControllerBase.sol][funding factor]] separately requires a pre-existing balance against
+the insurance premium. At 2% dear, parity and 2% cheap it is respectively
+0, 0.5 and 1 times that premium. The premium itself still applies.
+[[file:../../../src/lib/BuckFacilities.sol][Issuance]] must fit K times active coverage. [[file:../../../src/JubileeFund.sol][Relief]] depends on claim
+age, the fund's marked resources and executable liquidity. Do not book
+a guaranteed 2% annual coupon or immediate principal cancellation.
+
+* Next comparisons
+- [ ] Enter separate USDC checking, emergency and firm cash, existing
+  debt, income, debt service and insured asset schedules per cohort.
+  Protect non-converting cash. Count detailed households only once.
+  Start with a finite backlog of existing borrowers. Vary participation
+  independently of demographic growth, with a separate origination flow.
+- [ ] Separate BUCK settlement share from desired portfolio conversion.
+  Fund payroll with complementary customer receipts, including payments
+  redirected from modeled households. Reconcile BANK and outside-sector
+  flows and record each use of income once. Do not finance the same
+  collateral twice. Release liens against verified loan payoffs.
+- [ ] Measure intended, quoted, refused and filled conversions on both
+  sides. Separate cash shortages from impact limits and stalled approvals.
+  Compare direct orders with routed orders sharing the same pool depth.
+  Monitor executed BUCK sales, purchases, debt retirement, Jubilee relief,
+  basket issuance, K and time-weighted basket error by sector.
+- [ ] Repeat at four ticks per day, vary K0 and stop conversion and
+  arrivals separately. Compare ordinary demand, solvent payroll and
+  debt retirement after the opening backlog has run down. Keep the
+  controller unchanged during these comparisons.
+
+* Matched mortgage and savings test
+Replay with [[file:../../../core/js/bin/savings-circulation.mjs][the WebEVM circulation runner]] from the repository root.
+
+#+begin_src sh
+for scale in 1 13; do
+    citizens=1000
+    if [ "$scale" = 13 ]; then citizens=160; fi
+    for capital in 1000000 16000000; do
+        node core/js/bin/savings-circulation.mjs --arm fixed-10 --days 32 \
+            --citizens-per-household "$citizens" --debtor-multiplier "$scale" \
+            --capital-usd "$capital" >"conversion-$scale-$capital.jsonl"
+    done
+done
+#+end_src
+
+One historical tape, seed 41404, one tick per day, K0 0.50, no
+arrivals, no external sales, same basket. The named seven debtors
+become 91, plus the same featured debtor. Their property face, mortgage,
+cash, buffer and income scale together. The number of deciding wallets
+and execution opportunities stays fixed, so this measures larger books
+in existing wallets, with a common impact cap per decision. It cannot
+predict 92 independent decisions. The citizen multiplier compensates
+for the larger represented roster, keeping 16,000 operating citizens
+and 60M annual BUCK payroll throughout.
+
+At 10% adoption, liquid targets total 9.764M BUCK. 1M USDC means
+62.50 per operating citizen including business cash, against a 610.27
+BUCK target. Increasing the stock to 16M means 1,000 USDC per citizen.
+Only actual purchases exert market pressure. The shortfall in consumer
+sales versus wages is separately 6M BUCK per year before costs. The
+remaining 90% of income settled outside BUCK is absent from these
+operating books. Crediting that income in full without the corresponding
+USDC bills would create spurious new purchasing power.
+
+The runner counts confirmed =credit:issue= reverts for
+=InsufficientMintFunding()= and =CreditExceeded()= separately. The latter
+can have several causes in the contract. Neither records a successful
+issue. Other unexpected transaction mismatches stop the comparison.
+
+** Day 31 results
+Local output is in =build/sim/conversion-20261220/final-*.jsonl=.
+Monetary columns below are millions. Cash is the initial operating
+endowment in USDC. Loans are initial external mortgages in dollars.
+Net sales are debtor market USDC receipts less purchases across all
+their activities. Principal and basket lien are closing BUCK debts.
+Error is the mean absolute deviation of the reference basket cost
+from one BUCK over 32 closes.
+
+| Cash |  Loans | Debtor net sales | Debtor principal | Basket lien | Liquid BUCK | Pay overdue |       K | Error % |
+|------+--------+------------------+------------------+-------------+-------------+-------------+---------+---------|
+|    1 |  2.115 |            1.060 |            1.579 |      49.191 |       0.988 |       1.892 | 0.50575 |   0.622 |
+|    1 | 20.295 |            2.781 |            3.934 |      46.807 |       0.990 |       1.886 | 0.49910 |   0.602 |
+|   16 |  2.115 |            1.096 |            1.619 |      54.602 |       3.917 |           0 | 0.51966 |   0.810 |
+|   16 | 20.295 |            2.722 |            4.362 |      51.415 |       3.942 |           0 | 0.50998 |   0.564 |
+
+The larger mortgage cohort increased debtor net sales while basket
+debt fell relative to the smaller cohort. At 16M the mean signed BUCK
+premium (one divided by basket cost, less one) fell from 0.695% to
+0.339%. Both funded cases still missed about 0.81M in early spending.
+In the high-cash, larger-book arm 11.975M USDC remained unused at close.
+At 1M both arms exhausted the budget despite very different debt sales.
+These results isolate effects of changing grouped books and cash at
+one seed. They cannot establish an optimal K or a sustainable long-run
+funding model.
+
+The first high-cash, larger-book probe stopped at day 19 on a confirmed
+=CreditExceeded()= for a family refinancing attempt. The updated runner
+counted one such refusal in this case and one funding refusal in each
+smaller-book case. All four replays completed and matched the common
+metrics of their initial probes through every available close. The 72
+focused JS tests passed. No contract or household decision rule changed.
