@@ -357,6 +357,15 @@ def load(path: str | Path | None = None, sets: list[str] | None = None
         for expr in (sets or []):
             _apply_set(merged, expr)
         merged["scenario"].pop("community", None)
+    borrowers = merged["scenario"].pop("business_borrowers", 0)
+    if type(borrowers) is not int or not 0 <= borrowers <= 10000:
+        raise ValueError("scenario.business_borrowers must be an integer from 0 to 10000")
+    if borrowers:
+        if community != "mature":
+            raise ValueError("business borrowers require the mature community")
+        business = Path(__file__).with_name("experiments") / "secured-business.json"
+        merged["agents"]["HouseholdPopulationAgent"]["opening_members"].append(
+            dict(json.loads(business.read_text()), represented=borrowers))
     circulation = merged["scenario"].pop("circulation", None)
     if circulation is not None:
         if circulation != "v1":

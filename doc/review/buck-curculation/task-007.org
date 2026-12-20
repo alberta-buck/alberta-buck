@@ -48,7 +48,7 @@ age, the fund's marked resources and executable liquidity. Do not book
 a guaranteed 2% annual coupon or immediate principal cancellation.
 
 * Next comparisons
-- [-] Enter separate USDC checking, emergency and firm cash, existing
+- [X] Enter separate USDC checking, emergency and firm cash, existing
   debt, income, debt service and insured asset schedules per cohort.
   Protect non-converting cash. Count detailed households only once.
   Start with a finite backlog of existing borrowers. Vary participation
@@ -159,3 +159,30 @@ It can still fund dollar bills. These proportions are experiment inputs.
 The smallest error occurred with every convertible dollar exhausted.
 Require funded settlement and reserve coverage as well as price stability.
 These runs omit non-BUCK payroll and retain the original loan policy.
+
+** Secured debt and participation
+=build/sim/conversion-007/b-*.jsonl= uses 20 closes, fixed-10,
+=--wealth-usd 5000 --convert-pct 25= and 1,600 operating citizens.
+The control retains the old loan policy. =--senior-liens= rejects new
+coverage beyond asset face less the outstanding bank claim and active
+coverage. A promised sale frees nothing. This assumes a fixed nominal
+appraisal, no new bank draws and existing net household accounting.
+The secured owner proxy has a 1M property, 600k loan over 180 months,
+6% APR, 180k annual income, 90k living costs, 75k cash and 70 bp
+insurance. Its assets and cash are separate from the payroll firms.
+Nine owners share a decision wallet. In the commercial arm use 64
+citizens per household instead of 100. The arrival arm uses the existing
+price/K response with base debtor rate 120/year. One new borrower arrived.
+
+| Arm            | Bank debt in | Refinanced USDC | Retired BUCK | K close | Error % |
+|----------------+--------------+-----------------+--------------+---------+---------|
+| Control        |    2,115,000 |       1,040,141 |        9,241 | 0.50601 |   0.713 |
+| Senior claims  |    2,115,000 |         914,712 |        1,914 | 0.50656 |   0.631 |
+| + commercial   |    7,515,000 |       1,517,238 |       34,659 | 0.50339 |   0.626 |
+| + originations |    2,655,045 |       1,186,724 |        3,146 | 0.50488 |   0.608 |
+
+The bank-only senior arm had two confirmed credit refusals. The last
+first-home action reported =refinance-refused= with a generic
+=IssuancePending= message. Count the actual reverted receipts only.
+Sales and issuance are materially different from retired BUCK.
+No case has exhausted the loan book. These are transition measurements.

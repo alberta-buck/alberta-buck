@@ -244,6 +244,7 @@ def run(scenario, anvil, out_path=None, verbose=True, basket_impl="equity-machin
     operating = None
     if exp is not None:
         from alberta_buck.sim.experiment import Interventions, PriceOverlay
+        d.senior_liens = exp.scenario.get("senior_liens", False) in (True, "true")
         settings = operating_settings(exp.scenario,
                                       [a.pop for a in agents if isinstance(a, HouseholdPopulationAgent)])
         if settings is not None:

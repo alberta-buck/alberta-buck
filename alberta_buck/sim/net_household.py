@@ -314,6 +314,11 @@ def assess_refinance(agent, d, day, *, expected_relief_rate, expected_refund_gro
                         for reason in candidate.reasons:
                             reject(reason)
                         continue
+                    # A planned bank payment frees no collateral until settlement.
+                    if (getattr(d, "senior_liens", False) and candidate.coverage > 0
+                            and active + candidate.coverage + agent.mortgage > agent._face0):
+                        reject("senior-lien")
+                        continue
                     if book.issued + amount + candidate.premium > utilization:
                         reject("utilization")
                         continue

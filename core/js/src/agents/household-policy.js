@@ -61,7 +61,7 @@ export const POPULATION = {
   // mortgage_supply_share of the BUCK supply (at least mortgage_floor_k).
   lifecycle: false, young_age: [25, 40], middle_age: [40, 64], retired_age: [65, 85], initial_retirees: 0,
   retiree_cash_k: [100, 500], young_rate: 0, mortgage_supply_share: 0, mortgage_floor_k: 10,
-  opening_members: [],
+  opening_members: [], arrival_days: null,
 };
 // Older settings, still accepted when no role is named: a total split between savers and debtors.
 export const LEGACY_POPULATION = { initial: 10, arrival_rate: 6, saver_share: .5 };
@@ -335,6 +335,7 @@ export function population(given = {}, { featured = false } = {}) {
     if (!(lo >= 0 && lo <= hi)) throw new Error(`${k} must be a range [lo, hi] with 0 <= lo <= hi`);
     p[k] = [lo, hi];
   }
+  if (p.arrival_days !== null) p.arrival_days = count(Number(p.arrival_days), "arrival_days");
   p.settle_days = count(Number(p.settle_days), "settle_days");
   p.max_members = count(Number(p.max_members), "max_members");
   p.opening_members = openingMembers(opening);
@@ -386,6 +387,7 @@ export function arrivalsStep(state, seed, pop, day, days, bvib, k, p) {
     let m = Math.min(p.gain_cap, 1 + p.gain * Math.max(0, side));
     if (SUPPLY.includes(role)) m *= state.k_factor;
     state.multiplier[role] = m;
+    if (p.arrival_days != null && day >= p.arrival_days) continue;
     state.intensity[role] += p[`${role}_rate`] * pace * m / 365.25;
     while (state.intensity[role] >= state.due[role]) {
       arrived.push([role, state.arrived[role]]);

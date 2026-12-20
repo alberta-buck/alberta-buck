@@ -700,6 +700,13 @@ def test_staged_refinance_pays_one_full_closing_and_only_issues_each_bounded_leg
     declined = a.assess_net_refinance(d, 1, **spec["forecasts"])
     assert declined["plan"] is None, "future K/capacity must not finance the programme"
     a.p["utilization"] = spec["settings"]["utilization"]
+    d.senior_liens = True
+    a.mortgage = a._face0
+    locked = a.assess_net_refinance(d, 1, **spec["forecasts"])
+    assert locked["plan"] is None
+    assert locked["context"]["rejections"]["senior-lien"] > 0
+    a.mortgage = mortgage
+    d.senior_liens = False
     result = a.assess_net_refinance(d, 1, **spec["forecasts"])
     plan, v, ctx = result["plan"], result["verdict"], result["context"]
     assert d.w3.eth.block_number == block and a.mortgage == mortgage
@@ -1142,6 +1149,95 @@ def test_calendar_cash_flows_recover_once_without_stopping_the_shadow(household_
     assert a.income_total == 2 * income
     assert calls == {phase: count + 1 for phase, count in expected_calls.items()}
     assert not d.chain.mismatches
+
+
+def test_household_living_payments_reach_one_operating_vendor_after_receipt_recovery(household_world, monkeypatch):
+    from alberta_buck.sim.household_calendar import HouseholdLivingVendors
+
+    d, _, make = household_world
+    household = make(72, CreditHouseholdAgent, settings=CALENDAR["settings"], member="named-debtor")
+    cal = household.calendar_machine
+    living, premium = int(CALENDAR["living"]), int(CALENDAR["full_premium"])
+    regular_bank_payment = premium + household.payment
+
+    def balance(address):
+        return d.usdc.functions.balanceOf(address).call()
+
+    bank_before = balance(household.SINK)
+    assert not household.advance_net_calendar(d, 0, {})
+    d.anvil.warp_to(cal.epoch + 30 * 86400)
+    assert not household.advance_net_calendar(d, 30, {})
+    assert balance(household.SINK) - bank_before == living + regular_bank_payment
+
+    first, second = [d.chain.deploy("SimLP", sol_file="SimLP").address for _ in range(2)]
+    vendors = d.household_living_vendors = HouseholdLivingVendors([first, second])
+    assert vendors.recipient(household.member) == second
+    pay = d.net_settlement_ops.pay_exact
+
+    def lose_reply(owner, recipient, amount):
+        assert recipient == second
+        result = pay(owner, recipient, amount)
+        raise TransactionReceiptPending(_txhex(result.receipt["transactionHash"]))
+
+    d.anvil.warp_to(cal.epoch + 60 * 86400)
+    with monkeypatch.context() as patch:
+        patch.setattr(d.net_settlement_ops, "pay_exact", lose_reply)
+        assert household.advance_net_calendar(d, 60, {})
+    assert balance(second) == living and vendors.received(second) == 0
+    assert household.living_paid == living and household.hypo_living == 2 * living
+
+    replacement = d.household_living_vendors = HouseholdLivingVendors([first])
+    assert not household.advance_net_calendar(d, 60, {})
+    assert not household.advance_net_calendar(d, 60, {})
+    assert balance(second) == living and balance(first) == 0
+    assert balance(household.SINK) - bank_before == living + 2 * regular_bank_payment
+    assert vendors.received(second) == living and replacement.received(first) == 0
+    assert household.living_paid == 2 * living
+    assert [event["recipient"] for event in household.refinance_machine.events if "recipient" in event] == [second]
+
+
+def test_complementary_usdc_payroll_rolls_arrears_and_spends_only_confirmed_earnings(household_world, monkeypatch):
+    from alberta_buck.sim.operating_usdc import OperatingUsdcFlows
+
+    d, _, _ = household_world
+    wallets = [d.chain.deploy("SimLP", sol_file="SimLP") for _ in range(3)]
+    first, second, citizen = wallets
+    firms, shares = [first, second], [3, 2]
+    d.chain.send(d.usdc.functions.mint(first.address, 30))
+    d.chain.send(d.usdc.functions.mint(second.address, 100))
+
+    def balances():
+        return [d.usdc.functions.balanceOf(wallet.address).call() for wallet in wallets]
+
+    flows, pay = OperatingUsdcFlows(), d.net_settlement_ops.pay_exact
+
+    def lose_reply(owner, recipient, amount):
+        result = pay(owner, recipient, amount)
+        if owner == citizen.address:
+            raise TransactionReceiptPending(_txhex(result.receipt["transactionHash"]))
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(d.net_settlement_ops, "pay_exact", lose_reply)
+        with pytest.raises(TransactionReceiptPending):
+            flows.act(d, firms, citizen, shares, 100, 0)
+    assert flows.frame()["payroll_usdc"] == "70" and flows.frame()["spending_usdc"] == "0"
+    assert balances() == [37, 60, 33]
+
+    flows.act(d, firms, citizen, shares, 100, 0)
+    flows.act(d, firms, citizen, shares, 100, 0)
+    assert balances() == [37, 86, 7]
+    assert flows.frame()["payroll_arrears_usdc"] == "30" and flows.frame()["spending_gap_usdc"] == "27"
+    assert flows.reserved_cash == 7
+    flows.act(d, firms, citizen, shares, 20, 1)
+    assert flows.frame()["payroll_arrears_usdc"] == "5"
+    flows.act(d, firms, citizen, shares, 0, 2)
+    assert balances() == [22, 96, 12]
+    frame = flows.frame()
+    assert [firm["payroll_usdc"] for firm in frame.pop("firms")] == ["72", "48"]
+    assert frame == dict(payroll_due_usdc="120", payroll_usdc="120", payroll_arrears_usdc="0", payroll_misses=2,
+                         planned_spending_usdc="108", spending_usdc="108", spending_arrears_usdc="0",
+                         spending_gap_usdc="0", spending_misses=0, saved_usdc="12")
 
 
 def test_calendar_charges_only_unactivated_external_insurance(household_world):

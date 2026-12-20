@@ -22,7 +22,8 @@ const arms = {
 const usage = `node core/js/bin/savings-circulation.mjs --arm ${Object.keys(arms).join("|")} [options]`;
 const { values: args } = parseArgs({
   options: {
-    ...Object.fromEntries(["wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
+    "senior-liens": { type: "boolean" },
+    ...Object.fromEntries(["business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
       .map((key) => [key, { type: "string" }])),
     arm: { type: "string" },
     days: { type: "string" },
@@ -37,6 +38,7 @@ const { values: args } = parseArgs({
 });
 if (args.help) {
   console.log(usage);
+  console.log("--business-borrowers 0–10000 adds one commercial cohort. --senior-liens reserves existing mortgage claims.");
   console.log("--wealth-usd <per citizen> replaces --capital-usd, including business cash. --convert-pct 0–100 protects the rest.");
   console.log("--ticks-per-day 1–48, --k0-pct 10–90, --debtor-rate 0–1000 per year, --adoption-days 0–36500.");
   console.log("--days <closes> counts from day 0. Default is 31.");
@@ -65,6 +67,7 @@ async function run() {
   const adoptionDays = integerOption("adoption-days", arms[args.arm].adoptionDays, 36500, 0);
   const ticks = integerOption("ticks-per-day", 1, 48);
   const k0Pct = integerOption("k0-pct", 50, 90, 10);
+  const businesses = integerOption("business-borrowers", 0, 10000, 0);
   const debtorRate = integerOption("debtor-rate", 0, 1000, 0);
   if (args["wealth-usd"] && args["capital-usd"]) throw new Error("Specify only one source of opening funds");
   const wealth = args["wealth-usd"] && integerOption("wealth-usd", 0, 1_000_000);
@@ -90,6 +93,8 @@ async function run() {
     ...Object.fromEntries(Object.entries(circulationDefaults).map(([key, value]) => [`scenario.${key}`, value])),
     "scenario.community": "mature",
     "scenario.seed": 41404,
+    "scenario.business_borrowers": businesses,
+    "scenario.senior_liens": Boolean(args["senior-liens"]),
     "scenario.prices": "history",
     "scenario.price_noise_pct": 0,
     "scenario.ticks_per_day": ticks,
@@ -118,7 +123,7 @@ async function run() {
   const rosterKey = "agents.HouseholdPopulationAgent.opening_members";
   if (debtorMultiplier !== 1) {
     sets[rosterKey] = sets[rosterKey].map((member) => {
-      if (member.role !== "debtor") return member;
+      if (member.role !== "debtor" || member.id === "business-owners") return member;
       const represented = (member.represented ?? 1) * debtorMultiplier;
       if (!Number.isSafeInteger(represented) || represented < 1 || represented > 10_000) {
         throw new Error(`--debtor-multiplier makes ${member.id} represent more than 10,000 households`);
@@ -162,7 +167,7 @@ async function run() {
   const creditSelector = toFunctionSelector("CreditExceeded()");
   let fundingRefusals = 0, creditRefusals = 0;
   for (let day = 0; day < days; day++) {
-    const frame = await world.step();
+    const frame = await world.step(null, { sampleBasket: true });
     const { operating_economy: op, households, sv, market_diagnostics: market } = frame;
     assert.equal(frame.day, day);
     const scaled = (value, field, scale = 1e6) => {
@@ -180,7 +185,7 @@ async function run() {
     assert.equal(op.arrived_citizens, arrivals);
     assert.equal(BigInt(op.entrant_usdc), BigInt(op.opening_usdc) * BigInt(arrivals) / BigInt(openingCitizens));
     assert.equal(op.opening_usdc, String((wealth ? BigInt(openingCitizens) * BigInt(wealth) : BigInt(capitalUsd)) * 1_000_000n), `day ${day}: unexpected operating capital`);
-    if (!debtorRate) assert.equal(households?.scheduled, 10, `day ${day}: unexpected household roster`);
+    if (!debtorRate) assert.equal(households?.scheduled, 10 + Number(businesses > 0), `day ${day}: unexpected household roster`);
     assert.equal(op.reserve_currency, "BUCK");
     // A quoted issue can fail the live funding or credit checks. Preserve
     // each revert in the journal and reject any other transaction mismatch.
@@ -218,7 +223,11 @@ async function run() {
     assert.equal(BigInt(frame.supply), BigInt(market.pooled_net_buck) + BigInt(market.outside_pools_buck));
     const debtors = world.pop.members.filter((member) => member.p.role === "debtor");
     const debtorsTotal = (value) => Number(debtors.reduce((sum, member) => sum + value(member), 0n)) / 1e6;
+    const samples = frame.basket_samples.map((v) => scaled(v, "tick BVIB", 1e18));
+    assert.equal(samples.length, ticks);
     const row = {
+      tick_abs_error: samples.reduce((n, v) => n + Math.abs(1 - v), 0) / ticks,
+      tick_signed_error: samples.reduce((n, v) => n + 1 - v, 0) / ticks,
       arm: args.arm, day, ...(day === 0 && { controls }),
       k, k_at_floor: BigInt(frame.buckK) === kMin, k_at_ceiling: BigInt(frame.buckK) === kMax,
       price: scaled(frame.buck_usd, "USD/BUCK"),
@@ -240,6 +249,13 @@ async function run() {
       investor_wait_count: households.investor_wait_count,
       investor_basket_count: households.investor_basket_count,
       household_principal_buck: scaled(households.drawn, "household principal"),
+      debtor_count: debtors.reduce((n, m) => n + (m.represented ?? 1), 0),
+      debtor_annual_income_usd: debtorsTotal((m) => m.incomeAnnual),
+      debtor_monthly_payment_usd: debtorsTotal((m) => m.payment),
+      debtor_interest_usd: debtorsTotal((m) => m.externalInterest),
+      debtor_refinanced_usdc: debtorsTotal((m) => m.calendarMachine.refinanced),
+      debtor_retired_buck: debtorsTotal((m) => m.unwound),
+      debtor_relief_buck: debtors.some((m) => m.ledger.at(-1).jub == null) ? null : debtorsTotal((m) => m.ledger.at(-1).jub),
       debtor_mortgage_opening_usd: debtorsTotal((member) => member.mortgage0),
       debtor_mortgage_usd: debtorsTotal((member) => member.mortgage),
       debtor_insured_face_usd: debtorsTotal((member) => member.face),

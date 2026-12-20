@@ -1,9 +1,9 @@
 // Simulated external dollar lender, mirrored by sim/household_calendar.py.
 // APR is integer ppb; interest rounds down once per bank day. Actual token
 // movements and Buck/Jubilee accounting remain the existing SDK's concern.
-import { parseEventLogs, zeroAddress } from "viem";
+import { isAddress, parseEventLogs, zeroAddress } from "viem";
 import { TransactionReceiptPending, TransactionReverted } from "../session.js";
-import { DEFAULTS, firstPayday, fundGrowth, MONTH_DAYS, mortgagePayments, stage } from "./household-policy.js";
+import { DEFAULTS, firstPayday, fundGrowth, MONTH_DAYS, mortgagePayments, stage, uniform } from "./household-policy.js";
 const MAX = (1n << 256n) - 1n, DENOMINATOR = 365n * 1_000_000_000n;
 const DAY = 86400n, BANK = "0x000000000000000000000000000000000000dEaD";
 const PHASES = ["income", "living", "insurance", "mortgage"];
@@ -92,12 +92,44 @@ export class MortgageBook {
   }
 }
 
+/** Established operating firm wallets and their confirmed household sales. */
+export class HouseholdLivingVendors {
+  #addresses;
+  #received = new Map();
+
+  constructor(addresses) {
+    if (!addresses.length || addresses.some((address) => !isAddress(address)
+        || [zeroAddress, BANK.toLowerCase()].includes(address.toLowerCase()))) {
+      throw new Error("Household living vendors require operating firm addresses");
+    }
+    const keys = addresses.map((address) => address.toLowerCase());
+    if (new Set(keys).size !== addresses.length) throw new Error("Household living vendors must be distinct");
+    this.#addresses = [...addresses];
+    for (const address of keys) this.#received.set(address, 0n);
+  }
+
+  recipient(member) {
+    const index = Math.floor(uniform(0, member, "living-vendor") * this.#addresses.length);
+    return this.#addresses[index];
+  }
+
+  received(address) { return this.#received.get(address.toLowerCase()) ?? 0n; }
+
+  record(address, amount) {
+    const key = address.toLowerCase();
+    if (!this.#received.has(key)) throw new Error("Unknown household living vendor");
+    this.#received.set(key, this.#received.get(key) + amount);
+  }
+}
+
 /** Scheduled actual/shadow books and receipt-backed recurring USD flows.
  * Observe every payday, independently of outgoing transaction uncertainty.
  * Only authenticated receipts commit real income/expenses; no hash means no
  * retry. Normal economic policy and saved-world import remain separate gates.
  */
 export class HouseholdCalendar {
+  #advancing = false;
+
   constructor(agent) {
     this.agent = agent; this.bound = false; this.queue = []; this.flow = null; this.incomeDue = 0n;
     for (const k of ["opening", "actualOpening", "pensionDue", "pensionPaid", "wagesDue", "wagesPaid",
@@ -282,7 +314,8 @@ export class HouseholdCalendar {
     if (receipt?.transactionHash?.toLowerCase() !== f.hash.toLowerCase()) throw new Error("household calendar receipt hash mismatch");
     if (receipt.status === "reverted") throw new TransactionReverted(f.phase, "household calendar operation reverted", receipt);
     if (f.phase === "income") return this.incomeFromReceipt(world, receipt, f.amount, f.hash);
-    return world.netSettlementOps.paymentFromReceipt(owner, BANK, f.amount, receipt, f.hash).receipt;
+    const recipient = f.phase === "living" ? f.livingPayment.recipient : BANK;
+    return world.netSettlementOps.paymentFromReceipt(owner, recipient, f.amount, receipt, f.hash).receipt;
   }
   nextPhase(f, phase) {
     return ["opening", "fund"].includes(f.period.kind) || phase === "mortgage" ? "complete"
@@ -290,7 +323,7 @@ export class HouseholdCalendar {
   }
   async apply(world, day, receipt) {
     const a = this.agent, f = this.flow, phase = f.phase, amount = f.amount;
-    let effective = null;
+    let effective = null, detail = {};
     if (phase === "mortgage") effective = (await this.recordMortgage(world, receipt, amount)).day;
     else if (phase === "income") {
       const { kind, pension } = f.period;
@@ -303,11 +336,14 @@ export class HouseholdCalendar {
         if (pension) this.pensionPaid += amount;
         else this.wagesPaid += amount;
       }
-    } else if (phase === "living") { a.livingArrears -= amount; a.livingPaid += amount; }
-    else { a.premiumArrears -= amount; a.extPremium += amount; }
+    } else if (phase === "living") {
+      const { recipient, vendors } = f.livingPayment;
+      if (vendors) { vendors.record(recipient, amount); detail = { recipient }; }
+      a.livingArrears -= amount; a.livingPaid += amount;
+    } else { a.premiumArrears -= amount; a.extPremium += amount; }
     f.phase = this.nextPhase(f, phase); f.hash = null; f.status = "running";
     await this.emit(world, day, "confirmed", { operation: phase, amounts: { usdc: amount }, effective_day: effective,
-      transaction_hash: receipt.transactionHash, receipt_block: receipt.blockNumber ?? null });
+      transaction_hash: receipt.transactionHash, receipt_block: receipt.blockNumber ?? null, ...detail });
   }
   async applyKnown(world, day, receipt) {
     const f = this.flow, phase = f.phase;
@@ -325,6 +361,12 @@ export class HouseholdCalendar {
       { expect: "either", tag: "household:calendar-income" });
   }
   async advance(world, day) {
+    if (this.#advancing) throw new Error("household calendar is already advancing");
+    this.#advancing = true;
+    try { return await this.#advance(world, day); }
+    finally { this.#advancing = false; }
+  }
+  async #advance(world, day) {
     await this.prepare(world, day);
     const a = this.agent, s = world.session;
     if (a.refinanceMachine.active || await a.pendingRepayment(world)) return this.active;
@@ -359,6 +401,10 @@ export class HouseholdCalendar {
           if (phase === "income" && f.period.kind === "opening") a.started = true;
           f.phase = this.nextPhase(f, phase); await this.emit(world, day, "skipped", { operation: phase }); continue;
         }
+        if (phase === "living" && !f.livingPayment) {
+          const vendors = world.householdLivingVendors;
+          f.livingPayment = { recipient: vendors?.recipient(a.member) ?? BANK, vendors };
+        }
         f.status = "pending"; f.hash = null;
         let receipt = null;
         try {
@@ -367,7 +413,10 @@ export class HouseholdCalendar {
             if (receipt?.status === "reverted" && receipt.transactionHash) throw new TransactionReverted("income", "household income mint reverted", receipt);
             if (receipt?.status !== "success" || !receipt.transactionHash) throw new TransactionReceiptPending(receipt?.transactionHash ?? null);
             this.incomeFromReceipt(world, receipt, amount, receipt.transactionHash);
-          } else receipt = (await world.netSettlementOps.payExact(world.holderAddress(a.account), BANK, amount)).receipt;
+          } else {
+            const recipient = phase === "living" ? f.livingPayment.recipient : BANK;
+            receipt = (await world.netSettlementOps.payExact(world.holderAddress(a.account), recipient, amount)).receipt;
+          }
         } catch (err) {
           f.hash = err.transactionHash ?? receipt?.transactionHash ?? null;
           const known = err instanceof TransactionReverted && err.receipt?.status === "reverted" && f.hash;

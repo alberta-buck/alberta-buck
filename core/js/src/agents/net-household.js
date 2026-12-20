@@ -170,6 +170,10 @@ export async function assessRefinance(a, world, day, { expected_relief_rate, exp
       for (const candidate of menu) {
         if (candidate.blockNumber !== blockNumber) throw new Error("household assessment block changed");
         if (candidate.reasons.some((r) => r !== "reserve-shortfall")) { candidate.reasons.forEach(reject); continue; }
+        // The bank retains its claim until the actual mortgage payment settles.
+        if (world.seniorLiens && candidate.coverage > 0n && active + candidate.coverage + a.mortgage > a.face) {
+          reject("senior-lien"); continue;
+        }
         if (book.issued + amount + candidate.premium > utilization) { reject("utilization"); continue; }
         const floor = max(retained, reserveFor(candidate));
         const wallet = min(max(0n, book.spendable - floor), max(0n, buckCap - amount));

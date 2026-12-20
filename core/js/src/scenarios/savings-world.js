@@ -179,6 +179,7 @@ export class SavingsWorld {
     this.openingDebtor = borrower ? { ...borrowerSettings(borrower, sets["scenario.custom_borrower"]),
       pay_day: 1, divest_rate: 0 } : null;
     this.rebalanceMode = sets["machine.rebalance_mode"] ?? "motion";
+    this.seniorLiens = [true, "true"].includes(sets["scenario.senior_liens"]);
     this.openingK = sets["deploy.k0"];
     const lendingEnabled = sets["machine.lending_enabled"] ?? false;
     if (![true, false, "true", "false"].includes(lendingEnabled)) {
@@ -245,6 +246,7 @@ export class SavingsWorld {
       accumulation: this.accumulation, protectedCore: this.protectedCore, sleeveWarmup: this.sleeveWarmup,
       ...deployment, params, ...given });
     if (firstTickTimestamp !== undefined) w.householdEpoch = firstTickTimestamp;
+    w.seniorLiens = this.seniorLiens;
     w.householdCloseMarks = true;
     const T = this.ticksPerDay;
     const arb = new ParityArb({ everyTick: true });
@@ -273,9 +275,9 @@ export class SavingsWorld {
   }
 
   /** One simulated day: act on each tick, then mark household books at the close. */
-  async step(onTick) {
+  async step(onTick, { sampleBasket = false } = {}) {
     const w = this.world, d = this.day;
-    const fills = [];
+    const fills = [], basketSamples = [];
     for (let k = 0; k < this.ticksPerDay; k++) {
       for (const a of this.cast) await a.act(w, d, k);
       if (!k && this.operatingSettings && d >= this.operatingSettings.startDay) {
@@ -293,10 +295,12 @@ export class SavingsWorld {
         await this.operatingEconomy.act(w, d, k);
       }
       fills.push(...rebalanceFills(w, d, k));
+      if (sampleBasket) basketSamples.push(String(await w.bvib()));
       onTick?.(d + k / this.ticksPerDay);
     }
     for (const member of this.pop.members) await member.record(w, d);
     const frame = await this.frame(d);
+    if (sampleBasket) frame.basket_samples = basketSamples;
     frame.rebalance_fills = fills;
     this.frames.push(frame);
     this.day += 1;

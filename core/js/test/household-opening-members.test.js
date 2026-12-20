@@ -118,3 +118,19 @@ test("local savings frames read an installed sleeve's valuation", async () => {
   assert.equal((await sim.frame(1)).sleeve_value, undefined);
   assert.deepEqual(observed, ["value"]);
 });
+
+test("secured business cohort and independent end to detailed arrivals", async () => {
+  const { communitySettings } = await import("../sandbox/src/savings/community.js");
+  const { arrivalState, arrivalsStep } = await import("../src/agents/household-policy.js");
+  const sets = communitySettings({ "scenario.community": "mature", "scenario.business_borrowers": 9 });
+  const rows = sets["agents.HouseholdPopulationAgent.opening_members"];
+  const p = population({ opening_members: rows, arrival_days: 1 });
+  assert.equal(p.opening_members.at(-1).represented, 9);
+  assert.equal(p.opening_members.at(-1).settings.mortgage_payments, 180);
+  const s = arrivalState(41404, "test");
+  arrivalsStep(s, 41404, "test", 0, 5, 1, .5, p);
+  const past = { ...s.intensity };
+  assert.ok(past.debtor > 0);
+  assert.deepEqual(arrivalsStep(s, 41404, "test", 1, 5, .8, .9, p), []);
+  assert.deepEqual(s.intensity, past);
+});

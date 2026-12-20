@@ -1,0 +1,10 @@
+{
+  "id": "business-owners",
+  "label": "Commercial property owners",
+  "role": "debtor",
+  "settings": {
+    "age": 45, "home_k": 1000, "ltv": 0.6, "apr": 0.06,
+    "mortgage_payments": 180, "premium_bp": 70, "income_frac": 0.18,
+    "living_frac": 0.5, "cash_k": 75, "buffer_k": 25, "divest_rate": 0
+  }
+}

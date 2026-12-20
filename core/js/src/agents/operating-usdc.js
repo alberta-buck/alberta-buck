@@ -1,0 +1,125 @@
+import { TransactionReverted } from "../session.js";
+
+const spendingShare = (amount) => amount * 9n / 10n;
+const total = (rows, field) => rows.reduce((sum, row) => sum + row[field], 0n);
+const count = (rows, field) => rows.reduce((sum, row) => sum + row[field], 0);
+
+function allocate(amount, shares) {
+  const weight = shares.reduce((sum, share) => sum + share, 0n);
+  let remaining = amount;
+  return shares.map((share, i) => {
+    const portion = i === shares.length - 1 ? remaining : amount * share / weight;
+    remaining -= portion;
+    return portion;
+  });
+}
+
+/** Complementary payroll and consumer purchases funded by existing USDC. */
+export class OperatingUsdcFlows {
+  #firms = [];
+  #terms;
+  #day;
+  #active = false;
+  #pending;
+
+  get reservedCash() { return total(this.#firms, "payroll") - total(this.#firms, "spending"); }
+
+  async act(world, firms, citizen, shares, payrollDue, elapsed) {
+    if (this.#active) throw new Error("USDC settlement is already active");
+    if (!Number.isSafeInteger(elapsed) || elapsed < 0 || typeof payrollDue !== "bigint" || payrollDue < 0n
+        || !firms.length || firms.length !== shares.length || shares.some((share) => typeof share !== "bigint" || share <= 0n)) {
+      throw new Error("Invalid USDC settlement terms");
+    }
+    const addresses = [...firms, citizen].map((wallet) => wallet.address.toLowerCase());
+    if (new Set(addresses).size !== addresses.length) throw new Error("USDC settlement requires distinct wallets");
+    const terms = [...addresses, ...shares].join(":");
+    if (this.#terms !== undefined && this.#terms !== terms) throw new Error("USDC settlement wallets or shares changed");
+    if (!this.#terms) {
+      this.#terms = terms;
+      this.#firms = firms.map(() => ({ due: 0n, payroll: 0n, spendingDue: 0n, spending: 0n, payrollMisses: 0, spendingMisses: 0 }));
+    }
+    if (this.#day && (elapsed < this.#day.elapsed || (elapsed === this.#day.elapsed && payrollDue !== this.#day.payrollDue)
+        || (elapsed > this.#day.elapsed && this.#day.phase !== "complete"))) {
+      throw new Error("USDC settlement day changed before completion or moved backwards");
+    }
+    if (this.#day?.elapsed !== elapsed) {
+      this.#day = { elapsed, payrollDue, phase: "payroll", nextFirm: 0 };
+      allocate(payrollDue, shares).forEach((amount, i) => { this.#firms[i].due += amount; });
+    }
+    this.#active = true;
+    try {
+      const day = this.#day;
+      if (day.phase === "payroll") {
+        for (; day.nextFirm < firms.length; day.nextFirm++) {
+          const i = day.nextFirm, firm = this.#firms[i], due = firm.due - firm.payroll;
+          const paid = await this.#pay(world, firms[i], citizen, due);
+          firm.payroll += paid;
+          if (paid < due) firm.payrollMisses++;
+        }
+        const earned = spendingShare(total(this.#firms, "payroll")) - total(this.#firms, "spendingDue");
+        allocate(earned, shares).forEach((amount, i) => { this.#firms[i].spendingDue += amount; });
+        day.phase = "spending";
+        day.nextFirm = 0;
+      }
+      if (day.phase === "spending") {
+        const payroll = total(this.#firms, "payroll"), saved = payroll - spendingShare(payroll);
+        for (; day.nextFirm < firms.length; day.nextFirm++) {
+          const i = day.nextFirm, firm = this.#firms[i], due = firm.spendingDue - firm.spending;
+          const paid = await this.#pay(world, citizen, firms[i], due, saved);
+          firm.spending += paid;
+          if (paid < due) firm.spendingMisses++;
+        }
+        day.phase = "complete";
+      }
+    } finally {
+      this.#active = false;
+    }
+  }
+
+  async #pay(world, from, to, due, reserved = 0n) {
+    const ops = world.netSettlementOps;
+    if (this.#pending) {
+      const { hash, amount } = this.#pending;
+      if (!hash) throw new Error("USDC settlement outcome is unknown and its hash is unavailable");
+      const receipt = await world.session.client.getTransactionReceipt({ hash });
+      if (receipt?.transactionHash?.toLowerCase() !== hash.toLowerCase()) throw new Error("USDC settlement receipt hash mismatch");
+      if (receipt.status !== "reverted") ops.paymentFromReceipt(from.address, to.address, amount, receipt, hash);
+      this.#pending = undefined;
+      return receipt.status === "reverted" ? 0n : amount;
+    }
+    if (due === 0n) return 0n;
+    const balance = await world.session.call(world.usdc, "balanceOf", [from.address]);
+    const available = balance - reserved;
+    const amount = due < available ? due : available;
+    if (amount <= 0n) return 0n;
+    this.#pending = { amount, hash: null };
+    try {
+      await ops.payExact(from.address, to.address, amount);
+    } catch (error) {
+      if (error instanceof TransactionReverted && error.receipt?.status === "reverted" && error.transactionHash) {
+        this.#pending = undefined;
+        return 0n;
+      }
+      this.#pending.hash = error?.transactionHash ?? null;
+      throw error;
+    }
+    this.#pending = undefined;
+    return amount;
+  }
+
+  frame() {
+    const payrollDue = total(this.#firms, "due"), payroll = total(this.#firms, "payroll");
+    const planned = spendingShare(payrollDue), spending = total(this.#firms, "spending");
+    return {
+      payroll_due_usdc: String(payrollDue), payroll_usdc: String(payroll), payroll_arrears_usdc: String(payrollDue - payroll),
+      payroll_misses: count(this.#firms, "payrollMisses"), planned_spending_usdc: String(planned), spending_usdc: String(spending),
+      spending_arrears_usdc: String(total(this.#firms, "spendingDue") - spending), spending_gap_usdc: String(planned - spending),
+      spending_misses: count(this.#firms, "spendingMisses"), saved_usdc: String(payroll - spendingShare(payroll)),
+      firms: this.#firms.map((firm) => ({
+        payroll_due_usdc: String(firm.due), payroll_usdc: String(firm.payroll), payroll_arrears_usdc: String(firm.due - firm.payroll),
+        payroll_misses: firm.payrollMisses, spending_usdc: String(firm.spending),
+        spending_arrears_usdc: String(firm.spendingDue - firm.spending), spending_misses: firm.spendingMisses,
+      })),
+    };
+  }
+}

@@ -68,7 +68,7 @@ ROLES                           = ("debtor", "saver", "investor")
 SUPPLY                          = ("debtor", "saver")   # drawn while the BUCK is dear; investors while it is cheap
 GROWTH                          = ("steady", "rising", "falling")
 POPULATION                      = dict(
-    opening_members=[], initial_debtors=5, initial_savers=5, initial_investors=0,
+    opening_members=[], arrival_days=None, initial_debtors=5, initial_savers=5, initial_investors=0,
     debtor_rate=3., saver_rate=3., investor_rate=0.,
     growth="steady", gain=50., gain_cap=4., signal_halflife_days=30., settle_days=7, max_members=2000,
     # Issuers arrive faster as K rises, by (1 - k_ref) / (1 - K): the BUCKs an insured dollar yields
@@ -278,6 +278,8 @@ def population(given):
                       debtor_rate=rate * (1 - share))
     result.update({k: given[k] for k in POPULATION if k in given})
     result["opening_members"]   = members
+    if result["arrival_days"] is not None:
+        result["arrival_days"] = _count(float(result["arrival_days"]), "arrival_days")
     for role in ROLES:
         result[f"initial_{role}s"] = _count(float(result[f"initial_{role}s"]), f"initial_{role}s")
         result[f"{role}_rate"]  = float(result[f"{role}_rate"])
@@ -357,6 +359,8 @@ def arrivals_step(state, seed, population, day, days, bvib, k, p):
         if role in SUPPLY:
             m                  *= state["k_factor"]
         state["multiplier"][role] = m
+        if p.get("arrival_days") is not None and day >= p["arrival_days"]:
+            continue
         state["intensity"][role] += p[f"{role}_rate"] * pace * m / 365.25
         while state["intensity"][role] >= state["due"][role]:
             arrived.append((role, state["arrived"][role]))

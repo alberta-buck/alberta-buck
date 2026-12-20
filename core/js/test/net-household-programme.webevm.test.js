@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import { nodeWebevmSession } from "../src/nodefs.js";
 import { buildEquilibriumWorld } from "../src/scenarios/eqworld.js";
 import { CreditHouseholdAgent } from "../src/agents/credit-household.js";
+import { HouseholdLivingVendors } from "../src/agents/household-calendar.js";
+import { OperatingUsdcFlows } from "../src/agents/operating-usdc.js";
 import { TransactionReceiptPending } from "../src/session.js";
 import { advanceTime, DAY } from "../src/buckworld.js";
 import { artifact } from "../artifacts/bundle.mjs";
@@ -48,6 +50,13 @@ test("automatic debtors stage closing, resume cash and serialize calendar/receip
   a.p.utilization = spec.insufficient_utilization;
   assert.equal((await a.assessNetRefinance(world, 1, spec.forecasts)).plan, null, "future K/capacity cannot finance the programme");
   a.p.utilization = spec.settings.utilization;
+  world.seniorLiens = true;
+  a.mortgage = a.face;
+  const locked = await a.assessNetRefinance(world, 1, spec.forecasts);
+  assert.equal(locked.plan, null);
+  assert.ok(locked.context.rejections["senior-lien"] > 0);
+  a.mortgage = before.mortgage;
+  world.seniorLiens = false;
   const { plan, verdict, context } = await a.assessNetRefinance(world, 1, spec.forecasts);
   assert.equal((await s.client.getBlock()).number, before.block); assert.equal(a.mortgage, before.mortgage);
   assert.equal(a.hypoMortgage, before.shadow);
@@ -204,4 +213,94 @@ test("retirement income and fund transfers reconcile both statements", async () 
       - book.living - book.insurance - book.interest);
     assert.equal(book.net_worth, (side === "buck" ? mark.nw : mark.hypo) + a.face);
   }
+});
+
+test("household living payments reach one operating vendor after receipt recovery", async () => {
+  const s = await nodeWebevmSession(PINNED_CLOCK);
+  const world = await buildEquilibriumWorld(s, artifact, { identity, wheelArb: false, targetBuck: 1_000_000n * RAW,
+    urArtifact: JSON.parse(readFileSync(new URL("../../../alberta_buck/sim/artifacts/UniversalRouter.json", import.meta.url))),
+  });
+  const { flow } = JSON.parse(readFileSync(new URL("../../../test/fixtures/household-calendar.json", import.meta.url)));
+  const household = new CreditHouseholdAgent({ account: { address: "0x0000000000000000000000000000000000abf079" },
+    member: "named-debtor", settings: { ...flow.settings, pay_day: 0 } });
+  await household.setup(world);
+  const cal = household.calendarMachine, balance = (address) => s.call(world.usdc, "balanceOf", [address]);
+  const at = async (day) => advanceTime(world, cal.epoch + BigInt(day * DAY) - (await s.client.getBlock()).timestamp);
+  const living = BigInt(flow.living), regularBankPayment = BigInt(flow.full_premium) + household.payment;
+  const bankBefore = await balance(BANK);
+  assert.equal(await household.advanceNetCalendar(world, 0), false);
+  await at(30);
+  assert.equal(await household.advanceNetCalendar(world, 30), false);
+  assert.equal(await balance(BANK) - bankBefore, living + regularBankPayment);
+
+  const first = (await world.proxyFor({ address: "test:vendor:0" })).address;
+  const second = (await world.proxyFor({ address: "test:vendor:1" })).address;
+  const vendors = world.householdLivingVendors = new HouseholdLivingVendors([first, second]);
+  assert.equal(vendors.recipient(household.member), second);
+  const pay = world.netSettlementOps.payExact;
+  await at(60);
+  try {
+    world.netSettlementOps.payExact = async (...args) => {
+      assert.equal(args[1], second);
+      const result = await pay(...args);
+      throw new TransactionReceiptPending(result.receipt.transactionHash);
+    };
+    assert.equal(await household.advanceNetCalendar(world, 60), true);
+  } finally { world.netSettlementOps.payExact = pay; }
+  assert.equal(await balance(second), living);
+  assert.equal(vendors.received(second), 0n);
+  assert.equal(household.livingPaid, living);
+  assert.equal(household.hypoLiving, 2n * living);
+
+  const replacement = world.householdLivingVendors = new HouseholdLivingVendors([first]);
+  assert.equal(await household.advanceNetCalendar(world, 60), false);
+  assert.equal(await household.advanceNetCalendar(world, 60), false);
+  assert.equal(await balance(second), living);
+  assert.equal(await balance(first), 0n);
+  assert.equal(await balance(BANK) - bankBefore, living + 2n * regularBankPayment);
+  assert.equal(vendors.received(second), living);
+  assert.equal(replacement.received(first), 0n);
+  assert.equal(household.livingPaid, 2n * living);
+  assert.deepEqual(household.householdEventsSince().filter((event) => event.recipient).map((event) => event.recipient), [second]);
+});
+
+test("complementary USDC payroll rolls arrears and spends only confirmed earnings", async () => {
+  const s = await nodeWebevmSession(PINNED_CLOCK);
+  const world = await buildEquilibriumWorld(s, artifact, { identity, wheelArb: false, targetBuck: 1_000_000n * RAW,
+    urArtifact: JSON.parse(readFileSync(new URL("../../../alberta_buck/sim/artifacts/UniversalRouter.json", import.meta.url))),
+  });
+  const keys = ["first", "second", "citizen"].map((name) => ({ address: `test:operating-usdc:${name}` }));
+  const wallets = [];
+  for (const key of keys) wallets.push(await world.proxyFor(key));
+  const [first, second, citizen] = wallets, firms = [first, second], shares = [3n, 2n];
+  await world.fiatIn(keys[0], 30n); await world.fiatIn(keys[1], 100n);
+  const balances = () => Promise.all(wallets.map((wallet) => s.call(world.usdc, "balanceOf", [wallet.address])));
+  const flows = new OperatingUsdcFlows(), pay = world.netSettlementOps.payExact;
+  try {
+    world.netSettlementOps.payExact = async (...args) => {
+      const result = await pay(...args);
+      if (args[0] === citizen.address) throw new TransactionReceiptPending(result.receipt.transactionHash);
+      return result;
+    };
+    await assert.rejects(flows.act(world, firms, citizen, shares, 100n, 0), TransactionReceiptPending);
+  } finally { world.netSettlementOps.payExact = pay; }
+  assert.equal(flows.frame().payroll_usdc, "70");
+  assert.equal(flows.frame().spending_usdc, "0");
+  assert.deepEqual(await balances(), [37n, 60n, 33n]);
+
+  await flows.act(world, firms, citizen, shares, 100n, 0);
+  await flows.act(world, firms, citizen, shares, 100n, 0);
+  assert.deepEqual(await balances(), [37n, 86n, 7n]);
+  assert.equal(flows.frame().payroll_arrears_usdc, "30");
+  assert.equal(flows.frame().spending_gap_usdc, "27");
+  assert.equal(flows.reservedCash, 7n);
+  await flows.act(world, firms, citizen, shares, 20n, 1);
+  assert.equal(flows.frame().payroll_arrears_usdc, "5");
+  await flows.act(world, firms, citizen, shares, 0n, 2);
+  assert.deepEqual(await balances(), [22n, 96n, 12n]);
+  const { firms: rows, ...frame } = flows.frame();
+  assert.deepEqual(frame, { payroll_due_usdc: "120", payroll_usdc: "120", payroll_arrears_usdc: "0", payroll_misses: 2,
+    planned_spending_usdc: "108", spending_usdc: "108", spending_arrears_usdc: "0", spending_gap_usdc: "0",
+    spending_misses: 0, saved_usdc: "12" });
+  assert.deepEqual(rows.map((firm) => firm.payroll_usdc), ["72", "48"]);
 });

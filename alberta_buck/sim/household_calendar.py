@@ -10,6 +10,7 @@ from alberta_buck.sim import household_policy as policy
 from alberta_buck.sim.household_policy import first_payday
 from buck_core import TransactionReceiptPending, TransactionReverted
 from buck_core.session import Expect, _txhex
+from web3 import Web3
 from web3.logs import DISCARD
 
 MAX = 2**256 - 1
@@ -17,6 +18,7 @@ DAY_RATE_DENOMINATOR = 365 * 10**9
 DAY_SECONDS = 86400
 MORTGAGE_INSTALLMENTS = policy.DEFAULTS["mortgage_payments"]
 ZERO = "0x0000000000000000000000000000000000000000"
+BANK = "0x000000000000000000000000000000000000dead"
 
 
 def mortgage_payment(principal, apr, installments=MORTGAGE_INSTALLMENTS):
@@ -133,6 +135,29 @@ class MortgageBook:
         if not self.start_day <= day <= self.state.day:
             raise ValueError("external mortgage historical day unavailable")
         return self._replay(day, self._payments)
+
+
+class HouseholdLivingVendors:
+    """Established operating firm wallets and their confirmed household sales."""
+
+    def __init__(self, addresses):
+        self._addresses = tuple(addresses)
+        if not self._addresses or any(not Web3.is_address(address) or address.lower() in (ZERO, BANK)
+                                      for address in self._addresses):
+            raise ValueError("Household living vendors require operating firm addresses")
+        self._received = {address.lower(): 0 for address in self._addresses}
+        if len(self._received) != len(self._addresses):
+            raise ValueError("Household living vendors must be distinct")
+
+    def recipient(self, member):
+        index = int(policy.uniform(0, member, "living-vendor") * len(self._addresses))
+        return self._addresses[index]
+
+    def received(self, address):
+        return self._received.get(address.lower(), 0)
+
+    def record(self, address, amount):
+        self._received[address.lower()] += amount
 
 
 class HouseholdCalendar:
@@ -383,12 +408,14 @@ class HouseholdCalendar:
             raise TransactionReverted(f["phase"], "household calendar operation reverted", receipt)
         if f["phase"] == "income":
             return self._income_from_receipt(d, receipt, f["amount"], f["hash"])
-        return d.net_settlement_ops.payment_from_receipt(a.address, a.SINK, f["amount"], receipt,
+        recipient = f["living_payment"][0] if f["phase"] == "living" else a.SINK
+        return d.net_settlement_ops.payment_from_receipt(a.address, recipient, f["amount"], receipt,
                                                         expected_hash=f["hash"]).receipt
 
     def _apply(self, d, day, receipt):
         a, f = self.agent, self.flow
         phase, amount, effective = f["phase"], f["amount"], None
+        detail = {}
         if phase == "mortgage":
             _, effective = self.record_mortgage(d, receipt, amount)  # required before financial commit
         elif phase == "income":
@@ -411,6 +438,10 @@ class HouseholdCalendar:
                 else:
                     self.wages_paid += amount
         elif phase == "living":
+            recipient, vendors = f["living_payment"]
+            if vendors is not None:
+                vendors.record(recipient, amount)
+                detail["recipient"] = recipient
             a.living_arrears -= amount
             a.living_paid += amount
         else:
@@ -419,7 +450,7 @@ class HouseholdCalendar:
         f["phase"] = self._after(f["period"]["kind"], phase)
         f["hash"], f["status"] = None, "running"
         self._emit(d, day, "confirmed", operation=phase, amounts={"usdc": amount}, effective_day=effective,
-                   transaction_hash=_txhex(receipt["transactionHash"]), receipt_block=receipt.get("blockNumber"))
+                   transaction_hash=_txhex(receipt["transactionHash"]), receipt_block=receipt.get("blockNumber"), **detail)
 
     def _apply_known(self, d, day, receipt):
         f, a = self.flow, self.agent
@@ -483,6 +514,9 @@ class HouseholdCalendar:
                     f["phase"] = self._after(f["period"]["kind"], phase)
                     self._emit(d, day, "skipped", operation=phase)
                     continue
+                if phase == "living" and "living_payment" not in f:
+                    vendors = getattr(d, "household_living_vendors", None)
+                    f["living_payment"] = (vendors.recipient(a.member) if vendors is not None else a.SINK, vendors)
                 f["status"], f["hash"] = "pending", None
                 receipt, txhash = None, None
                 try:
@@ -495,7 +529,8 @@ class HouseholdCalendar:
                             raise TransactionReceiptPending(txhash or None)
                         self._income_from_receipt(d, receipt, amount, txhash)
                     else:
-                        receipt = d.net_settlement_ops.pay_exact(a.address, a.SINK, amount).receipt
+                        recipient = f["living_payment"][0] if phase == "living" else a.SINK
+                        receipt = d.net_settlement_ops.pay_exact(a.address, recipient, amount).receipt
                 except Exception as exc:
                     f["hash"] = getattr(exc, "transaction_hash", None) or txhash
                     known = isinstance(exc, TransactionReverted) and exc.receipt.get("status") == 0 and f["hash"]

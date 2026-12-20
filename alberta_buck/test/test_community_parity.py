@@ -126,3 +126,21 @@ def test_mature_community_python_and_javascript_agree():
         assert js["stages"] == [[policy.stage(p, 0, d), policy.drawdown_share(p, 0, d)] for d in (0, 365, 366, 1825)]
         assert int(js["wallet"]) == policy.net_wallet_target(98 * 10**16, 180, 36000, p)
         assert js["paydown"] == [int(1e9 * policy.paydown(max(0, d - p["retire_disc"]), p)) for d in (0, .01, .03, .05)]
+
+
+def test_business_loan_and_arrival_stop(tmp_path):
+    exp = experiment.load(ECONOMY, ["scenario.community=mature", "scenario.business_borrowers=9",
+                                   f"agents.{POP}.arrival_days=1"])
+    pop = policy.population(exp.agents[POP])
+    loan = pop["opening_members"][-1]
+    assert loan["id"] == "business-owners" and loan["represented"] == 9
+    assert loan["settings"]["mortgage_payments"] == 180
+    state = policy.arrival_state(41404, POP)
+    policy.arrivals_step(state, 41404, POP, 0, 5, 1., .5, pop)
+    past = dict(state["intensity"])
+    assert past["debtor"] > 0
+    assert not policy.arrivals_step(state, 41404, POP, 1, 5, .8, .9, pop)
+    assert past == state["intensity"]
+    path = tmp_path / "resolved.toml"
+    path.write_text(experiment.to_toml(exp.cfg))
+    assert experiment.load(path).cfg == exp.cfg
