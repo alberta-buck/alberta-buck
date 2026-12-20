@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BUCK wallet demand calculator</title>
+<style>
+  :root {
+    color-scheme: light;
+    font: 100%/1.5 system-ui, sans-serif;
+    color: #182e2c;
+    background: #eff3ee;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 74rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+  header { border-bottom: 1px solid #bccdc4; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+  h1 { font-size: clamp(2rem, 5.5vw, 3.4rem); line-height: 1.08; letter-spacing: -.045em; margin: 0 0 .5rem; }
+  h2 { font-size: 1.25rem; margin: 0 0 .75rem; letter-spacing: -.02em; }
+  p { margin: .5rem 0; }
+  .muted { color: #405a55; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .panel { background: #fff; border: 1px solid #cddbd3; border-radius: 1rem; padding: clamp(1rem, 3vw, 1.5rem); }
+  .presets { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 1.25rem; }
+  button, input { font: inherit; color: inherit; }
+  button { padding: .45rem .7rem; cursor: pointer; border-radius: .5rem; background: #eef5ef; border: 1px solid #8da89e; }
+  button:hover { background: #dceee4; }
+  :focus-visible { outline: 3px solid #116b53; outline-offset: 3px; }
+  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+  label { display: block; font-size: .9rem; font-weight: 650; }
+  input { width: 100%; border: 1px solid #8da89e; border-radius: .45rem; padding: .45rem .55rem; margin-top: .25rem; background: #fff; }
+  input[aria-invalid="true"] { border-color: #a12d20; }
+  .wide { grid-column: 1 / -1; }
+  .hero { background: #174e41; color: #fff; padding: .85rem 1rem; border-radius: .65rem; margin-bottom: .55rem; }
+  .hero strong { display: block; font-size: clamp(1.5rem, 4vw, 2.35rem); font-weight: 700; letter-spacing: -.04em; overflow-wrap: anywhere; }
+  .hero span { font-size: .9rem; }
+  dl { margin: 0; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: .65rem; padding: .45rem 0; border-bottom: 1px solid #e0e9e3; }
+  .row:last-child { border-bottom: 0; }
+  dt { font-size: .9rem; }
+  dd { margin: 0; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  details { margin-top: .85rem; }
+  summary { cursor: pointer; font-weight: 650; }
+  .note { font-size: .875rem; }
+  .error { color: #911f1b; margin-bottom: 1rem; }
+  @media (max-width: 48rem) { .layout { grid-template-columns: 1fr; } }
+  @media (max-width: 25rem) { .fields { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>BUCK wallet demand</h1>
+    <p class="muted">Estimate how much BUCK households and businesses would hold to cover routine payments.</p>
+  </header>
+  <div class="layout">
+    <section class="panel" aria-labelledby="assumptions-heading">
+      <h2 id="assumptions-heading">Assumptions</h2>
+      <div class="presets" role="group" aria-label="Scenario presets">
+        <button type="button" data-citizens="16000" data-supply="68000000">Sandbox</button>
+        <button type="button" data-citizens="360" data-supply="18000000">Five-year opening</button>
+        <button type="button" data-citizens="2156" data-supply="25000000">Five-year closing</button>
+      </div>
+      <p class="muted note">Presets change the citizen count and reference supply.</p>
+      <div class="fields" id="assumptions">
+        <label>Represented citizens
+          <input id="citizens" type="number" value="16000" min="0" step="1" required>
+        </label>
+        <label>Annual income per citizen ($)
+          <input id="income" type="number" value="37500" min="0" step="any" required>
+        </label>
+        <label>Payroll and spending in BUCK (%)
+          <input id="coverage" type="number" value="10" min="0" max="100" step="any" required>
+        </label>
+        <label>Household spending (% of payroll)
+          <input id="spending" type="number" value="90" min="0" max="100" step="any" required>
+        </label>
+        <label>Household liquid balance (days)
+          <input id="citizen-days" type="number" value="21" min="0" step="any" required>
+        </label>
+        <label>Business operating balance (days)
+          <input id="firm-days" type="number" value="27" min="0" step="any" required>
+        </label>
+        <label>Supplier payments (% of payroll)
+          <input id="suppliers" type="number" value="50" min="0" step="any" required>
+        </label>
+        <label>Reference gross supply (BUCK)
+          <input id="supply" type="number" value="68000000" min="0" step="any" aria-describedby="supply-hint">
+        </label>
+        <p class="wide muted note" id="supply-hint">Leave supply blank to omit the supply comparison. Income uses reference parity of $1 per BUCK.</p>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="results-heading">
+      <h2 id="results-heading">Modeled balances</h2>
+      <p id="error" class="error" role="status" hidden></p>
+      <div id="results" aria-live="polite">
+        <div class="hero">
+          <span>Gross wallet balance target</span>
+          <strong id="gross-output">—</strong>
+          <span id="share-output"></span>
+        </div>
+        <dl>
+          <div class="row"><dt>Household liquid balance</dt><dd id="citizen-output">—</dd></div>
+          <div class="row"><dt>Business operating balance</dt><dd id="firm-output">—</dd></div>
+          <div class="row"><dt>Annual payroll handled in BUCK</dt><dd id="payroll-output">—</dd></div>
+          <div class="row"><dt>Annual funding gap before other costs</dt><dd id="gap-output">—</dd></div>
+        </dl>
+        <details open>
+          <summary>Payroll-day sensitivity</summary>
+          <p class="muted note">Use 59 days of household spending and 30⅓ weighted days of payroll and supplier payments to compare the legacy holding periods.</p>
+          <dl>
+            <div class="row"><dt>Gross target using legacy days</dt><dd id="legacy-output">—</dd></div>
+          </dl>
+        </details>
+      </div>
+    </section>
+  </div>
+  <footer class="muted note">
+    <p>Household balances cover daily household spending. Firm balances cover daily payroll and supplier payments. The annual funding gap equals covered payroll minus household spending before other costs. Daily amounts use a 365-day year.</p>
+    <p>The calculator estimates desired operating balances at reference parity. Issuance, actual market demand and market price are outside its scope.</p>
+  </footer>
+</main>
+<script>
+  const fieldIds = ['citizens', 'income', 'coverage', 'spending', 'citizen-days', 'firm-days', 'suppliers', 'supply'];
+  const fields = fieldIds.map(id => document.getElementById(id));
+  const error = document.getElementById('error');
+  const results = document.getElementById('results');
+  const moneyFormat = new Intl.NumberFormat('en', {maximumFractionDigits: 2});
+  const percentFormat = new Intl.NumberFormat('en', {style: 'percent', maximumFractionDigits: 2});
+
+  function calculate(citizens, income, coverage, spending, citizenDays, firmDays, suppliers) {
+    const payroll = citizens * income * (coverage / 100);
+    const spendingShare = spending / 100;
+    const citizenBalance = payroll / 365 * spendingShare * citizenDays;
+    const firmBalance = payroll / 365 * (1 + suppliers / 100) * firmDays;
+    return {
+      gross: citizenBalance + firmBalance,
+      citizen: citizenBalance,
+      firm: firmBalance,
+      payroll,
+      gap: payroll * (1 - spendingShare),
+      legacy: payroll / 365 * (spendingShare * 59 + (1 + suppliers / 100) * (91 / 3))
+    };
+  }
+
+  function render() {
+    const invalidFields = fields.filter(field => !field.validity.valid);
+    for (const field of fields) {
+      field.setAttribute('aria-invalid', String(invalidFields.includes(field)));
+    }
+    const values = fields.map(field => field.valueAsNumber);
+    const supply = values.pop();
+    const amounts = calculate(...values);
+    const validAmounts = Object.values(amounts).every(Number.isFinite);
+    results.hidden = invalidFields.length > 0 || !validAmounts;
+    error.hidden = !results.hidden;
+    if (results.hidden) {
+      error.textContent = invalidFields.length
+        ? 'Enter a value within the allowed range for each highlighted input.'
+        : 'The calculation exceeds the supported numeric range.';
+      return;
+    }
+    for (const [key, value] of Object.entries(amounts)) {
+      document.getElementById(key + '-output').textContent =
+        moneyFormat.format(value) + (key === 'payroll' || key === 'gap' ? ' BUCK/yr' : ' BUCK');
+    }
+    const supplyShare = amounts.gross / supply;
+    document.getElementById('share-output').textContent =
+      supply > 0 && Number.isFinite(supplyShare)
+        ? percentFormat.format(supplyShare) + ' of reference gross supply'
+        : '';
+  }
+
+  document.getElementById('assumptions').addEventListener('input', render);
+  for (const button of document.querySelectorAll('button[data-citizens]')) {
+    button.addEventListener('click', () => {
+      document.getElementById('citizens').value = button.dataset.citizens;
+      document.getElementById('supply').value = button.dataset.supply;
+      render();
+    });
+  }
+  render();
+</script>
+</body>
+</html>

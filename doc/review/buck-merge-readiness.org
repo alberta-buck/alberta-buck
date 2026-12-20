@@ -4375,3 +4375,141 @@ Keep this guard on both arms. Separate the unprotected accumulation
 treatment tested here from the fixed-unit protected core. A sustained
 discount, real savings return and redemption liquidity remain open
 questions before any longer campaign.
+
+** December 19 funding the mature community
+
+*** Why the current settings cannot answer the adoption question
+
+Retain the existing experiments as thin operating-demand stress tests.
+Do not infer a mature economy's equilibrium K, sustainable issuance
+or savings return from them. The earlier controlled comparison still
+isolates the negative ceiling bug. Demand calibration is a separate axis.
+
+In the fixed-clock 1,000-per-household example, read =netBalanceOf=
+at the first close for the BUCK/USDC pool, the five TOKEN/BUCK pools,
+SimLP and the basket, then reconcile to total supply and operating
+wallets. Local probe in =build/sim/mature-shock-20261218/float.mjs=.
+
+| First close                       | Net BUCK |
+|-----------------------------------+----------|
+| Six trading pools                 | 64844212 |
+| SimLP outside the pools           |  2999701 |
+| Citizens and businesses           |   149418 |
+| Remaining accounts, approximately |     4837 |
+| Total supply                      | 67998167 |
+
+Amounts rounded independently. The pools hold 95.36% of supply.
+The initial operating population of 16,000 shares $1M. Annualized
+payroll is 750,000 BUCK or 46.875 BUCK per citizen. Both
+=alberta_buck/sim/operating_economy.py= and
+=core/js/src/agents/operating-economy.js= derive payroll from capital.
+New arrivals inherit the same per-person funding. Raising capital to
+$800M to obtain $37,500 wages at par would introduce an artificial
+opening endowment. Raising the headcount alone does not raise payroll.
+
+The six guarded five-year =futures-*= runs under
+=build/sim/protected-basket-20261216-guarded6/runs/= all reached day
+1824. Their 360 opening citizens share $100,000, implying annual wages
+of 208.33 BUCK per person. At close, 2,156 citizens and their firms
+hold 56,607–56,629 BUCK, 0.213–0.232% of total supply. Even against
+the residual =supply.holders.others= the range is only 0.451–0.545%.
+This residual includes non-household wallets. Short-term balances cover
+14 days but the 45-day reserve has only 0.92–0.93 days left. Firms owe
+114,703–115,510 BUCK in back wages despite $437k–439k of aggregate
+USDC. On 41404 core the three firm wallets hold 2,359, 23,139 and
+14,616 BUCK. See the December 17 supplier imbalance calculation.
+The supplier ring redistributes losses among firms, and savings drain
+the sector as a whole. Increasing capital alone preserves both issues.
+
+*** Monetary demand from operating obligations
+
+The [[https://www.federalreserve.gov/releases/z1/20260319/html/l101.htm][Federal Reserve household and nonprofit table]] and
+[[https://www.federalreserve.gov/releases/z1/20260319/html/l102.htm][nonfinancial business table]] separate checkable deposits and currency
+from time and savings deposits. For 2025 Q4 these were $5.935T and
+$9.209T for households and nonprofits, $2.791T and $1.942T for firms.
+These balances are a cross-check on sectors. They do not determine
+how much of a demurraging currency people would voluntarily hold.
+The [[https://www.jpmorganchase.com/institute/all-topics/household-financial-health/household-cash-buffer-management-from-the-great-recession-through-covid-19][JPMorgan Chase Institute household study]] shows pre-2020 smoothed
+medians near 13, 16, 19 and 26 days across income quartiles.
+The [[https://www.jpmorganchase.com/institute/all-topics/business-growth-and-entrepreneurship/report-cash-flows-balances-and-buffer-days][small business study]] shows 13, 27 and 62 days of outflows at
+the 25th, 50th and 75th percentiles. These are sample medians and
+percentiles, not aggregate stock weights. Treat them as scenarios.
+
+Open the [[file:buck-wallet-demand.html][wallet demand calculator]] locally to change the assumptions.
+The preset buttons select the population and approximate reference
+supply. The remaining inputs stay editable across scenarios.
+
+For a transparent scale check, assume 37,500 annual income per
+represented citizen at reference parity, 90% spending and supplier
+bills of 50% of payroll. Use one participation fraction for the share
+of payments denominated in BUCK, with participants holding the full
+specified buffers in BUCK. Do not apply participation twice.
+Annual BUCK payroll P is citizens times income times participation.
+Households seek 0.90 P times household days divided by 365.
+Businesses seek 1.50 P times business days divided by 365.
+The entries below are desired *stocks*, not trades, grants or
+predictions about a clearing price. The two runs have different
+basket treatments and capital structures.
+
+| Population                 | BUCK share | Household days | Firm days | Desired liquid BUCK |
+|----------------------------+------------+----------------+-----------+---------------------|
+| Sandbox 16,000             |         5% |             21 |        27 |           4,882,192 |
+| Sandbox 16,000             |        10% |             21 |        27 |           9,764,384 |
+| Sandbox 16,000             |        25% |             21 |        27 |          24,410,959 |
+| Sandbox 16,000             |        10% |             59 |    30 1/3 |          16,208,219 |
+| Five-year opening 360      |        10% |             21 |        27 |             219,699 |
+| Five-year closing 2,156    |        10% |             21 |        27 |           1,315,751 |
+| Five-year closing 2,156    |        25% |             21 |        27 |           3,289,377 |
+
+Use 21 days total (e.g. 14 working plus 7 reserve), not 21 plus 45.
+Keep today's 14+45 as a longer-buffer sensitivity. The average firm
+days in the old policy weight 21/35/56 by 40/25/10 of payroll.
+At 10% in the sandbox P is 60M BUCK/year. Citizen purchases return
+54M. The other 6M must come from net sales to other sectors, capital
+drawdown or explicit financing, before fees and any reserve growth.
+Count 6M as a gap under these assumptions, never automatic export
+income. Internal transfers by themselves create no aggregate demand.
+
+*** Implementation order for both runtimes
+
+- [ ] Add an explicit income-based operating policy alongside the legacy
+  capital-based policy in both agents. Use one versioned scenario preset
+  and identical integer rounding. Specify real income per citizen,
+  share of transactions settled in BUCK, household working/reserve days,
+  firm outflow days and opening wealth independently. Keep the non-BUCK
+  remainder explicit as outside activity. Represent partial participation
+  using cohorts. Denominate wages and routine bills in real reference
+  units, with an explicit share contracted in BUCK. A constant real
+  target should not rise mechanically when BUCK/USD falls. Replenish
+  actual deficits with funded cash or earnings. Track price, carry and
+  slippage separately. For a second sensitivity allow participants to
+  hold only part of emergency savings in BUCK. Exclude individually
+  simulated households from aggregate payroll when integrating their books. No controller or Solidity change.
+- [ ] Correct the ring of invoices using proportional supplier sales
+  and record gross payments, internal sales, unpaid obligations and net
+  transfers per group. Replace rather than duplicate detailed households'
+  BANK spending where firms serve them. Give firms separately budgeted
+  outside customers with finite cash and recorded purchases. Test loss
+  of sales and zero growth. Preserve payroll arrears and refusals.
+- [ ] Separate mature opening and adoption. For a mature world, inventory
+  outstanding insured issuance and actual holders. Debit existing sources
+  for opening BUCK, credit counterparties for real sales or transfers,
+  record matched asset and liability for any new insured issue. Plan LP
+  depth separately. Report underfunding instead of inventing balances.
+  In a cold start stage ordinary market purchases using finite cash and
+  real depth limits. Reconcile opening and closing supply across pools,
+  treasury, desks, LP wallets, household and operating accounts.
+- [ ] Share the policy between the browser settings and the pinned
+  five-year campaign builder. Preserve old manifests and explicitly set
+  the new policy in new manifests. Test identical target and settlement
+  vectors in Python and JS, including a firm short of cash, zero citizens,
+  entrants, exits, demurrage and a falling price. Show actual/desired days
+  by sector, liquid shares of gross supply and non-pool balances, unmet
+  demand, net market purchases, sales, conversion costs and arrears.
+- [ ] Qualify small matched runs first. Keep the same population and tape
+  within each comparison. Run a legacy control and 5/10/25% participation
+  cases with 21/27 days, then the longer-buffer sensitivity. Include a
+  no-arrivals period and stopped external sales. Reject unexplained cash,
+  persistent wage deficits and apparent stability dependent on unbounded
+  outside money before evaluating K, pricing or basket returns. Select
+  five-year cases using these checks, not by choosing the best peg.
