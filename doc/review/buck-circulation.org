@@ -5,6 +5,10 @@ Can ordinary payments and savings sustain demand for BUCK as adoption
 grows and then stops? Start in the local Savings sandbox. Hold contracts,
 K parameters and commodity inputs fixed within each experiment.
 
+Next, reconcile [[file:buck-curculation/task-003.org][opening balances]] before extending the runs. Two 16,000-citizen
+worlds had identical prices and K for 100 closes and very different
+overdue payroll. See [[file:buck-curculation/task-005.org][the comparison]].
+
 * Sandbox first
 - [X] [[file:buck-curculation/task-001.org][001 · Income, adoption and population controls]]
 - [-] [[file:buck-curculation/task-002.org][002 · Payroll, supplier settlement and funded sales]]

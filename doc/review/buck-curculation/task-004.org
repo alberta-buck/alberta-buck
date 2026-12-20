@@ -29,3 +29,11 @@ five TOKEN/BUCK pools once per close. Show the liquid operating share
 of both total supply and the residual outside these pools. The latter
 includes the LP wallet and other non-operating holders. Neither ratio
 measures the fraction of household savings denominated in BUCK.
+
+* Verification after integration
+The local Savings Chromium suite passed all nine tests, including
+four basket choices, the income and sales case, legacy and mature
+openings, household books, savings, shocks and redemption. After sharing
+the v1 preset, rebuilt the sandbox and repeated the income test with
+the reserve preview and download checks. All 33 focused Node and 21
+Python tests passed. See [[file:task-002.org][002]] for the real pyrevm checks.

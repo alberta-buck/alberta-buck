@@ -5,11 +5,11 @@
 - [X] Reproduce a fixed population with no arrivals and constant BUCK
   participation. Then compare slow and rapid ramps at fixed capital,
   income, population, price tape, K0, ticks, contracts and seed.
-- [ ] Include a no-change control at the ramp's starting share. Compare
+- [X] Include a no-change control at the ramp's starting share. Compare
   runs at common days, including after the endpoint. Measure K change,
   basket cost in BUCK, net purchases, available and desired cash,
   unmet spending, arrears and time at the K rails.
-- [ ] Independently vary arrivals and adoption. Compare 5%, 10% and 25%
+- [X] Independently vary arrivals and adoption. Compare 5%, 10% and 25%
   participation at common reserve days. Test shrinking adoption.
 - [ ] Stop arrivals and outside sales separately. Reject balance sheets
   with unexplained funds, monitor wage stress and distinguish permanent
@@ -76,3 +76,54 @@ The rapid scenario settled 4.75% of payroll in BUCK at this close.
 
 Arrivals grew real balances. The impact on K was small and changed
 direction between these cases. They include entrant wealth.
+
+* Nine 100-close WebEVM comparisons
+Use the same command as the initial test with =--days 100= and
+=--citizens-per-household 100= (1,600 citizens), or 1000 (16,000).
+No arrivals or outside customers. All have the same tape, K0, seed and
+1M initial USDC. The fixed 2%, slow and rapid cases matched exactly on
+day zero at 1,600, as did fixed 10% and decline. The declining arm
+moves from 10% to 2% in 90 days. The slow ramp is still in progress.
+
+Day 99 at 1,600 citizens. Deviation is the mean absolute percentage
+distance of the basket cost in BUCK from one over all 100 closes.
+Net buys are cumulative USDC. All closed with zero overdue wages and
+supplier bills. Only fixed 25% missed spending (103,644 BUCK).
+No K rail was reached.
+
+| Arm      | Share % |        K | Deviation % | Liquid BUCK | Target  | Net buys | USDC left |
+|----------+---------+----------+-------------+-------------+---------+----------+-----------|
+| fixed-2  |    2.00 | 0.492011 |      0.8031 |      205445 |  195288 |   221150 |    778850 |
+| slow     |    3.08 | 0.494952 |      0.8079 |      314396 |  300743 |   331803 |    668197 |
+| fixed-5  |    5.00 | 0.497873 |      0.8403 |      511335 |  488219 |   550428 |    449572 |
+| rapid    |   10.00 | 0.498307 |      0.7159 |      938350 |  976438 |   962190 |     37810 |
+| fixed-10 |   10.00 | 0.507958 |      0.6926 |      957499 |  976438 |   998612 |      1388 |
+| decline  |    2.00 | 0.497430 |      0.7573 |      207259 |  195288 |   252930 |    747070 |
+| fixed-25 |   25.00 | 0.509413 |      0.7102 |      943994 | 2441096 |  1000000 |         0 |
+
+At 16,000, fixed 10% and rapid produced identical cumulative buys, sales,
+BUCK/USD, basket cost, supply and K at all 100 closes. Both hit the
+purchase limits and spent all cash by day 16. Neither made a citizen
+basket deposit. Both ended at K 0.509321 with 984,219 liquid BUCK
+against 9,764,384 desired. Fixed owed 6,111,132 in wages and missed
+5,223,841 in spending. Rapid owed 1,989,135 and missed 1,695,669.
+Both cleared supplier arrears. Neither touched a K rail.
+
+The short-run improvement in mean deviation at 10% is accompanied by
+near exhaustion of USDC. It cannot establish sustainable demand.
+For the next comparison start with 1,600 citizens, 5% and 10%, verify
+funding at opening and compare to the same resources acquired gradually.
+Use [[file:task-003.org][003]] to separate pool depth, starting wealth and recurring net sales
+before interpreting K. Continue beyond the end of the slow ramp and
+repeat with multiple seeds before a five-year promotion.
+
+Local records under =build/sim/circulation-20261219/= use =settled-100/=
+for fixed-2, fixed-5, slow and rapid. Use =check-100/= for fixed-10,
+fixed-25 and decline, and =check-1000/= for the two 16,000 runs.
+Earlier five-row partial files in =settled-*= end at the funding refusal.
+The =arrivals/=, =finite/= and =funded/= directories contain the 32-close
+sensitivity runs. The CLI reports cumulative funding refusals and daily
+household messages. The latter include decisions to reassess funding
+after terms change. Checks of the first 16 closes at fixed 10% and
+rapid found refinance refusals in that counter. Whole-world parity
+and long-horizon reconciliation remain open.
