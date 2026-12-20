@@ -17,3 +17,23 @@
 The mature community roster describes family stages. It alone establishes
 neither an equilibrium currency distribution nor sustainable wages.
 The old 16,000-citizen browser example had 95.36% of supply in pools.
+
+* Capital and market depth check
+At 1,000 citizens per investor or debtor, the local mature roster with
+the featured household represents 16,000 citizens. Fixed 10% adoption
+targets 9.76M BUCK. Changing opening capital from 1M to 16M USDC
+still left only 3.92M liquid BUCK at day 31, with 11.95M USDC unspent.
+This was 5.27% of supply and 52.60% of the balance outside pools.
+Pay arrears peaked at 267,487 BUCK and cleared, but cumulative unmet
+spending reached 813,100 BUCK. The rapid ramp reached 4.75% adoption,
+held 3.45M of its 4.64M BUCK target, and missed about 3 BUCK of spending.
+
+Each market order is limited to 1/400 of the relevant pool reserve and
+requires a minimum executable quote. Ample cash does not guarantee
+immediate conversion. The mature opening should establish balances
+before measured payroll starts, with matched sales or a funded warmup.
+A shortfall during first acquisition is a distinct failure mode from a
+recurring income deficit. Local probes in =funded/= use 32 closes,
+=--citizens-per-household 1000 --capital-usd 16000000= with arms
+=fixed-10= and =rapid=. At 100 and 1.6M the fixed arm held 1.02M
+against a 976,438 BUCK target without missing payroll or spending.

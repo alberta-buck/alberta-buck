@@ -5,11 +5,11 @@ import { addr, amount, download, fill, h, parseAmount, prefs } from "./dom.js";
 import { savingsDiagnostics } from "../savings/diagnostics.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
-import { communitySettings, matureCapital, maturePopulation } from "../savings/community.js";
+import { circulationDefaults, communitySettings, matureCapital, maturePopulation } from "../savings/community.js";
 import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
 import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
-import { defaultCitizenArrivalRate } from "../../../src/agents/operating-economy.js";
+import { defaultCitizenArrivalRate, reservePerCitizen } from "../../../src/agents/operating-economy.js";
 import { householdStatementView } from "../../../dashboard/src/household-statement.js";
 import { MAX_DEVIATION_BP, Saver } from "../savings/wallet.js";
 import { annualizedSavings, channels, chooseIndex, compact, dateOf, deviationBp, equityWorth, newSid, prices,
@@ -222,29 +222,45 @@ export function mountSavings(ctx) {
   const demandSel = h("select", { "aria-label": "Operating demand", onchange: () => drawOperatingSettings() },
     h("option", { value: "legacy" }, "Legacy capital-based"),
     h("option", { value: "income" }, "Income and adoption"));
-  function demandSetting(key, label, min, max, step, initial) {
+  function demandSetting(key, label, min, max, step) {
+    const initial = circulationDefaults[`operating_${key}`];
     const input = h("input", { type: "number", "aria-label": label, min, max, step, value: initial, required: true });
     return { key: `scenario.operating_${key}`, initial, input, field: priceField(label, input) };
   }
-  const incomeSetting = demandSetting("income_usd", "Annual income per citizen (USD)", 1, 1000000, 1, 37500);
-  const adoptionStart = demandSetting("adoption_start_pct", "Starting adoption (%)", 0, 100, .01, 10);
-  const adoptionEnd = demandSetting("adoption_end_pct", "Ending adoption (%)", 0, 100, .01, 10);
-  const adoptionDays = demandSetting("adoption_days", "Adoption ramp (days)", 0, 36500, 1, 0);
+  const incomeSetting = demandSetting("income_usd", "Annual income per citizen (USD)", 1, 1000000, 1);
+  const adoptionStart = demandSetting("adoption_start_pct", "Starting adoption (%)", 0, 100, .01);
+  const adoptionEnd = demandSetting("adoption_end_pct", "Ending adoption (%)", 0, 100, .01);
+  const adoptionDays = demandSetting("adoption_days", "Adoption ramp (days)", 0, 36500, 1);
   const adoptionFields = [adoptionStart, adoptionEnd, adoptionDays];
   const reserveFields = [
-    demandSetting("short_days", "Citizen spending reserve (days)", 1, 365, 1, 14),
-    demandSetting("mid_days", "Citizen savings reserve (days)", 0, 365, 1, 7),
-    demandSetting("business_days", "Business reserve (days)", 1, 365, 1, 27),
+    demandSetting("short_days", "Citizen spending reserve (days)", 1, 365, 1),
+    demandSetting("mid_days", "Citizen savings reserve (days)", 0, 365, 1),
+    demandSetting("business_days", "Business reserve (days)", 1, 365, 1),
   ];
   const customerFields = [
-    demandSetting("external_budget_usd", "Outside customer budget (USD)", 0, 100000000, 1, 0),
-    demandSetting("external_days", "Outside sales duration (days)", 1, 36500, 1, 365),
+    demandSetting("external_budget_usd", "Outside customer budget (USD)", 0, 100000000, 1),
+    demandSetting("external_days", "Outside sales duration (days)", 1, 36500, 1),
   ];
   const demandFields = [incomeSetting, ...adoptionFields, ...reserveFields, ...customerFields];
+  const reserveHint = h("p", { class: "hint", "aria-live": "polite" });
+  function drawReserveHint() {
+    const fields = [incomeSetting, ...adoptionFields, ...reserveFields];
+    if (fields.some(({ input }) => !input.validity.valid)) {
+      reserveHint.textContent = "";
+      return;
+    }
+    const [income, start, end, days, ...buffers] = fields.map(({ input }) => input.valueAsNumber);
+    const target = (share) => reservePerCitizen(income, share, ...buffers).toFixed(2);
+    const path = days && start !== end ? `from ${target(start)} to ${target(end)}` : target(end);
+    reserveHint.textContent = `Citizens and businesses together aim to hold about ${path} BUCK per citizen. `
+      + "Actual balances depend on cash available and how much the market can sell.";
+  }
+  for (const { input } of demandFields) input.addEventListener("input", drawReserveHint);
   function setAdoption(start, end, days) {
     adoptionStart.input.value = start;
     adoptionEnd.input.value = end;
     adoptionDays.input.value = days;
+    drawReserveHint();
   }
   function zeroGrowth() {
     if (!adoptionEnd.input.reportValidity()) return;
@@ -258,9 +274,10 @@ export function mountSavings(ctx) {
     h("p", { class: "hint" }, "Adoption is the share of payments in BUCK. Income sets the payroll budget at $1 per BUCK. "
       + "Adoption changes linearly over the ramp. A zero-day ramp uses ending adoption immediately."),
     h("div", { class: "row" }, adoptionFields.map(({ field }) => field)),
-    h("div", { class: "row" }, reserveFields.map(({ field }) => field)),
+    h("div", { class: "row" }, reserveFields.map(({ field }) => field)), reserveHint,
     h("div", { class: "row", role: "group", "aria-label": "Adoption presets" },
-      h("button", { type: "button", onclick: () => setAdoption(10, 10, 0) }, "Steady adoption"),
+      h("button", { type: "button", onclick: () => setAdoption(adoptionStart.initial, adoptionEnd.initial, adoptionDays.initial) },
+        "Steady adoption"),
       h("button", { type: "button", onclick: () => setAdoption(2, 10, 730) }, "Slow adoption"),
       h("button", { type: "button", onclick: () => setAdoption(2, 10, 90) }, "Rapid adoption"),
       h("button", { type: "button", onclick: zeroGrowth }, "Zero growth")),
@@ -288,6 +305,7 @@ export function mountSavings(ctx) {
   }
   function drawOperatingSettings() {
     incomeSetting.field.hidden = adoptionSettings.hidden = demandSel.value !== "income";
+    drawReserveHint();
     drawCommunity();
   }
   communitySel.addEventListener("change", () => {

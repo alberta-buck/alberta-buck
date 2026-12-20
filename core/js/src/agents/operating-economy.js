@@ -107,6 +107,13 @@ const MID_REFILL_BP = 700n;
 const LONG_SAVING_BP = 300n;
 const MAX_PAY_DAYS = BigInt(Math.max(...BUSINESSES.map((firm) => firm.payDays)));
 
+// Approximate the aggregate reserve target before a roster has been built.
+// The actual agent rounds daily wages and supplier invoices to micro-BUCK.
+export function reservePerCitizen(income, adoptionPct, shortDays, midDays, businessDays) {
+  const payroll = income * adoptionPct / 100 / 365;
+  return payroll * (Number(SPENDING_BP) / Number(BP) * (shortDays + midDays) + 1.5 * businessDays);
+}
+
 export class OperatingEconomy {
   constructor(settings, householdCount) {
     this.initialCitizens = settings.perHousehold * householdCount;

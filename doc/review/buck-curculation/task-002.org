@@ -62,3 +62,18 @@ outside sales and sale proceeds less market purchases. The local
 =build/sim/circulation-20261219/pyrevm-external-smoke.json= records the
 setup and receipts. Standalone pyrevm and WebEVM probes also agreed on
 an indivisible 10,003 micro-USDC budget across three days.
+
+* Finite customer comparison
+Same 1,600 citizens, 1M opening USDC, 10% adoption, 32 closes, no new
+arrivals. Vary =--external-budget-usd= and set =--external-days 14=.
+All purchases ended on day 13. Sales then stayed at zero for 18 days.
+
+| Outside budget | Liquid BUCK | USDC left in sector | Day 31 K |
+|----------------+-------------+---------------------+----------|
+|              0 |      905217 |               81134 | 0.508095 |
+|         140000 |      923224 |              203719 | 0.506607 |
+|         280000 |      941922 |              324690 | 0.507093 |
+
+Most extra receipts stayed in USDC. Sales can support payroll without
+creating equivalent BUCK demand. None of the three cases missed payroll
+or spending through this close. Longer follow-up remains necessary.

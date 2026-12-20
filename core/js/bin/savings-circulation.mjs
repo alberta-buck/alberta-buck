@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { toFunctionSelector } from "viem";
-import { communitySettings } from "../sandbox/src/savings/community.js";
+import { circulationDefaults, communitySettings } from "../sandbox/src/savings/community.js";
 import { loadAnyArtifact, nodeWebevmSession, repoRoot } from "../src/nodefs.js";
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
 
@@ -25,6 +25,7 @@ const { values: args } = parseArgs({
     arm: { type: "string" },
     days: { type: "string" },
     "citizens-per-household": { type: "string" },
+    "citizens-per-year": { type: "string" },
     "capital-usd": { type: "string" },
     "external-budget-usd": { type: "string" },
     "external-days": { type: "string" },
@@ -35,18 +36,19 @@ if (args.help) {
   console.log(usage);
   console.log("--days <closes> counts from day 0. Default is 31.");
   console.log("--citizens-per-household <integer> accepts 1–100,000. Default is 10.");
+  console.log("--citizens-per-year <integer> adds 0–10,000,000 citizens per year with per-capita funding. Default is 0.");
   console.log("--external-budget-usd <integer> optionally endows outside customers once, up to 100,000,000.");
-  console.log("--external-days <integer> spans 1–36,500 days of outside sales. Default is 365.");
+  console.log(`--external-days <integer> spans 1–36,500 days of outside sales. Default is ${circulationDefaults.operating_external_days}.`);
   console.log("--capital-usd <integer> accepts 1–100,000,000. Default is 1,000,000.");
 } else {
   await run();
 }
 
-function positiveInteger(name, defaultValue, max = Number.MAX_SAFE_INTEGER) {
+function integerOption(name, defaultValue, max = Number.MAX_SAFE_INTEGER, min = 1) {
   const value = args[name] ?? String(defaultValue);
   const parsed = Number(value);
-  if (!/^[1-9]\d*$/.test(value) || parsed > max) {
-    throw new Error(`--${name} must be an integer from 1 to ${max}`);
+  if (!/^(0|[1-9]\d*)$/.test(value) || parsed < min || parsed > max) {
+    throw new Error(`--${name} must be an integer from ${min} to ${max}`);
   }
   return parsed;
 }
@@ -54,11 +56,13 @@ function positiveInteger(name, defaultValue, max = Number.MAX_SAFE_INTEGER) {
 async function run() {
   if (!Object.hasOwn(arms, args.arm)) throw new Error(usage);
   const { start, end, adoptionDays } = arms[args.arm];
-  const days = positiveInteger("days", 31);
-  const citizensPerHousehold = positiveInteger("citizens-per-household", 10, 100_000);
-  const externalBudget = args["external-budget-usd"] == null ? 0 : positiveInteger("external-budget-usd", 0, 100_000_000);
-  const externalDays = positiveInteger("external-days", 365, 36_500);
-  const capitalUsd = positiveInteger("capital-usd", 1_000_000, 100_000_000);
+  const days = integerOption("days", 31);
+  const citizensPerHousehold = integerOption("citizens-per-household", 10, 100_000);
+  const citizenRate = integerOption("citizens-per-year", 0, 10_000_000, 0);
+  const defaultExternalBudget = circulationDefaults.operating_external_budget_usd;
+  const externalBudget = integerOption("external-budget-usd", defaultExternalBudget, 100_000_000, 0);
+  const externalDays = integerOption("external-days", circulationDefaults.operating_external_days, 36_500);
+  const capitalUsd = integerOption("capital-usd", 1_000_000, 100_000_000);
 
   const root = repoRoot();
   const pricePath = "core/js/artifacts/savings-prices.json";
@@ -69,6 +73,7 @@ async function run() {
   }
 
   const sets = communitySettings({
+    ...Object.fromEntries(Object.entries(circulationDefaults).map(([key, value]) => [`scenario.${key}`, value])),
     "scenario.community": "mature",
     "scenario.seed": 41404,
     "scenario.prices": "history",
@@ -76,19 +81,15 @@ async function run() {
     "scenario.ticks_per_day": 1,
     "scenario.borrower": "custom",
     "scenario.citizens_per_household": citizensPerHousehold,
-    "scenario.citizen_arrival_rate": 0,
+    "scenario.citizen_arrival_rate": citizenRate,
     "scenario.operating_farm": true,
     "scenario.operating_capital_usd": capitalUsd,
     "scenario.operating_reserve_currency": "BUCK",
-    "scenario.operating_income_usd": 37_500,
     "scenario.operating_external_budget_usd": externalBudget,
     "scenario.operating_external_days": externalDays,
     "scenario.operating_adoption_start_pct": start,
     "scenario.operating_adoption_end_pct": end,
     "scenario.operating_adoption_days": adoptionDays,
-    "scenario.operating_short_days": 14,
-    "scenario.operating_mid_days": 7,
-    "scenario.operating_business_days": 27,
     "agents.HouseholdPopulationAgent.debtor_rate": 0,
     "agents.HouseholdPopulationAgent.saver_rate": 0,
     "agents.HouseholdPopulationAgent.investor_rate": 0,
@@ -140,8 +141,11 @@ async function run() {
       : end * 100;
     assert.equal(op?.adoption_bp, expectedAdoption, `day ${day}: unexpected adoption`);
     // The mature roster and featured borrower represent 16 debtors and investors.
-    assert.equal(op.citizens, 16 * citizensPerHousehold, `day ${day}: unexpected operating population`);
-    assert.equal(op.arrived_citizens, 0);
+    const openingCitizens = 16 * citizensPerHousehold;
+    const arrivals = Math.floor(day * citizenRate * 4 / 1461);
+    assert.equal(op.citizens, openingCitizens + arrivals, `day ${day}: unexpected operating population`);
+    assert.equal(op.arrived_citizens, arrivals);
+    assert.equal(BigInt(op.entrant_usdc), BigInt(op.opening_usdc) * BigInt(arrivals) / BigInt(openingCitizens));
     assert.equal(op.opening_usdc, String(BigInt(capitalUsd) * 1_000_000n), `day ${day}: unexpected operating capital`);
     assert.equal(households?.scheduled, 10, `day ${day}: unexpected household roster`);
     assert.equal(op.reserve_currency, "BUCK");
@@ -155,7 +159,7 @@ async function run() {
 
     const k = scaled(frame.buckK, "K", 1e18);
     const opMoney = [
-      "annual_payroll_buck", "liquid_operating_buck", "liquid_target_buck",
+      "entrant_usdc", "annual_payroll_buck", "liquid_operating_buck", "liquid_target_buck",
       "citizen_buck", "business_buck", "citizen_mid_target_buck", "citizen_mid_shortfall_buck",
       "external_budget_usdc", "external_remaining_usdc", "external_sales_usdc",
       "banked_usdc", "bought_usdc", "sold_usdc", "payroll_buck", "payroll_accrual_buck",
@@ -168,7 +172,7 @@ async function run() {
     assert.equal(sales, BigInt(externalBudget) * 1_000_000n * BigInt(Math.min(day + 1, externalDays)) / BigInt(externalDays));
     assert.equal(sales, op.business_cohorts.reduce((sum, f) => sum + BigInt(f.external_sales_usdc), 0n));
     assert.equal(sales + BigInt(op.external_remaining_usdc), BigInt(op.external_budget_usdc));
-    assert.equal(BigInt(op.opening_usdc) + BigInt(op.sold_usdc) + sales,
+    assert.equal(BigInt(op.opening_usdc) + BigInt(op.entrant_usdc) + BigInt(op.sold_usdc) + sales,
       BigInt(op.banked_usdc) + BigInt(op.bought_usdc));
     assert.equal(BigInt(frame.supply), BigInt(market.pooled_net_buck) + BigInt(market.outside_pools_buck));
     const row = {
@@ -193,6 +197,8 @@ async function run() {
       investor_wait_count: households.investor_wait_count,
       investor_basket_count: households.investor_basket_count,
       household_principal_buck: scaled(households.drawn, "household principal"),
+      household_messages: world.pop.members.filter((m) => m.ledger?.length && m.lastError)
+        .map((m) => ({ member: m.member, action: m.lastAction, reason: m.lastError })),
       funding_refusals: fundingRefusals, household_errors: households.errors, household_exits: households.exited,
     };
     if (day === 0) {

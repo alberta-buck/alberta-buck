@@ -357,6 +357,12 @@ def load(path: str | Path | None = None, sets: list[str] | None = None
         for expr in (sets or []):
             _apply_set(merged, expr)
         merged["scenario"].pop("community", None)
+    circulation = merged["scenario"].pop("circulation", None)
+    if circulation is not None:
+        if circulation != "v1":
+            raise ValueError("unknown scenario.circulation (expected v1)")
+        preset = Path(__file__).with_name("experiments") / "circulation-v1.json"
+        merged["scenario"] = json.loads(preset.read_text()) | merged["scenario"]
     if not path and not merged.get("name"):
         merged["name"] = "cli"
     return Experiment(merged, source=src)

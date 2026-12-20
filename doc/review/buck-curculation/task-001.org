@@ -42,3 +42,18 @@ enables the new policy. The income assumption is at reference parity.
 A price dip does not automatically increase nominal obligations. New
 citizens bring the opening per-person amount of USDC. Holding the
 population fixed isolates adoption from these inflows.
+
+* Reproducible settings
+[[file:../../../alberta_buck/sim/experiments/circulation-v1.json][circulation-v1.json]] supplies the browser fields and CLI defaults.
+In the Python experiment harness set =scenario.community=mature= and
+=scenario.circulation=v1=. Explicit policy inputs take precedence and
+the resolved archive records their values. With the standard Python
+roster this opens 150 citizens. The browser's separate featured borrower
+raises its count to 160 at the same multiplier of ten. Match the roster
+and the arrival overrides before comparing levels.
+
+The settings preview estimates total liquid demand per citizen. At
+$37,500 income, 10% participation and 14/7/27 reserve days this is
+610.27 BUCK. Remaining income outside BUCK is out of scope for these
+wallets. Every operating citizen represents a share of aggregate income.
+Detailed household incomes are accounted for in their own books.

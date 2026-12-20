@@ -57,3 +57,22 @@ liquid BUCK each with K 0.503254. The fixed case owed 777,578 BUCK in
 wages and had missed 1,263,597 BUCK of spending. The ramp had zero
 overdue pay and 104,477 missed spending. Identical prices can coexist
 with very different unmet obligations when cash is exhausted.
+
+* Vary arrivals independently
+Day 31 with 1,600 opening citizens, 1M USDC and no new detailed
+households. The CLI option =--citizens-per-year= sets a cumulative
+365.25-day schedule. The 365 and 3,650 cases added 30 and 309 citizens
+and 18,750 and 193,125 USDC respectively. Rates are stress inputs.
+The rapid scenario settled 4.75% of payroll in BUCK at this close.
+
+| Arm     | Annual arrivals | Liquid BUCK | Target |        K |
+|---------+-----------------+-------------+--------+----------|
+| fixed-5 |               0 |      512431 | 488219 | 0.500469 |
+| fixed-5 |             365 |      521453 | 497373 | 0.500447 |
+| fixed-5 |            3650 |      607841 | 582507 | 0.501440 |
+| rapid   |               0 |      471105 | 463808 | 0.499974 |
+| rapid   |             365 |      479528 | 472505 | 0.499938 |
+| rapid   |            3650 |      558764 | 553381 | 0.499598 |
+
+Arrivals grew real balances. The impact on K was small and changed
+direction between these cases. They include entrant wealth.

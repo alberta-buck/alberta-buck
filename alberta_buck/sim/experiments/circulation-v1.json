@@ -1,0 +1,11 @@
+{
+  "operating_income_usd": 37500,
+  "operating_adoption_start_pct": 10,
+  "operating_adoption_end_pct": 10,
+  "operating_adoption_days": 0,
+  "operating_short_days": 14,
+  "operating_mid_days": 7,
+  "operating_business_days": 27,
+  "operating_external_budget_usd": 0,
+  "operating_external_days": 365
+}

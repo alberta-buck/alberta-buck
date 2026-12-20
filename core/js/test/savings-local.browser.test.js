@@ -115,6 +115,7 @@ test("income and adoption controls drive funded operating wallets and the K char
     .map(async (label) => Number(await field(label).inputValue())));
   await button("Slow adoption");
   assert.deepEqual(await policy(), [2, 10, 730]);
+  assert.ok(await page.getByText(/from 122\.05 to 610\.27 BUCK per citizen/).isVisible());
   await button("Zero growth");
   assert.deepEqual(await policy(), [10, 10, 0]);
   for (const label of ["New debtors / year", "New savers / year", "New investors / year", "New citizens per year"]) {

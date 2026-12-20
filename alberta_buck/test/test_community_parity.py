@@ -31,6 +31,34 @@ def test_mature_community_round_trip(tmp_path):
     assert experiment.load(path).cfg == exp.cfg
 
 
+def test_circulation_preset_round_trip(tmp_path):
+    defaults = dict(
+        operating_income_usd=37_500, operating_adoption_start_pct=10, operating_adoption_end_pct=10,
+        operating_adoption_days=0, operating_short_days=14, operating_mid_days=7,
+        operating_business_days=27, operating_external_budget_usd=0, operating_external_days=365,
+    )
+    assert not defaults.keys() & experiment.load(ECONOMY).scenario.keys()
+    pinned = experiment.load(ECONOMY, ["scenario.circulation=v1"])
+    assert {key: pinned.scenario[key] for key in defaults} == defaults
+
+    source = tmp_path / "input.toml"
+    source.write_text(
+        '[scenario]\ncommunity = "mature"\ncirculation = "v1"\n'
+        "operating_income_usd = 50000\noperating_adoption_start_pct = 3\n"
+    )
+    exp = experiment.load(source, ["scenario.operating_adoption_start_pct=5"])
+    assert {key: exp.scenario[key] for key in defaults} == defaults | {
+        "operating_income_usd": 50_000, "operating_adoption_start_pct": 5,
+    }
+    assert "circulation" not in exp.scenario
+    assert len(exp.agents[POP]["opening_members"]) == 9
+    resolved = tmp_path / "resolved.toml"
+    resolved.write_text(experiment.to_toml(exp.cfg))
+    assert experiment.load(resolved).cfg == exp.cfg
+    with pytest.raises(ValueError, match="unknown scenario.circulation"):
+        experiment.load(source, ["scenario.circulation=unknown"])
+
+
 # Load the browser's preset independently. Exercise real population construction
 # with just the EVM bindings stubbed, then probe both sides of retirement.
 PROBE = """
