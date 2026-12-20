@@ -236,7 +236,11 @@ export function mountSavings(ctx) {
     demandSetting("mid_days", "Citizen savings reserve (days)", 0, 365, 1, 7),
     demandSetting("business_days", "Business reserve (days)", 1, 365, 1, 27),
   ];
-  const demandFields = [incomeSetting, ...adoptionFields, ...reserveFields];
+  const customerFields = [
+    demandSetting("external_budget_usd", "Outside customer budget (USD)", 0, 100000000, 1, 0),
+    demandSetting("external_days", "Outside sales duration (days)", 1, 36500, 1, 365),
+  ];
+  const demandFields = [incomeSetting, ...adoptionFields, ...reserveFields, ...customerFields];
   function setAdoption(start, end, days) {
     adoptionStart.input.value = start;
     adoptionEnd.input.value = end;
@@ -260,7 +264,9 @@ export function mountSavings(ctx) {
       h("button", { type: "button", onclick: () => setAdoption(2, 10, 730) }, "Slow adoption"),
       h("button", { type: "button", onclick: () => setAdoption(2, 10, 90) }, "Rapid adoption"),
       h("button", { type: "button", onclick: zeroGrowth }, "Zero growth")),
-    h("p", { class: "hint" }, "Zero growth holds ending adoption and stops new household and citizen arrivals. Scheduled exits still apply."));
+    h("p", { class: "hint" }, "Zero growth holds ending adoption and stops new household and citizen arrivals. Scheduled exits still apply."),
+    h("div", { class: "row" }, customerFields.map(({ field }) => field)),
+    h("p", { class: "hint" }, "Outside customers buy from businesses in USDC. They spend this separate budget evenly from the first operating day, then stop. Zero disables outside sales."));
   const capitalHint = h("p", { class: "hint" });
   function drawCommunity() {
     const mature = communitySel.value === "mature";
@@ -1257,10 +1263,11 @@ export function mountSavings(ctx) {
       ["BUCK balance", "buck"], ["USDC balance", "usdc"], ["Payroll paid", "payroll_buck"],
       ["Overdue wages", "payroll_arrears_buck"], ["Customer receipts", "spending_buck"],
       ...(group.supplier_arrears_buck == null ? [] : [
+        ["Outside sales", "external_sales_usdc"],
         ["Supplier invoices", "supplier_accrual_buck"], ["Unpaid invoices", "supplier_arrears_buck"],
       ]),
       ["Supplier payments", "supplier_paid_buck"], ["Supplier receipts", "supplier_received_buck"],
-    ].flatMap(([label, key]) => [h("dt", {}, label), h("dd", {}, walletCurrency(group[key], key === "usdc" ? "USDC" : "BUCK"))]));
+    ].flatMap(([label, key]) => [h("dt", {}, label), h("dd", {}, walletCurrency(group[key], key.endsWith("usdc") ? "USDC" : "BUCK"))]));
   }
 
   function drawOperatingEconomy(economy, supply, market) {
@@ -1297,6 +1304,9 @@ export function mountSavings(ctx) {
       ...entries([
         ["Current adoption", "adoption_bp", "%", (basisPoints) => quantity(basisPoints / 100)],
         ["Annual payroll budget", "annual_payroll_buck", "BUCK"],
+        ["Outside customer budget", "external_budget_usdc", "USDC"],
+        ["Outside sales to date", "external_sales_usdc", "USDC"],
+        ["Unspent customer budget", "external_remaining_usdc", "USDC"],
         ["Business BUCK target", "business_target_buck", "BUCK"],
         ["Liquid operating BUCK target", "liquid_target_buck", "BUCK"],
         ["Liquid operating BUCK held", "liquid_operating_buck", "BUCK"],

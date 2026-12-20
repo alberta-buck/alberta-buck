@@ -123,12 +123,22 @@ test("income and adoption controls drive funded operating wallets and the K char
   await button("Rapid adoption");
   assert.deepEqual(await policy(), [2, 10, 90]);
   await field("Adoption ramp (days)").fill("2");
+  await field("Outside customer budget (USD)").fill("3000");
+  await field("Outside sales duration (days)").fill("2");
   page.once("dialog", (d) => d.accept());
   await button("New world");
   await page.waitForFunction(() => globalThis.savings?.rows[2]?.operatingEconomy?.adoption_bp === 1000,
     null, { timeout: WORLD_MS });
   const rows = await page.evaluate(() => globalThis.savings.rows.slice(0, 3).map((r) => r.operatingEconomy));
   assert.deepEqual(rows.map((r) => r.adoption_bp), [200, 600, 1000]);
+  assert.deepEqual(rows.map((r) => r.daily_flows.external_sales_usdc), ["1500000000", "1500000000", "0"]);
+  assert.deepEqual(rows.map((r) => r.external_remaining_usdc), ["1500000000", "0", "0"]);
+  for (const r of rows) {
+    assert.equal(BigInt(r.banked_usdc) + BigInt(r.bought_usdc) - BigInt(r.sold_usdc),
+      BigInt(r.opening_usdc) + BigInt(r.external_sales_usdc));
+    assert.equal(r.business_cohorts.reduce((sum, firm) => sum + BigInt(firm.external_sales_usdc), 0n),
+      BigInt(r.external_sales_usdc));
+  }
   assert.deepEqual(rows.map((r) => r.citizens), [160, 160, 160]);
   assert.deepEqual(rows.map((r) => r.annual_payroll_buck), ["120000000000", "360000000000", "600000000000"]);
   assert.equal(rows[2].opening_usdc, "1000000000000");
@@ -143,6 +153,8 @@ test("income and adoption controls drive funded operating wallets and the K char
   const report = JSON.parse(readFileSync(await (await downloading).path(), "utf8"));
   assert.equal(report.settings["scenario.operating_adoption_days"], 2);
   assert.equal(report.daily[1].operating.adoption_bp, 600);
+  assert.equal(report.daily[1].operating.external_sales_usdc, "3000000000");
+  assert.equal(report.daily[2].operating.daily_flows.external_sales_usdc, "0");
   for (const { supply, markets, operating } of report.daily.slice(0, 3)) {
     assert.equal(BigInt(markets.pooled_net_buck) + BigInt(markets.outside_pools_buck),
       BigInt(Math.round(supply * 1e6)));

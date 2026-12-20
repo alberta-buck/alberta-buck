@@ -26,6 +26,8 @@ const { values: args } = parseArgs({
     days: { type: "string" },
     "citizens-per-household": { type: "string" },
     "capital-usd": { type: "string" },
+    "external-budget-usd": { type: "string" },
+    "external-days": { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -33,6 +35,8 @@ if (args.help) {
   console.log(usage);
   console.log("--days <closes> counts from day 0. Default is 31.");
   console.log("--citizens-per-household <integer> accepts 1–100,000. Default is 10.");
+  console.log("--external-budget-usd <integer> optionally endows outside customers once, up to 100,000,000.");
+  console.log("--external-days <integer> spans 1–36,500 days of outside sales. Default is 365.");
   console.log("--capital-usd <integer> accepts 1–100,000,000. Default is 1,000,000.");
 } else {
   await run();
@@ -52,6 +56,8 @@ async function run() {
   const { start, end, adoptionDays } = arms[args.arm];
   const days = positiveInteger("days", 31);
   const citizensPerHousehold = positiveInteger("citizens-per-household", 10, 100_000);
+  const externalBudget = args["external-budget-usd"] == null ? 0 : positiveInteger("external-budget-usd", 0, 100_000_000);
+  const externalDays = positiveInteger("external-days", 365, 36_500);
   const capitalUsd = positiveInteger("capital-usd", 1_000_000, 100_000_000);
 
   const root = repoRoot();
@@ -75,6 +81,8 @@ async function run() {
     "scenario.operating_capital_usd": capitalUsd,
     "scenario.operating_reserve_currency": "BUCK",
     "scenario.operating_income_usd": 37_500,
+    "scenario.operating_external_budget_usd": externalBudget,
+    "scenario.operating_external_days": externalDays,
     "scenario.operating_adoption_start_pct": start,
     "scenario.operating_adoption_end_pct": end,
     "scenario.operating_adoption_days": adoptionDays,
@@ -149,13 +157,19 @@ async function run() {
     const opMoney = [
       "annual_payroll_buck", "liquid_operating_buck", "liquid_target_buck",
       "citizen_buck", "business_buck", "citizen_mid_target_buck", "citizen_mid_shortfall_buck",
+      "external_budget_usdc", "external_remaining_usdc", "external_sales_usdc",
       "banked_usdc", "bought_usdc", "sold_usdc", "payroll_buck", "payroll_accrual_buck",
       "payroll_arrears_buck", "payroll_accrued_unpaid_buck", "spending_buck", "spending_gap_buck",
       "supplier_buck", "supplier_accrual_buck", "supplier_arrears_buck", "basket_buck",
     ];
     assert.equal(BigInt(op.supplier_accrual_buck), BigInt(op.supplier_buck) + BigInt(op.supplier_arrears_buck));
     assert.equal(BigInt(op.payroll_accrual_buck), BigInt(op.payroll_buck) + BigInt(op.payroll_accrued_unpaid_buck));
-    assert.equal(BigInt(op.opening_usdc) + BigInt(op.sold_usdc), BigInt(op.banked_usdc) + BigInt(op.bought_usdc));
+    const sales = BigInt(op.external_sales_usdc);
+    assert.equal(sales, BigInt(externalBudget) * 1_000_000n * BigInt(Math.min(day + 1, externalDays)) / BigInt(externalDays));
+    assert.equal(sales, op.business_cohorts.reduce((sum, f) => sum + BigInt(f.external_sales_usdc), 0n));
+    assert.equal(sales + BigInt(op.external_remaining_usdc), BigInt(op.external_budget_usdc));
+    assert.equal(BigInt(op.opening_usdc) + BigInt(op.sold_usdc) + sales,
+      BigInt(op.banked_usdc) + BigInt(op.bought_usdc));
     assert.equal(BigInt(frame.supply), BigInt(market.pooled_net_buck) + BigInt(market.outside_pools_buck));
     const row = {
       arm: args.arm, day, ...(day === 0 && { controls }),

@@ -9,6 +9,7 @@ const SETTINGS_FIELDS = [
   "scenario.seed", "scenario.ticks_per_day", "scenario.community",
   "scenario.citizens_per_household", "scenario.citizen_arrival_rate",
   "scenario.operating_capital_usd", "scenario.operating_farm", "scenario.borrower",
+  "scenario.operating_external_budget_usd", "scenario.operating_external_days",
   "scenario.operating_income_usd", "scenario.operating_adoption_start_pct", "scenario.operating_adoption_end_pct",
   "scenario.operating_adoption_days", "scenario.operating_short_days", "scenario.operating_mid_days",
   "scenario.operating_business_days", "scenario.operating_start_day", "scenario.operating_reserve_currency",
@@ -31,12 +32,12 @@ const MARKET_FIELDS = [
   "basket_cash", "basket_relief", "sleeve_value",
 ];
 const OPERATING_FLOWS = [
-  "opening_usdc", "entrant_usdc", "bought_usdc", "sold_usdc", "payroll_buck",
+  "opening_usdc", "entrant_usdc", "external_sales_usdc", "bought_usdc", "sold_usdc", "payroll_buck",
   "spending_buck", "savings_transfer_buck", "basket_buck", "basket_usdc",
   "payroll_accrual_buck", "planned_spending_buck", "spending_gap_buck", "supplier_buck", "supplier_accrual_buck",
 ];
 const OPERATING_FIELDS = [
-  ...OPERATING_FLOWS, "banked_usdc", "liquid_operating_buck", "pending_savings_buck",
+  ...OPERATING_FLOWS, "external_budget_usdc", "external_remaining_usdc", "banked_usdc", "liquid_operating_buck", "pending_savings_buck",
   "basket_receipts", "citizens", "initial_citizens", "arrived_citizens", "businesses",
   "operating_income_usd", "adoption_bp", "annual_payroll_buck", "business_target_buck", "liquid_target_buck",
   "citizen_short_buck", "citizen_mid_buck", "citizen_short_target_buck", "citizen_mid_target_buck",

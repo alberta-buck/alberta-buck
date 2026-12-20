@@ -11,6 +11,7 @@ from buck_core.session import Expect
 from alberta_buck.sim import identity
 from alberta_buck.sim.agents import Agent
 from alberta_buck.sim.gauge import buck_usd6
+from alberta_buck.sim.operating_customers import OperatingCustomers
 
 
 USD = 10**6
@@ -40,6 +41,8 @@ class IncomePolicy:
     short_days: int
     mid_days: int
     business_days: int
+    external_budget_usd: int = 0
+    external_days: int = 365
 
     def adoption_bp(self, elapsed):
         days = max(0, elapsed)
@@ -105,6 +108,8 @@ def _income_policy(settings):
         short_days=_policy_setting(settings, "operating_short_days", 14, 1, 365),
         mid_days=_policy_setting(settings, "operating_mid_days", 7, 0, 365),
         business_days=_policy_setting(settings, "operating_business_days", 27, 1, 365),
+        external_budget_usd=_policy_setting(settings, "operating_external_budget_usd", 0, 0, 100_000_000),
+        external_days=_policy_setting(settings, "operating_external_days", 365, 1, 36_500),
     )
 
 
@@ -153,7 +158,7 @@ def operating_settings(settings, populations):
 
 
 class OperatingEconomy(Agent):
-    """Six Ordinary accounts settle actual BUCK for a scalable operating population."""
+    """Funded wallets for firms, citizens and optional outside customers."""
 
     is_eoa = False
 
@@ -161,6 +166,8 @@ class OperatingEconomy(Agent):
         super().__init__(0)
         self.settings = settings
         policy = settings.income_policy
+        self.customers = (OperatingCustomers(policy.external_budget_usd * USD, policy.external_days)
+                          if policy and policy.external_budget_usd else None)
         self.adoption_bp = policy.adoption_bp(0) if policy else 0
         self.short_days = policy.short_days if policy else 14
         self.mid_days = policy.mid_days if policy else 45
@@ -176,6 +183,7 @@ class OperatingEconomy(Agent):
                           basket_buck=0, basket_usdc=0)
         if policy:
             self.flows["supplier_accrual_buck"] = 0
+            self.flows["external_sales_usdc"] = 0
         self.prior_flows = self.flows.copy()
 
     @property
@@ -218,6 +226,8 @@ class OperatingEconomy(Agent):
         self.mid_term = self._wallet(d, "citizen-reserve")
         self.savings = self._wallet(d, "savings", trading=False)
         self._fund(d, self.settings.opening_usdc, "opening-capital")
+        if self.customers:
+            self.customers.setup(d, self._wallet(d, "external-customers", trading=False))
 
     @staticmethod
     def _exec(d, owner, target, method, args, tag, *, expect=Expect.OK):
@@ -328,6 +338,9 @@ class OperatingEconomy(Agent):
         if policy:
             self.adoption_bp = policy.adoption_bp(elapsed)
         self._admit(d, day)
+        if self.customers:
+            self.customers.act(d, self.firms, [share for _, share, *_ in BUSINESSES], elapsed)
+            self.flows["external_sales_usdc"] = self.customers.paid
         if not self.capital and (not policy or not self.citizens):
             return
         settlements = self._daily_settlements()
@@ -451,7 +464,9 @@ class OperatingEconomy(Agent):
                           supplier_paid_buck=str(settlement.supplier_paid_buck),
                           supplier_received_buck=str(settlement.supplier_received_buck))
             if policy:
-                cohort.update(supplier_accrual_buck=str(settlement.supplier_accrual_buck),
+                sales = self.customers.receipts[i] if self.customers and self.customers.receipts else 0
+                cohort.update(external_sales_usdc=str(sales),
+                              supplier_accrual_buck=str(settlement.supplier_accrual_buck),
                               supplier_arrears_buck=str(settlement.supplier_arrears_buck),
                               daily_flows=dict(supplier_accrual_buck=str(daily_supplier_accrual)))
             cohorts.append(cohort)
@@ -464,7 +479,9 @@ class OperatingEconomy(Agent):
             business_target = sum(self._business_target(wage, invoice, days)
                                   for (wage, invoice), (_, _, _, days, _) in zip(
                                       self._daily_settlements(), BUSINESSES, strict=True))
-            targets = dict(operating_income_usd=policy.income_usd, adoption_bp=self.adoption_bp,
+            targets = dict(external_budget_usdc=str(policy.external_budget_usd * USD),
+                           external_remaining_usdc=str(self.customers.remaining if self.customers else 0),
+                           operating_income_usd=policy.income_usd, adoption_bp=self.adoption_bp,
                            annual_payroll_buck=str(self.annual_payroll), business_target_buck=str(business_target),
                            liquid_target_buck=str(short_target + mid_target + business_target),
                            supplier_arrears_buck=str(sum(s.supplier_arrears_buck for s in self.business_settlements)))

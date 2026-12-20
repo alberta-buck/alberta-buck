@@ -13,7 +13,7 @@ operating capital and receive 5. They also pay 40 in wages and earn
 - [ ] Replace the detailed household's external living-expense settlement
   where a modeled vendor receives the money. Preserve the conventional
   comparison and never count a payment twice.
-- [ ] Give external customers an explicit finite budget and record cash
+- [X] Give external customers an explicit finite budget and record cash
   received for delivered sales. Compare zero, partial and disappearing
   sales. Keep residual cash and unmet payroll visible.
 - [ ] Prove conservation in tagged receipts and balances in both agents.
@@ -38,3 +38,27 @@ adoption share reaches zero.
 Repeated 28-day Python and JS fixtures reconcile paid plus overdue to
 accrued, including partial delivery followed by catch-up. The legacy
 capital-based schedule retains its earlier invoice rules and frame.
+
+* Outside sales
+In income mode only, =scenario.operating_external_budget_usd= (default
+zero) endows one separate customer wallet with USDC at setup. Its
+purchases accrue linearly over =scenario.operating_external_days=
+(default 365). Daily sales are split 40:25:10, with rounding residue to
+the last firm. Each transfer verifies both wallets before it enters the
+books. Unspent customer cash is excluded from operating cash. The budget
+is independent of adoption, funding shortages, K and price.
+
+The modeled product is an exogenous sale of output. Inventory and
+production costs beyond the payroll and supplier model are unspecified.
+The customer starts with an explicit additional endowment. To compare
+economies with equal total resources, adjust operating capital separately.
+
+Python pyrevm ran four mature-community closes at 2%, 6%, 10% and 10%.
+A customer with 3,000 USDC over two days paid 800, 500 and 200 USDC
+per day to the small, medium and farm wallets. The next two days had
+no such transfers. All six receipts matched the token, sender, recipient
+and amount. Operating USDC at each close equalled opening plus entrants,
+outside sales and sale proceeds less market purchases. The local
+=build/sim/circulation-20261219/pyrevm-external-smoke.json= records the
+setup and receipts. Standalone pyrevm and WebEVM probes also agreed on
+an indivisible 10,003 micro-USDC budget across three days.

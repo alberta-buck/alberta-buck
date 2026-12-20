@@ -1,5 +1,6 @@
 // Representative wallets for the payment economy around the individually
-// modeled households. Opening and entrant capital are the only external funding.
+// modeled households. Optional outside buyers have a separate finite budget.
+import { OperatingCustomers } from "./operating-customers.js";
 import { buyBuck, openTrading, sellBuck } from "../market.js";
 import { netPurchaseExpected, netSaleExpected, observeNetMarket } from "../net-market-quote.js";
 import { netTransferValue } from "../net-world.js";
@@ -43,6 +44,8 @@ function incomePolicy(sets) {
     shortDays: policySetting(sets, "operating_short_days", 14, 1, 365),
     midDays: policySetting(sets, "operating_mid_days", 7, 0, 365),
     businessDays: policySetting(sets, "operating_business_days", 27, 1, 365),
+    externalBudgetUsd: policySetting(sets, "operating_external_budget_usd", 0, 0, 100_000_000),
+    externalDays: policySetting(sets, "operating_external_days", 365, 1, 36_500),
   };
 }
 
@@ -111,6 +114,10 @@ export class OperatingEconomy {
     this.startDay = settings.startDay;
     this.reserveCurrency = settings.reserveCurrency;
     this.incomePolicy = settings.incomePolicy;
+    if (this.incomePolicy?.externalBudgetUsd) {
+      this.customers = new OperatingCustomers(BigInt(this.incomePolicy.externalBudgetUsd) * USD,
+        this.incomePolicy.externalDays);
+    }
     this.adoptionBp = this.incomePolicy ? adoptionBp(this.incomePolicy, 0) : 0;
     this.arrived = 0;
     this.businesses = BUSINESSES.map((firm, index) => ({
@@ -128,7 +135,10 @@ export class OperatingEconomy {
       supplier_buck: 0n, reserve_release_buck: 0n, reserve_refill_buck: 0n, savings_transfer_buck: 0n,
       basket_buck: 0n, basket_usdc: 0n,
     };
-    if (this.incomePolicy) this.flows.supplier_accrual_buck = 0n;
+    if (this.incomePolicy) {
+      this.flows.supplier_accrual_buck = 0n;
+      this.flows.external_sales_usdc = 0n;
+    }
     this.priorFlows = { ...this.flows };
     this.receipts = [];
   }
@@ -174,6 +184,7 @@ export class OperatingEconomy {
     this.midTerm = await account("citizen-reserve");
     this.savings = await account("savings", false);
     await this.fund(world, this.opening, "opening-capital");
+    if (this.customers) await this.customers.setup(world, await account("external-customers", false));
   }
 
   async fund(world, capital, reason) {
@@ -249,6 +260,11 @@ export class OperatingEconomy {
     const elapsed = day - this.startDay;
     if (this.incomePolicy) this.adoptionBp = adoptionBp(this.incomePolicy, elapsed);
     await this.admit(world, elapsed);
+    if (this.customers) {
+      await this.customers.act(world, this.businesses.map((f) => f.wallet),
+        this.businesses.map((f) => f.capitalBp), elapsed);
+      this.flows.external_sales_usdc = this.customers.paid;
+    }
     if (!this.fundedCapital && (!this.incomePolicy || !this.citizens)) return;
     const settlements = this.dailySettlements();
     let wages = 0n;
@@ -378,6 +394,7 @@ export class OperatingEconomy {
       spending_buck: String(firm.spending), supplier_paid_buck: String(firm.supplierPaid),
       supplier_received_buck: String(firm.supplierReceived),
       ...(this.incomePolicy ? {
+        external_sales_usdc: String(this.customers?.receipts[i] ?? 0n),
         supplier_accrual_buck: String(firm.supplierAccrual),
         supplier_arrears_buck: String(firm.supplierArrears),
         daily_flows: { supplier_accrual_buck: String(dailySupplierAccrual) },
@@ -392,6 +409,8 @@ export class OperatingEconomy {
       const businessTarget = this.dailySettlements().reduce((sum, { wage, invoice }, i) =>
         sum + this.businessTarget(this.businesses[i], wage, invoice), 0n);
       policy = {
+        external_budget_usdc: String(this.customers?.budgetUsdc ?? 0n),
+        external_remaining_usdc: String(this.customers?.remaining ?? 0n),
         operating_income_usd: this.incomePolicy.incomeUsd,
         adoption_bp: this.adoptionBp,
         annual_payroll_buck: String(this.annualPayroll),

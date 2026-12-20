@@ -43,3 +43,17 @@ balances can overshoot because reserve sales have a 25% tolerance.
 The operating share is tiny even at 10% adoption. K did not vary
 monotonically with adoption. Increase represented population separately
 and check whether actual cash can support the new target.
+
+* Funding stress
+On day 5 at 1,600 citizens and fixed 10% the first strict CLI run stopped
+on a confirmed =InsufficientMintFunding()= refusal. The credit operation
+now carries a journal tag. The runner retains and counts only confirmed
+=credit:issue= reverts with that selector as funding refusals. Other
+unexpected transactions still fail the comparison. No gate was changed.
+
+At 16,000 citizens, 1M initial USDC and no arrivals, both the rapid
+ramp and fixed 10% used up all cash by day 16. They then held 988,702
+liquid BUCK each with K 0.503254. The fixed case owed 777,578 BUCK in
+wages and had missed 1,263,597 BUCK of spending. The ramp had zero
+overdue pay and 104,477 missed spending. Identical prices can coexist
+with very different unmet obligations when cash is exhausted.
