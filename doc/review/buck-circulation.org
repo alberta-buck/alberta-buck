@@ -1,0 +1,21 @@
+#+title: BUCK circulation
+#+TODO: TODO ACTIVE | DONE
+
+Can ordinary payments and savings sustain demand for BUCK as adoption
+grows and then stops? Start in the local Savings sandbox. Hold contracts,
+K parameters and commodity inputs fixed within each experiment.
+
+* Sandbox first
+- [ ] [[file:buck-curculation/task-001.org][001 · Income, adoption and population controls]]
+- [ ] [[file:buck-curculation/task-002.org][002 · Payroll, supplier settlement and funded sales]]
+- [ ] [[file:buck-curculation/task-003.org][003 · Mature opening balances and gradual adoption]]
+- [ ] [[file:buck-curculation/task-004.org][004 · Wallet diagnostics and Python / JavaScript agreement]]
+- [ ] [[file:buck-curculation/task-005.org][005 · Matched short runs measuring K and purchasing power]]
+
+* After qualification
+- [ ] [[file:buck-curculation/task-006.org][006 · Pinned five-year campaigns and dashboard comparison]]
+- [ ] [[file:buck-curculation/task-090.org][090 · Outstanding issues from merge readiness]]
+
+Keep this list short. Update checks and evidence inside the relevant task.
+The [[file:buck-merge-readiness.org][earlier review]] preserves historical evidence.
+Use the [[file:buck-wallet-demand.html][wallet calculator]] to size an experiment before starting a world.

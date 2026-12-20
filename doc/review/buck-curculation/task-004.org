@@ -1,0 +1,16 @@
+#+title: 004 · Diagnostics and cross-runtime checks
+[[file:../buck-circulation.org][Circulation index]]
+
+* Checks
+- [ ] Graph operating balances beside targets, adoption and K. Display
+  reserve shortfalls and overdue payroll. Export actual policy inputs
+  and daily measures in Download diagnostics.
+- [ ] Feed identical cash and policy vectors to Python and JavaScript.
+  Compare requested and delivered transfers and target fields, including
+  fractional arrivals, decreasing adoption and zero growth.
+- [ ] Check the same policy against a real WebEVM worker. Retain the
+  historical mode and test loading old settings.
+- [ ] Reconcile net market purchases, demurrage, uncovered liabilities
+  and shares of gross and non-pool balances in both backends.
+- [ ] Close the separate EVM deployment and tick-order differences in
+  [[file:task-090.org][the inherited backlog]]. Policy agreement does not establish whole-world parity.

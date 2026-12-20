@@ -1,0 +1,18 @@
+#+title: 006 · Five-year qualification
+[[file:../buck-circulation.org][Circulation index]]
+
+* Checks
+- [ ] Use [[file:task-005.org][short comparisons]] to identify adequately funded
+  cases, including stress and steady-population controls. Keep a legacy
+  control with the historical settings and a fixed commodity tape.
+- [ ] Parameterize the campaign builder, pin the code and settings, save
+  treatment and adoption assumptions in the manifest. Verify that data
+  remain available from compact records and in the dashboard.
+- [ ] Compare wallet adequacy, real and nominal returns, principal retired,
+  net issuance, K and mark/exit liquidity by seed. Inspect payroll due
+  and unpaid before drawing conclusions about fiscal sustainability.
+- [ ] Run long cases only after tracing the sources of operating cash,
+  validating initialization and replicating the policy in both runtimes.
+
+The six protected runs from December 16 are useful thin-demand controls.
+Keep their records. They do not establish a sustainable monetary regime.

@@ -1,0 +1,25 @@
+#+title: 002 · Payroll and business settlements
+[[file:../buck-circulation.org][Circulation index]]
+
+* Why
+In the legacy supplier ring small firms pay 20 per 100 units of
+operating capital and receive 5. They also pay 40 in wages and earn
+36 in consumer sales. The six older five-year runs ended with about
+115,000 BUCK overdue and under one day of household reserve.
+
+* Checks
+- [ ] Make intra-business invoices balance across funded groups. Record
+  obligations, deliveries and arrears separately. Reconcile receipts.
+- [ ] Replace the detailed household's external living-expense settlement
+  where a modeled vendor receives the money. Preserve the conventional
+  comparison and never count a payment twice.
+- [ ] Give external customers an explicit finite budget and record cash
+  received for delivered sales. Compare zero, partial and disappearing
+  sales. Keep residual cash and unmet payroll visible.
+- [ ] Prove conservation in tagged receipts and balances in both agents.
+  Stress cash shortages, missed paydays, demurrage and partial delivery.
+
+* Accounting
+At 60M BUCK payroll, household purchases of 54M leave 6M to fund
+annually, before costs. Reciprocal supplier payments can distribute
+income but cannot fill this gap. Never manufacture revenue from it.

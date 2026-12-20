@@ -1,0 +1,20 @@
+#+title: 005 · K response under changing adoption
+[[file:../buck-circulation.org][Circulation index]]
+
+* Protocol
+- [ ] Reproduce a fixed population with no arrivals and constant BUCK
+  participation. Then compare slow and rapid ramps at fixed capital,
+  income, population, price tape, K0, ticks, contracts and seed.
+- [ ] Include a no-change control at the ramp's starting share. Compare
+  runs at common days, including after the endpoint. Measure K change,
+  basket cost in BUCK, net purchases, available and desired cash,
+  unmet spending, arrears and time at the K rails.
+- [ ] Independently vary arrivals and adoption. Compare 5%, 10% and 25%
+  participation at common reserve days. Test shrinking adoption.
+- [ ] Stop arrivals and outside sales separately. Reject balance sheets
+  with unexplained funds, monitor wage stress and distinguish permanent
+  demand from a one-off opening conversion.
+
+K responds to feedback with a lag. A move toward or away from a rail in
+a few days does not demonstrate long-run equilibrium. Compare outcomes
+only after documenting initial funding and the quantity of idle money.

@@ -1,0 +1,152 @@
+#+TITLE: Task 090 — Merge readiness and research backlog
+[[file:../buck-circulation.org][Circulation index]]
+#+OPTIONS: toc:2
+
+This index tracks open work from [[file:../buck-merge-readiness.org][the merge-readiness review]] as of December 19. The numbered circulation tasks cover the current community experiment. The prototype merge has its own acceptance gates, and changes to production basket policy need separate evidence.
+
+* Prototype merge gates
+
+- [ ] *Whole-world Python/WebEVM parity.* Run a deterministic day-one fixture with the same V3 token
+  order, quote age and absolute clock. Locate the first difference in market forcing, keyed cast order
+  and operation outcome. Openings and focused household tests already run, but the first LABR basis
+  differs by 30.846092 BUCK and supply and K diverge before household action.
+  [[file:../buck-merge-readiness.org::*1. Establish parity and clean up the agents][Replay specification]] · [[file:../buck-merge-readiness.org::*Cross-runtime checks][December 18 evidence]]
+- [ ] Pass 30 matched days each of =economy= and =economy-lifecycle= on resolved shared inputs, with
+  exact integer ledger and intent checks and field-specific numeric tolerances. Exercise retirement,
+  pension, funded drawdown, refinance, natural exit, refusal and retry explicitly. Align warmup and
+  supported interventions and retain comparable records through the existing replay and browser entry
+  points.
+  [[file:../buck-merge-readiness.org::*1. Establish parity and clean up the agents][Parity and lifecycle acceptance]]
+- [ ] *Simulation catalogue.* Port required excursion and stress arms and fixture callers onto supported
+  recipes before retiring launchers. Preserve provenance, seeds, tape identity, runtime, treatment day
+  and completion in =buck-run/1= and =buck-comparison/1=. Economy, Python lifecycle and matched stock
+  already have workbench paths.
+  [[file:../buck-merge-readiness.org::*Opening wheel and dashboard workbench][Supported recipes]] · [[file:../consolidation-plan.org::*Order of work (from 2026-11-21), with the recommended approach for each][Remaining migrations]]
+- [ ] *Canonical V3 deployment.* Add a fork-free deploy smoke for Buck, credit, the direct K controller,
+  Jubilee, the basket, reference, desk and V3 bindings. Reconcile published artifacts with the supported
+  deploy path, including the receipt and V3 adapter. Verify EIP-170, storage layout and executable
+  fixtures. Current standard upkeep has 28 bytes of runtime headroom in the review's compiler build.
+  [[file:../buck-merge-readiness.org::*Qualify canonical V3 deployment and retire legacy contract paths][Deployment gate]] · [[file:../buck-merge-readiness.org::*December 19 controlled comparison and practical limits][Latest upkeep size]]
+- [ ] *Browser acceptance.* Run fresh static and Python-backed Savings and Wallet on the candidate,
+  including lifecycle, reset and reload, wallet settlement and refusal, and confirmed shocks. Check Pages
+  CI results and measure boot, step, memory and responsiveness at the default and 30/100/150 households.
+  [[file:../buck-merge-readiness.org::*2. Qualify the interactive browser worlds][Browser acceptance]]
+- [ ] *Release checks and docs.* Wire paired replay into the merge tier and complete =make
+  nix-venv-test-all= and the affected Org examples through =make nix-venv-docs=. Account for port
+  conflicts and skipped proof fixtures. Align Make help, simulation and sandbox guides, and affected
+  papers with current accounting, receipt semantics and both transports. Correct the basket paper's
+  unsupported return estimate.
+  [[file:../buck-merge-readiness.org::*Resume here (November 26 UTC)][Earlier acceptance status]] · [[file:../buck-merge-readiness.org::*3. Finish merge-facing consolidation and documentation][Merge checks]] · [[file:../buck-merge-readiness.org::*What the evidence behind the ranking shows][Return claim]]
+
+* Current circulation sequence
+
+- [ ] [[file:task-001.org][001 — Income, adoption and growth controls]]. Use the December 19 policy and keep real income, participation, buffer days, wealth and population independent of one another.
+- [ ] [[file:task-002.org][002 — Payroll, supplier flows and funded sales]]. Balance firm and household flows, carry arrears and fund external customers from finite budgets. Check the known day-931/938 payroll failure before promoting defaults.
+- [ ] [[file:task-003.org][003 — Opening balances]]. Reconcile mature holders, balances and insured liens against funded sources and separately sized LP depth. Compare with adoption through actual cold-start purchases.
+- [ ] [[file:task-004.org][004 — Diagnostics and parity]]. Report per-sector stocks, flow categories, refusals, realized settlement and arrears in both runtimes and compact archives. Keep shared accounting fixtures and the strict world replay.
+- [ ] [[file:task-005.org][005 — Short K comparison]]. Qualify matched participation and buffer cases before interpreting K, parity, issuance or investor wait rates.
+- [ ] [[file:task-006.org][006 — Long campaigns]]. Select cases by completed short-run budget and execution checks. Preserve the frozen comparison archives.
+
+Sources are the [[file:../buck-merge-readiness.org::*Implementation order for both runtimes][December 19 implementation order]] and the [[file:../buck-merge-readiness.org::*Next experiment in priority order][December 17 flow, buyback and funding agenda]]. The funded-purse and reserve-currency controls are completed short pilots.
+
+* Outstanding diagnostics and experiment readouts
+
+- [ ] *Remote withdrawal refusal.* Isolate the Python-backed Savings day-4 =Underwater()= branch.
+  Reconcile its LOW equity mark, burn proceeds and executable payout before assigning a cause. Retain the
+  existing browser wallet and receipt acceptance.
+  [[file:../buck-merge-readiness.org::*Sandbox display verification][Refusal report]]
+- [ ] *WebEVM history growth.* Measure heap in Node and Chromium at fixed tick cadence, including long
+  sessions. Investigate retained blocks upstream and preserve historical receipt, log and timestamp reads
+  used in accounting.
+  [[file:../buck-merge-readiness.org::*December 19 controlled comparison and practical limits][Heap and timing observations]]
+- [ ] *Guarded residual buys.* Capture the intra-tick parity observation and plan for the day-299 and
+  day-315 fills in the fixed-clock guarded run. Reconcile fills, pairing, cash, sleeve valuation and
+  principal against the recorded closes.
+  [[file:../buck-merge-readiness.org::*Fixed-clock comparison (December 19)][Paired replay]]
+- [ ] *Protected-core five-year readout.* All six guarded futures arms reached day 1824. Compare 60- and
+  365-observation timing with each seed's core control and direct recipe. Reconcile native coverage per
+  subscribed BUCK, actual exits and refusals, treasury holdback, debt and relief, incremental keeper gas,
+  drawdown and parity on common dates.
+  [[file:../buck-merge-readiness.org::*Six five-year arms launched December 16, 18:55 PST][Manifests and acceptance]] · [[file:../buck-merge-readiness.org::*Why the current settings cannot answer the adoption question][Completion and funding limits]]
+- [ ] *Household debt settlement.* Separate discounted purchases, direct BUCK repayment, receipt-funded
+  repayment, sale proceeds and refusals. Test using existing working-wallet BUCK at exit, funded
+  discounted accumulation ahead of planned sales, and premium-side issuance against an actual outside
+  purchase. Score against current policy with the same funded book and realized proceeds.
+  [[file:../buck-merge-readiness.org::*When do asset owners buy back BUCK?][Debt review]] · [[file:../buck-merge-readiness.org::*Next experiment in priority order][Proposed experiments]]
+
+* Basket research and production decision gates
+
+- [ ] *Missed discretionary rebalancing.* With an explicit and independently backed source of Jubilee
+  capital, cross baseline and mature openings with active and maintenance, fixed tape and seed, and
+  measured or controlled gross receipt flows. Trace the recorded CNST and NRGC windows plus a positive
+  control while holding depth and warmup fixed.
+  [[file:../buck-merge-readiness.org::*Diagnose missed rebalancing with a mature Jubilee-funded basket][Opening and gate experiments]]
+- [ ] If the traces warrant policy changes, compare positive patience, separation-weighted urgency and
+  early motion release independently. Test uneven clocks, stale observations, inventory-triggered
+  observations and bounded oracle backfill. Replay the simplest sensors on held-out EVM windows and
+  compare immediate conversion, one range and a bounded ladder under recross, partial fill and
+  redemption. Any new inflation-based tilt needs a held-out comparison with fixed and delayed references.
+  [[file:../buck-merge-readiness.org::*Diagnose missed rebalancing with a mature Jubilee-funded basket][Signal, history and execution follow-ups]]
+- [ ] *Protect and attribute extra inventory.* Compare core alone with exposure-matched passive and timed
+  extra inventory, starting small. Verify both total and per-TOKEN limits after actual fills, attributed
+  principal and retirement, failed settlement retries and proportional costs on partial exit. Test
+  lasting repricing, thin depth, premium-side debt retirement and joint exit stress. Include irregular
+  sampling and ongoing accounting of costs, realized relief, and holder proceeds against demurraging cash
+  and the direct recipe.
+  [[file:../buck-merge-readiness.org::*Evidence required before changing the five-year treatment][Sleeve evidence]] · [[file:../buck-merge-readiness.org::*Next qualification sequence][Design and controls]] · [[file:../buck-merge-readiness.org::*December 16 contract and execution checks][Protected-core checkpoints]]
+- [ ] *Issuer book and wheel revenue.* Compare book sizes with the live Jubilee fund, measuring
+  holder-funded relief, dilution, parity and executable retirement prices. Replay recorded BVIB with
+  stressed exits. Test atomic arbitrage against independently funded depth with an arb-off control and
+  attributable settled gains after costs and owned-LP changes. Measure external and uninformed turnover
+  before forecasting fee income. Use actual point/futures pricing assumptions and record which market
+  each TOKEN follows.
+  [[file:../buck-merge-readiness.org::*Revised ranking][Current strategy ranking]] · [[file:../buck-merge-readiness.org::*Basket return strategy priorities][Strategy qualification]] · [[file:../buck-merge-readiness.org::*What this implies for the contracts][Issuer book and remaining work]]
+- [ ] *Optional native TOKEN lending.* Establish demand from identified borrowers and enforceable
+  settlement. Qualify the shared pyrevm/WebEVM borrow, accrue, repay and liquidation paths, inventory
+  visibility, actual AMM exposure and proportional exit with locked claims. Calibrate conservative LTV,
+  maturity and per-TOKEN limits with concurrent withdrawals, bad debt and shared BUCK collateral stress.
+  Keep lending off in sleeve qualification.
+  [[file:../buck-merge-readiness.org::*Deployment and first matched replay checkpoint][Lending implementation boundary]] · [[file:../buck-merge-readiness.org::*Acceptance criteria][Joint loss and exit criteria]]
+- [ ] *Optional Panoptic sidecar.* Before further integration, reconcile actual balances and margin
+  across fresh and aged BUCK custodians. Qualify matched buyers, fee collection, settled premium,
+  intrinsic settlement and cash exits in a persistent rally. Compare return against LP, TOKEN hold
+  and spot acquisition at equal exposure. Require real demand, approved bindings and licensing.
+  [[file:../buck-merge-readiness.org::*Local Carrying BUCK check][Options smoke and follow-ups]]
+
+* Conditional and release follow-ups
+
+- [ ] Migrate the BuckNet facade quote tests, signed Buck basket and desk fixtures, remaining old USD
+  controller consumers and V2 swap and identity callers. Preserve executable Notes dependencies and
+  published =WETH9= coverage. Pull migrations into the merge wherever the prototype, verification or
+  documentation depends on them.
+  [[file:../consolidation-plan.org::*Order of work (from 2026-11-21), with the recommended approach for each][Legacy dependency plan]] · [[file:../buck-merge-readiness.org::*3. Finish merge-facing consolidation and documentation][Merge scope]]
+- [ ] Add persistent execution IDs if rebalancing legs begin to span transactions. Extend the existing
+  confirmed-fill chart to a full-run decision drill-down when the records carry usable decision
+  telemetry.
+  [[file:../buck-merge-readiness.org::*Follow-up tasks for interactive price and rebalancing views][Execution chart follow-ups]] · [[file:../buck-merge-readiness.org::*Resume here (November 26 UTC)][Drill-down]]
+- [ ] Package publication, hosted rollout and tunnel retirement follow candidate qualification.
+  [[file:../buck-merge-readiness.org::*3. Finish merge-facing consolidation and documentation][Release steps]]
+
+* Closed or superseded in the review
+
+- [X] Matched 21-transaction opening wheel sequence, shared controller settings and tapes, local accepted
+  price edits and confirmed fill charts, and focused household/lifecycle policy and mortgage checks.
+  Whole-world ledger parity is still tracked above.
+  [[file:../buck-merge-readiness.org::*Opening wheel and dashboard workbench][Opening checkpoint]] · [[file:../buck-merge-readiness.org::*Household mortgage accounting and statements, November 29][Mortgage and lifecycle evidence]]
+- [X] Historical CNST and NRGC decisions reproduced with raw peer and swap traces. Selectable sensor
+  modes are implemented. Published point feeds supersede bridged and lagged feeds for ROI inference, and
+  the completed timing and CPI studies did not support promoting those signals.
+  [[file:../buck-merge-readiness.org::*Diagnose missed rebalancing with a mature Jubilee-funded basket][Trace evidence]] · [[file:../buck-merge-readiness.org::*Point-price feeds][Point feeds]] · [[file:../buck-merge-readiness.org::*Inflation-anchored reversion fitted and tested out of sample][CPI timing test]]
+- [X] Economic completion of sub-grain release, fixed-core ledger and funded custody qualification,
+  protected cash reserve and guarded settings. The old zero-reserve and malformed-boolean arms are
+  unsuitable for treatment comparisons. The old futures grid completed all 20 pairs and remains a
+  historical comparator.
+  [[file:../buck-merge-readiness.org::*Release verification checkpoint][Release fix]] · [[file:../buck-merge-readiness.org::*December 15 fixed native backing qualification][Protected baseline]] · [[file:../buck-merge-readiness.org::*Guarded qualification and launch criteria][Guarded treatments]]
+- [X] Short funded-purse, equal-capital headcount and USD/BUCK reserve comparisons, plus shared mature
+  household roster and opening mortgage schedules. Longer calibration still needs the new income, sector
+  and opening policies.
+  [[file:../buck-merge-readiness.org::*Completed funded-purse replay][Headcount results]] · [[file:../buck-merge-readiness.org::*Matched community results][Reserve results]] · [[file:../buck-merge-readiness.org::*Opening a community at different stages of life (December 18)][Roster]]
+- [X] Negative-ceiling expansion guard, fixed WebEVM replay clock, diagnostics download and credited BUCK
+  receipt reporting. The fixed-clock pair reproduced and isolated the runaway. Persistent discounts and
+  executable withdrawal liquidity remain economic questions.
+  [[file:../buck-merge-readiness.org::*Checks and handoff][Regression and browser checks]] · [[file:../buck-merge-readiness.org::*Fixed-clock comparison (December 19)][Completed comparison]]

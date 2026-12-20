@@ -1,0 +1,29 @@
+#+title: 001 · Income, adoption and population
+[[file:../buck-circulation.org][Circulation index]]
+
+* Goal
+Switch on BUCK payroll independently of starting wealth. Keep archived
+capital-based simulations replayable. The sandbox is the first consumer.
+
+* Checks
+- [ ] Use the same integer policy in both agents. With no income setting
+  preserve the original payroll rule and frame shape.
+- [ ] Specify annual real income per person at reference parity. Apply
+  adoption once to payroll. Household spending and supplier bills then
+  follow that payroll. Use fixed BUCK obligations between policy updates.
+- [ ] Interpolate the starting and ending share in basis points by elapsed
+  operating day. Hold the end share after the ramp. Zero days means an
+  immediate switch. Support increasing, falling and constant adoption.
+- [ ] Offer steady, slow and rapid settings. Keep demographic arrivals
+  editable independently. A zero-growth shortcut fixes participation
+  and disables new citizen, debtor, saver and investor arrivals. Existing
+  households can still age, sell assets or exit.
+- [ ] Exercise the controls in Chromium and check real EVM frames.
+
+* Interpretation
+More people sharing fixed assets need more cash at a given income.
+A higher desired balance cannot fund itself. If purchases are constrained,
+report the gap. Test income of 37,500 reference dollars, 90% spending,
+14 days of working cash, 7 days of household reserves and 27 days of
+business outflows. These are scenario assumptions. Keep 45 reserve days
+available for comparison.

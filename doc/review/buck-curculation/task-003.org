@@ -1,0 +1,19 @@
+#+title: 003 · Opening balance sheets
+[[file:../buck-circulation.org][Circulation index]]
+
+* Checks
+- [ ] Preserve an adoption case. Start with finite USDC and place
+  depth-limited purchases through actual markets. Track unfilled targets.
+- [ ] Define a distinct mature monetary opening. Inventory every
+  outstanding insured issuance, its collateral and its corresponding
+  holders. Transfer or sell existing money with real consideration.
+  Quantify any extra issuance explicitly and keep pool depth independent.
+- [ ] Reconcile total supply to every wallet and pool before day zero.
+  Separate ordinary balances, pool inventories, LP wallets, treasury,
+  desk, basket and detailed households. Avoid duplicate ownership.
+- [ ] Finish any funded opening transfers and market warmup before ROI
+  measurements. Show shortages instead of forcing requested holdings.
+
+The mature community roster describes family stages. It alone establishes
+neither an equilibrium currency distribution nor sustainable wages.
+The old 16,000-citizen browser example had 95.36% of supply in pools.
