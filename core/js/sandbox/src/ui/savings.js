@@ -1196,7 +1196,7 @@ export function mountSavings(ctx) {
     ] : [h("span", { class: "hint" }, S.link ? STATES[S.link.state] : "")]);
     drawControls();
     drawCore(last?.protectedCore, protectedCore);
-    drawOperatingEconomy(last?.operatingEconomy, last?.supply);
+    drawOperatingEconomy(last?.operatingEconomy, last?.supply, last?.marketDiagnostics);
     circulationCharts.hidden = last?.operatingEconomy?.adoption_bp == null;
     borrowerCard.hidden = !S.local;
     const additionalHousehold = SAVINGS_BORROWERS[S.info?.borrower ?? S.sets["scenario.borrower"]];
@@ -1256,11 +1256,14 @@ export function mountSavings(ctx) {
     fill(firmLedger, [
       ["BUCK balance", "buck"], ["USDC balance", "usdc"], ["Payroll paid", "payroll_buck"],
       ["Overdue wages", "payroll_arrears_buck"], ["Customer receipts", "spending_buck"],
+      ...(group.supplier_arrears_buck == null ? [] : [
+        ["Supplier invoices", "supplier_accrual_buck"], ["Unpaid invoices", "supplier_arrears_buck"],
+      ]),
       ["Supplier payments", "supplier_paid_buck"], ["Supplier receipts", "supplier_received_buck"],
     ].flatMap(([label, key]) => [h("dt", {}, label), h("dd", {}, walletCurrency(group[key], key === "usdc" ? "USDC" : "BUCK"))]));
   }
 
-  function drawOperatingEconomy(economy, supply) {
+  function drawOperatingEconomy(economy, supply, market) {
     operatingCard.hidden = !economy;
     if (!economy) return;
     const count = (value) => Number(value).toLocaleString("en-US");
@@ -1272,8 +1275,9 @@ export function mountSavings(ctx) {
     const entry = (label, value, unit) => [h("dt", {}, label), h("dd", {}, amountWithUnit(value, unit))];
     const entries = (fields) => fields.flatMap(([label, key, unit, format = currency]) =>
       entry(label, economy[key] == null ? "–" : format(economy[key]), unit));
-    const liquidShare = economy.liquid_operating_buck != null && supply > 0
-      ? quantity(100 * units(economy.liquid_operating_buck) / supply) : "–";
+    const liquidShare = (total) => economy.liquid_operating_buck != null && total > 0
+      ? quantity(100 * units(economy.liquid_operating_buck) / total) : "–";
+    const outsidePools = market?.outside_pools_buck == null ? null : units(market.outside_pools_buck);
     fill(operatingBalances, entries([
       ["Opening citizens", "initial_citizens", "citizens", quantity],
       ["Citizens added", "arrived_citizens", "citizens", quantity],
@@ -1298,7 +1302,11 @@ export function mountSavings(ctx) {
         ["Liquid operating BUCK held", "liquid_operating_buck", "BUCK"],
         ["Overdue wages", "payroll_arrears_buck", "BUCK"],
       ]),
-      ...entry("Liquid operating share of supply", liquidShare, "%"),
+      ...entry("Liquid operating share of supply", liquidShare(supply), "%"),
+      ...entry("Supply outside trading pools", outsidePools == null ? "–" : currency(market.outside_pools_buck), "BUCK"),
+      ...entry("Operating share outside pools", liquidShare(outsidePools), "%"),
+      ...entries([["Supplier invoices", "supplier_accrual_buck", "BUCK"],
+        ["Unpaid invoices", "supplier_arrears_buck", "BUCK"]]),
     ] : []);
     fill(operatingFlows, entries([
       ["USDC spent buying BUCK", "bought_usdc", "USDC"],

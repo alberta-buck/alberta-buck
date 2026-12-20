@@ -69,6 +69,8 @@ class BusinessSettlement:
     spending_buck: int = 0
     supplier_paid_buck: int = 0
     supplier_received_buck: int = 0
+    supplier_accrual_buck: int = 0
+    supplier_arrears_buck: int = 0
 
 
 def _policy_setting(settings, name, fallback, low, high, scale=1):
@@ -172,6 +174,8 @@ class OperatingEconomy(Agent):
                           reserve_funded_spending_buck=0, supplier_buck=0,
                           reserve_release_buck=0, reserve_refill_buck=0, savings_transfer_buck=0,
                           basket_buck=0, basket_usdc=0)
+        if policy:
+            self.flows["supplier_accrual_buck"] = 0
         self.prior_flows = self.flows.copy()
 
     @property
@@ -200,8 +204,13 @@ class OperatingEconomy(Agent):
         policy = self.settings.income_policy
         return policy.business_days if policy else legacy_days
 
-    def _business_target(self, wage, legacy_days):
-        return (wage + wage // 2) * self._reserve_days(legacy_days)
+    def _daily_settlements(self):
+        wages = [self._daily_wage(share) for _, share, *_ in BUSINESSES]
+        invoice = sum(wages) // (2 * len(wages))
+        return [(wage, invoice if self.settings.income_policy else wage // 2) for wage in wages]
+
+    def _business_target(self, wage, invoice, legacy_days):
+        return (wage + invoice) * self._reserve_days(legacy_days)
 
     def setup(self, d, scenario, rng):
         self.firms = tuple(self._wallet(d, f"business:{i}") for i in range(len(BUSINESSES)))
@@ -321,18 +330,24 @@ class OperatingEconomy(Agent):
         self._admit(d, day)
         if not self.capital and (not policy or not self.citizens):
             return
+        settlements = self._daily_settlements()
         wages = 0
-        for i, (_, share, pay_days, reserve_days, _) in enumerate(BUSINESSES):
+        for i, (_, _, pay_days, reserve_days, _) in enumerate(BUSINESSES):
             firm = self.firms[i]
             settlement = self.business_settlements[i]
-            wage = self._daily_wage(share)
-            invoice = wage // 2
+            wage, invoice = settlements[i]
+            prior_supplier_arrears = settlement.supplier_arrears_buck
             settlement.wage_due += wage
             self.flows["payroll_accrual_buck"] += wage
+            if policy:
+                settlement.supplier_accrual_buck += invoice
+                settlement.supplier_arrears_buck += invoice
+                self.flows["supplier_accrual_buck"] += invoice
             if self.settings.reserve_currency == "BUCK":
-                target = self._business_target(wage, reserve_days) + settlement.wage_arrears
-                # Falling adoption shrinks buffers while wages already earned still come due.
-                self._reserve(d, firm, max(target, settlement.wage_due + invoice) if policy else target)
+                target = self._business_target(wage, invoice, reserve_days) + settlement.wage_arrears + prior_supplier_arrears
+                # Falling adoption shrinks buffers while accrued obligations still come due.
+                required = max(target, settlement.wage_due + settlement.supplier_arrears_buck) if policy else target
+                self._reserve(d, firm, required)
             if (elapsed + 1) % pay_days == 0:
                 paid = self._transfer(d, firm, self.citizen, settlement.wage_due, "payroll")
                 wages += paid
@@ -341,7 +356,10 @@ class OperatingEconomy(Agent):
                 settlement.wage_due -= paid
                 settlement.wage_arrears = settlement.wage_due
             vendor_index = (i + 1) % len(self.firms)
-            delivered = self._transfer(d, firm, self.firms[vendor_index], invoice, "supplier")
+            due = settlement.supplier_arrears_buck if policy else invoice
+            delivered = self._transfer(d, firm, self.firms[vendor_index], due, "supplier")
+            if policy:
+                settlement.supplier_arrears_buck -= delivered
             # Count the same delivered value for both parties.
             settlement.supplier_paid_buck += delivered
             self.business_settlements[vendor_index].supplier_received_buck += delivered
@@ -416,6 +434,10 @@ class OperatingEconomy(Agent):
         short_cash, mid_cash, savings_cash, *firm_cash = (
             d.usdc.functions.balanceOf(wallet.address).call() for wallet in wallets)
         population = self.citizens
+        policy = self.settings.income_policy
+        daily = {key: str(value - self.prior_flows[key]) for key, value in self.flows.items()}
+        daily["opening_usdc"] = str(self.settings.opening_usdc if day == self.settings.start_day else 0)
+        daily_supplier_accrual = int(daily["supplier_accrual_buck"]) // len(firms) if policy else 0
         cohorts = []
         for i, ((label, share, _, reserve_days, people), settlement, buck, usdc) in enumerate(
                 zip(BUSINESSES, self.business_settlements, firms, firm_cash, strict=True)):
@@ -423,27 +445,29 @@ class OperatingEconomy(Agent):
             count = (population * share + divisor - 1) // divisor
             if self.settings.farm and i == len(BUSINESSES) - 1:
                 label, count = "Example farm", 1
-            cohorts.append(dict(label=label, businesses=count, reserve_days=self._reserve_days(reserve_days),
-                                buck=str(buck), usdc=str(usdc),
-                                payroll_buck=str(settlement.payroll_buck),
-                                payroll_arrears_buck=str(settlement.wage_arrears),
-                                spending_buck=str(settlement.spending_buck),
-                                supplier_paid_buck=str(settlement.supplier_paid_buck),
-                                supplier_received_buck=str(settlement.supplier_received_buck)))
-        daily = {key: str(value - self.prior_flows[key]) for key, value in self.flows.items()}
-        daily["opening_usdc"] = str(self.settings.opening_usdc if day == self.settings.start_day else 0)
+            cohort = dict(label=label, businesses=count, reserve_days=self._reserve_days(reserve_days),
+                          buck=str(buck), usdc=str(usdc), payroll_buck=str(settlement.payroll_buck),
+                          payroll_arrears_buck=str(settlement.wage_arrears), spending_buck=str(settlement.spending_buck),
+                          supplier_paid_buck=str(settlement.supplier_paid_buck),
+                          supplier_received_buck=str(settlement.supplier_received_buck))
+            if policy:
+                cohort.update(supplier_accrual_buck=str(settlement.supplier_accrual_buck),
+                              supplier_arrears_buck=str(settlement.supplier_arrears_buck),
+                              daily_flows=dict(supplier_accrual_buck=str(daily_supplier_accrual)))
+            cohorts.append(cohort)
         spending = self.daily_spending
         short_target = spending * self.short_days
         mid_target = spending * self.mid_days
         mid_reserve = self._operating_balance(d, self.mid_term) if self.settings.reserve_currency == "USDC" else mid
-        policy = self.settings.income_policy
         targets = {}
         if policy:
-            business_target = sum(self._business_target(self._daily_wage(share), days)
-                                  for _, share, _, days, _ in BUSINESSES)
+            business_target = sum(self._business_target(wage, invoice, days)
+                                  for (wage, invoice), (_, _, _, days, _) in zip(
+                                      self._daily_settlements(), BUSINESSES, strict=True))
             targets = dict(operating_income_usd=policy.income_usd, adoption_bp=self.adoption_bp,
                            annual_payroll_buck=str(self.annual_payroll), business_target_buck=str(business_target),
-                           liquid_target_buck=str(short_target + mid_target + business_target))
+                           liquid_target_buck=str(short_target + mid_target + business_target),
+                           supplier_arrears_buck=str(sum(s.supplier_arrears_buck for s in self.business_settlements)))
         return dict(**targets, reserve_currency=self.settings.reserve_currency, citizen_mid_reserve_buck_equivalent=str(mid_reserve),
                     citizens=population, initial_citizens=self.settings.initial_citizens, arrived_citizens=self.arrived,
                     businesses=sum(firm["businesses"] for firm in cohorts), opening_usdc=str(self.settings.opening_usdc),

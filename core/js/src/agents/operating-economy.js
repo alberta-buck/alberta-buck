@@ -117,6 +117,7 @@ export class OperatingEconomy {
       ...firm, farm: settings.farm && index === BUSINESSES.length - 1,
       reserveDays: this.incomePolicy?.businessDays ?? firm.reserveDays,
       wageDue: 0n, wageArrears: 0n, payroll: 0n, spending: 0n, supplierPaid: 0n, supplierReceived: 0n,
+      supplierAccrual: 0n, supplierArrears: 0n,
     }));
     this.opening = settings.capital ?? BigInt(this.initialCitizens) * DEFAULT_CITIZEN_CAPITAL;
     this.earnedSpendingBudget = 0n;
@@ -127,6 +128,7 @@ export class OperatingEconomy {
       supplier_buck: 0n, reserve_release_buck: 0n, reserve_refill_buck: 0n, savings_transfer_buck: 0n,
       basket_buck: 0n, basket_usdc: 0n,
     };
+    if (this.incomePolicy) this.flows.supplier_accrual_buck = 0n;
     this.priorFlows = { ...this.flows };
     this.receipts = [];
   }
@@ -146,8 +148,14 @@ export class OperatingEconomy {
     return this.fundedCapital * firm.capitalBp / (BP * 365n);
   }
 
-  businessTarget(firm, wage) {
-    return (wage + wage / 2n) * BigInt(firm.reserveDays);
+  dailySettlements() {
+    const wages = this.businesses.map((firm) => this.dailyWage(firm));
+    const invoice = wages.reduce((sum, wage) => sum + wage, 0n) / (2n * BigInt(wages.length));
+    return wages.map((wage) => ({ wage, invoice: this.incomePolicy ? invoice : wage / 2n }));
+  }
+
+  businessTarget(firm, wage, invoice) {
+    return (wage + invoice) * BigInt(firm.reserveDays);
   }
 
   async setup(world) {
@@ -242,16 +250,22 @@ export class OperatingEconomy {
     if (this.incomePolicy) this.adoptionBp = adoptionBp(this.incomePolicy, elapsed);
     await this.admit(world, elapsed);
     if (!this.fundedCapital && (!this.incomePolicy || !this.citizens)) return;
+    const settlements = this.dailySettlements();
     let wages = 0n;
     for (const [i, firm] of this.businesses.entries()) {
-      const wage = this.dailyWage(firm);
-      const invoice = wage / 2n;
+      const { wage, invoice } = settlements[i];
+      const priorSupplierArrears = firm.supplierArrears;
       firm.wageDue += wage;
       this.flows.payroll_accrual_buck += wage;
+      if (this.incomePolicy) {
+        firm.supplierAccrual += invoice;
+        firm.supplierArrears += invoice;
+        this.flows.supplier_accrual_buck += invoice;
+      }
       if (this.reserveCurrency === "BUCK") {
-        const target = this.businessTarget(firm, wage) + firm.wageArrears;
-        // Falling adoption shrinks buffers while wages already earned still come due.
-        const required = this.incomePolicy ? max(target, firm.wageDue + invoice) : target;
+        const target = this.businessTarget(firm, wage, invoice) + firm.wageArrears + priorSupplierArrears;
+        // Falling adoption shrinks buffers while accrued obligations still come due.
+        const required = this.incomePolicy ? max(target, firm.wageDue + firm.supplierArrears) : target;
         await this.reserve(world, firm.wallet, required);
       }
       if ((elapsed + 1) % firm.payDays === 0) {
@@ -263,7 +277,9 @@ export class OperatingEconomy {
         firm.wageArrears = firm.wageDue;
       }
       const vendor = this.businesses[(i + 1) % this.businesses.length];
-      const delivered = await this.transfer(world, firm.wallet, vendor.wallet, invoice, "supplier");
+      const due = this.incomePolicy ? firm.supplierArrears : invoice;
+      const delivered = await this.transfer(world, firm.wallet, vendor.wallet, due, "supplier");
+      if (this.incomePolicy) firm.supplierArrears -= delivered;
       // Count the same delivered value for both parties.
       firm.supplierPaid += delivered;
       vendor.supplierReceived += delivered;
@@ -351,6 +367,9 @@ export class OperatingEconomy {
     const [citizen, mid, pending, ...firms] = await Promise.all([this.citizen, this.midTerm, this.savings,
       ...this.businesses.map((firm) => firm.wallet)]
       .map(async (wallet) => ({ buck: await this.balance(world, wallet), usdc: await this.balance(world, wallet, world.usdc) })));
+    const daily = Object.fromEntries(Object.entries(this.flows).map(([key, value]) =>
+      [key, String(value - this.priorFlows[key])]));
+    const dailySupplierAccrual = this.incomePolicy ? BigInt(daily.supplier_accrual_buck) / BigInt(firms.length) : 0n;
     const cohorts = this.businesses.map((firm, i) => ({
       label: firm.farm ? "Example farm" : firm.label,
       businesses: firm.farm ? 1 : Math.ceil(this.citizens * Number(firm.capitalBp) / Number(BP) / firm.peoplePerFirm),
@@ -358,22 +377,27 @@ export class OperatingEconomy {
       payroll_buck: String(firm.payroll), payroll_arrears_buck: String(firm.wageArrears),
       spending_buck: String(firm.spending), supplier_paid_buck: String(firm.supplierPaid),
       supplier_received_buck: String(firm.supplierReceived),
+      ...(this.incomePolicy ? {
+        supplier_accrual_buck: String(firm.supplierAccrual),
+        supplier_arrears_buck: String(firm.supplierArrears),
+        daily_flows: { supplier_accrual_buck: String(dailySupplierAccrual) },
+      } : {}),
     }));
     const businessBuck = firms.reduce((sum, firm) => sum + firm.buck, 0n);
     const spending = this.dailySpending;
-    const daily = Object.fromEntries(Object.entries(this.flows).map(([key, value]) =>
-      [key, String(value - this.priorFlows[key])]));
     const midReserve = this.reserveCurrency === "USDC" ? await this.operatingBalance(world, this.midTerm) : mid.buck;
     daily.opening_usdc = String(day === this.startDay ? this.opening : 0n);
     let policy = {};
     if (this.incomePolicy) {
-      const businessTarget = this.businesses.reduce((sum, firm) => sum + this.businessTarget(firm, this.dailyWage(firm)), 0n);
+      const businessTarget = this.dailySettlements().reduce((sum, { wage, invoice }, i) =>
+        sum + this.businessTarget(this.businesses[i], wage, invoice), 0n);
       policy = {
         operating_income_usd: this.incomePolicy.incomeUsd,
         adoption_bp: this.adoptionBp,
         annual_payroll_buck: String(this.annualPayroll),
         business_target_buck: String(businessTarget),
         liquid_target_buck: String(this.shortTarget + this.midTarget + businessTarget),
+        supplier_arrears_buck: String(this.businesses.reduce((sum, firm) => sum + firm.supplierArrears, 0n)),
       };
     }
     return {

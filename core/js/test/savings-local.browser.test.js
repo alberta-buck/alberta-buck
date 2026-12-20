@@ -143,6 +143,13 @@ test("income and adoption controls drive funded operating wallets and the K char
   const report = JSON.parse(readFileSync(await (await downloading).path(), "utf8"));
   assert.equal(report.settings["scenario.operating_adoption_days"], 2);
   assert.equal(report.daily[1].operating.adoption_bp, 600);
+  for (const { supply, markets, operating } of report.daily.slice(0, 3)) {
+    assert.equal(BigInt(markets.pooled_net_buck) + BigInt(markets.outside_pools_buck),
+      BigInt(Math.round(supply * 1e6)));
+    assert.ok(BigInt(markets.outside_pools_buck) >= BigInt(operating.liquid_operating_buck));
+    assert.equal(BigInt(operating.supplier_accrual_buck),
+      BigInt(operating.supplier_buck) + BigInt(operating.supplier_arrears_buck));
+  }
   assert.equal(report.daily[2].operating.liquid_target_buck, rows[2].liquid_target_buck);
   assert.deepEqual(errors, []);
 });

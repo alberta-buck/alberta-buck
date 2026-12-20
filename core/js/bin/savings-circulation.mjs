@@ -5,34 +5,54 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { toFunctionSelector } from "viem";
 import { communitySettings } from "../sandbox/src/savings/community.js";
 import { loadAnyArtifact, nodeWebevmSession, repoRoot } from "../src/nodefs.js";
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
 
 const arms = {
   "fixed-2": { start: 2, end: 2, adoptionDays: 0 },
+  "fixed-5": { start: 5, end: 5, adoptionDays: 0 },
   "fixed-10": { start: 10, end: 10, adoptionDays: 0 },
+  "fixed-25": { start: 25, end: 25, adoptionDays: 0 },
   slow: { start: 2, end: 10, adoptionDays: 730 },
   rapid: { start: 2, end: 10, adoptionDays: 90 },
+  decline: { start: 10, end: 2, adoptionDays: 90 },
 };
-const usage = "node core/js/bin/savings-circulation.mjs --arm fixed-2|fixed-10|slow|rapid --days <closes>";
+const usage = `node core/js/bin/savings-circulation.mjs --arm ${Object.keys(arms).join("|")} [options]`;
 const { values: args } = parseArgs({
-  options: { arm: { type: "string" }, days: { type: "string" }, help: { type: "boolean", short: "h" } },
+  options: {
+    arm: { type: "string" },
+    days: { type: "string" },
+    "citizens-per-household": { type: "string" },
+    "capital-usd": { type: "string" },
+    help: { type: "boolean", short: "h" },
+  },
 });
 if (args.help) {
   console.log(usage);
-  console.log("--days is the number of closes, starting with day 0. Default is 31.");
+  console.log("--days <closes> counts from day 0. Default is 31.");
+  console.log("--citizens-per-household <integer> accepts 1–100,000. Default is 10.");
+  console.log("--capital-usd <integer> accepts 1–100,000,000. Default is 1,000,000.");
 } else {
   await run();
+}
+
+function positiveInteger(name, defaultValue, max = Number.MAX_SAFE_INTEGER) {
+  const value = args[name] ?? String(defaultValue);
+  const parsed = Number(value);
+  if (!/^[1-9]\d*$/.test(value) || parsed > max) {
+    throw new Error(`--${name} must be an integer from 1 to ${max}`);
+  }
+  return parsed;
 }
 
 async function run() {
   if (!Object.hasOwn(arms, args.arm)) throw new Error(usage);
   const { start, end, adoptionDays } = arms[args.arm];
-  const days = Number(args.days ?? "31");
-  if (!/^[1-9]\d*$/.test(args.days ?? "31") || !Number.isSafeInteger(days)) {
-    throw new Error("--days must be a positive integer");
-  }
+  const days = positiveInteger("days", 31);
+  const citizensPerHousehold = positiveInteger("citizens-per-household", 10, 100_000);
+  const capitalUsd = positiveInteger("capital-usd", 1_000_000, 100_000_000);
 
   const root = repoRoot();
   const pricePath = "core/js/artifacts/savings-prices.json";
@@ -49,10 +69,10 @@ async function run() {
     "scenario.price_noise_pct": 0,
     "scenario.ticks_per_day": 1,
     "scenario.borrower": "custom",
-    "scenario.citizens_per_household": 10,
+    "scenario.citizens_per_household": citizensPerHousehold,
     "scenario.citizen_arrival_rate": 0,
     "scenario.operating_farm": true,
-    "scenario.operating_capital_usd": 1_000_000,
+    "scenario.operating_capital_usd": capitalUsd,
     "scenario.operating_reserve_currency": "BUCK",
     "scenario.operating_income_usd": 37_500,
     "scenario.operating_adoption_start_pct": start,
@@ -95,6 +115,8 @@ async function run() {
     closes: days, k0: Number(k0) / 1e18, k_min: Number(kMin) / 1e18, k_max: Number(kMax) / 1e18,
   };
 
+  const fundingSelector = toFunctionSelector("InsufficientMintFunding()");
+  let fundingRefusals = 0;
   for (let day = 0; day < days; day++) {
     const frame = await world.step();
     const { operating_economy: op, households, sv, market_diagnostics: market } = frame;
@@ -109,19 +131,32 @@ async function run() {
       ? start * 100 + Math.floor((end - start) * 100 * day / adoptionDays)
       : end * 100;
     assert.equal(op?.adoption_bp, expectedAdoption, `day ${day}: unexpected adoption`);
-    assert.equal(op.citizens, 160, `day ${day}: unexpected operating population`);
+    // The mature roster and featured borrower represent 16 debtors and investors.
+    assert.equal(op.citizens, 16 * citizensPerHousehold, `day ${day}: unexpected operating population`);
     assert.equal(op.arrived_citizens, 0);
+    assert.equal(op.opening_usdc, String(BigInt(capitalUsd) * 1_000_000n), `day ${day}: unexpected operating capital`);
     assert.equal(households?.scheduled, 10, `day ${day}: unexpected household roster`);
     assert.equal(op.reserve_currency, "BUCK");
-    assert.ok(!session.mismatches.length, `day ${day}: WebEVM transaction expectations failed`);
+    // Issuance can fail its live funding check after quoting. Retain these
+    // confirmed refusals in the journal and count them separately from errors.
+    for (const entry of session.mismatches.slice(fundingRefusals)) {
+      assert.ok(entry.tag === "credit:issue" && entry.outcome === "revert" && entry.tx
+        && entry.err.endsWith(fundingSelector), `day ${day}: unexpected transaction ${JSON.stringify(entry)}`);
+      fundingRefusals++;
+    }
 
     const k = scaled(frame.buckK, "K", 1e18);
     const opMoney = [
       "annual_payroll_buck", "liquid_operating_buck", "liquid_target_buck",
       "citizen_buck", "business_buck", "citizen_mid_target_buck", "citizen_mid_shortfall_buck",
       "banked_usdc", "bought_usdc", "sold_usdc", "payroll_buck", "payroll_accrual_buck",
-      "payroll_arrears_buck", "spending_buck", "spending_gap_buck", "supplier_buck", "basket_buck",
+      "payroll_arrears_buck", "payroll_accrued_unpaid_buck", "spending_buck", "spending_gap_buck",
+      "supplier_buck", "supplier_accrual_buck", "supplier_arrears_buck", "basket_buck",
     ];
+    assert.equal(BigInt(op.supplier_accrual_buck), BigInt(op.supplier_buck) + BigInt(op.supplier_arrears_buck));
+    assert.equal(BigInt(op.payroll_accrual_buck), BigInt(op.payroll_buck) + BigInt(op.payroll_accrued_unpaid_buck));
+    assert.equal(BigInt(op.opening_usdc) + BigInt(op.sold_usdc), BigInt(op.banked_usdc) + BigInt(op.bought_usdc));
+    assert.equal(BigInt(frame.supply), BigInt(market.pooled_net_buck) + BigInt(market.outside_pools_buck));
     const row = {
       arm: args.arm, day, ...(day === 0 && { controls }),
       k, k_at_floor: BigInt(frame.buckK) === kMin, k_at_ceiling: BigInt(frame.buckK) === kMax,
@@ -134,6 +169,8 @@ async function run() {
       book_net_issued_buck: scaled(frame.book_net_issued, "TWAP net issuance"),
       book_ceiling_buck: scaled(frame.book_ceiling, "TWAP issuance ceiling"),
       sleeve_value_buck: scaled(frame.sleeve_value, "sleeve value"),
+      pooled_net_buck: scaled(market.pooled_net_buck, "BUCK across all pools"),
+      outside_pools_buck: scaled(market.outside_pools_buck, "BUCK outside pools"),
       pool_usdc: scaled(market?.pool_usdc, "USDC pool balance"),
       pool_buck: scaled(market?.pool_buck, "BUCK pool balance"),
       adoption_bp: op.adoption_bp, citizens: op.citizens, businesses: op.businesses,
@@ -142,7 +179,7 @@ async function run() {
       investor_wait_count: households.investor_wait_count,
       investor_basket_count: households.investor_basket_count,
       household_principal_buck: scaled(households.drawn, "household principal"),
-      household_errors: households.errors, household_exits: households.exited,
+      funding_refusals: fundingRefusals, household_errors: households.errors, household_exits: households.exited,
     };
     if (day === 0) {
       for (const field of ["pool_usdc", "pool_buck", "supply", "price", "bvib", "annual_payroll_buck",

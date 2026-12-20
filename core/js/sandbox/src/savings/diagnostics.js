@@ -25,7 +25,7 @@ const HOUSEHOLD_FIELDS = [
   "investor_wallet_buck", "investor_basket_count", "investor_wait_count",
 ];
 const MARKET_FIELDS = [
-  "pool_usdc", "pool_buck", "pool_liquidity", "basket_price_fresh",
+  "pool_usdc", "pool_buck", "pooled_net_buck", "outside_pools_buck", "pool_liquidity", "basket_price_fresh",
   "buck_bid", "buck_ask", "arb_triangles", "eq_token_exposure", "eq_net_issued",
   "eq_hard_limit", "eq_ceiling", "eq_signal_raw", "book_net_issued", "book_ceiling",
   "basket_cash", "basket_relief", "sleeve_value",
@@ -33,14 +33,14 @@ const MARKET_FIELDS = [
 const OPERATING_FLOWS = [
   "opening_usdc", "entrant_usdc", "bought_usdc", "sold_usdc", "payroll_buck",
   "spending_buck", "savings_transfer_buck", "basket_buck", "basket_usdc",
-  "payroll_accrual_buck", "planned_spending_buck", "spending_gap_buck", "supplier_buck",
+  "payroll_accrual_buck", "planned_spending_buck", "spending_gap_buck", "supplier_buck", "supplier_accrual_buck",
 ];
 const OPERATING_FIELDS = [
   ...OPERATING_FLOWS, "banked_usdc", "liquid_operating_buck", "pending_savings_buck",
   "basket_receipts", "citizens", "initial_citizens", "arrived_citizens", "businesses",
   "operating_income_usd", "adoption_bp", "annual_payroll_buck", "business_target_buck", "liquid_target_buck",
   "citizen_short_buck", "citizen_mid_buck", "citizen_short_target_buck", "citizen_mid_target_buck",
-  "business_buck", "payroll_arrears_buck", "payroll_accrued_unpaid_buck",
+  "citizen_mid_shortfall_buck", "business_buck", "supplier_arrears_buck", "payroll_arrears_buck", "payroll_accrued_unpaid_buck",
 ];
 
 function scalar(value) {
@@ -136,7 +136,7 @@ const UNITS = {
   "markets.book_net_issued": "BUCK base units (6 decimals) at TWAP, less sleeve value",
   "markets.book_ceiling": "BUCK base units (6 decimals) at TWAP",
   "markets.pool_liquidity": "raw Uniswap V3 liquidity",
-  "markets.{pool_buck,eq_token_exposure,eq_net_issued,eq_hard_limit,eq_ceiling,basket_cash,basket_relief,sleeve_value}":
+  "markets.{pool_buck,pooled_net_buck,outside_pools_buck,eq_token_exposure,eq_net_issued,eq_hard_limit,eq_ceiling,basket_cash,basket_relief,sleeve_value}":
     "BUCK base units (6 decimals)",
   "positions.{atRiskBuck,markBuck}": "BUCK",
   "rebalances.*.buckRaw": "BUCK base units (6 decimals)",

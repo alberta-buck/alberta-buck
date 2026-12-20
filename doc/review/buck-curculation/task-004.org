@@ -22,3 +22,10 @@ late start, growth, contraction to zero before payday, an immediate
 switch and constant zero. Chromium ran a real worker through a short
 ramp, a legacy opening and a mature community opening. The first local
 suite passed 14 Python, 24 Node and 3 browser cases.
+
+* Supply comparison
+For the local income policy, sum the net balances of the BUCK/USDC and
+five TOKEN/BUCK pools once per close. Show the liquid operating share
+of both total supply and the residual outside these pools. The latter
+includes the LP wallet and other non-operating holders. Neither ratio
+measures the fraction of household savings denominated in BUCK.

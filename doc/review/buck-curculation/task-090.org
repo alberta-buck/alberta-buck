@@ -40,12 +40,12 @@ This index tracks open work from [[file:../buck-merge-readiness.org][the merge-r
 
 * Current circulation sequence
 
-- [ ] [[file:task-001.org][001 — Income, adoption and growth controls]]. Use the December 19 policy and keep real income, participation, buffer days, wealth and population independent of one another.
-- [ ] [[file:task-002.org][002 — Payroll, supplier flows and funded sales]]. Balance firm and household flows, carry arrears and fund external customers from finite budgets. Check the known day-931/938 payroll failure before promoting defaults.
-- [ ] [[file:task-003.org][003 — Opening balances]]. Reconcile mature holders, balances and insured liens against funded sources and separately sized LP depth. Compare with adoption through actual cold-start purchases.
-- [ ] [[file:task-004.org][004 — Diagnostics and parity]]. Report per-sector stocks, flow categories, refusals, realized settlement and arrears in both runtimes and compact archives. Keep shared accounting fixtures and the strict world replay.
-- [ ] [[file:task-005.org][005 — Short K comparison]]. Qualify matched participation and buffer cases before interpreting K, parity, issuance or investor wait rates.
-- [ ] [[file:task-006.org][006 — Long campaigns]]. Select cases by completed short-run budget and execution checks. Preserve the frozen comparison archives.
+- [[file:task-001.org][001 — Income, adoption and growth controls]]. Use the December 19 policy and keep real income, participation, buffer days, wealth and population independent of one another.
+- [[file:task-002.org][002 — Payroll, supplier flows and funded sales]]. Balance firm and household flows, carry arrears and fund external customers from finite budgets. Check the known day-931/938 payroll failure before promoting defaults.
+- [[file:task-003.org][003 — Opening balances]]. Reconcile mature holders, balances and insured liens against funded sources and separately sized LP depth. Compare with adoption through actual cold-start purchases.
+- [[file:task-004.org][004 — Diagnostics and parity]]. Report per-sector stocks, flow categories, refusals, realized settlement and arrears in both runtimes and compact archives. Keep shared accounting fixtures and the strict world replay.
+- [[file:task-005.org][005 — Short K comparison]]. Qualify matched participation and buffer cases before interpreting K, parity, issuance or investor wait rates.
+- [[file:task-006.org][006 — Long campaigns]]. Select cases by completed short-run budget and execution checks. Preserve the frozen comparison archives.
 
 Sources are the [[file:../buck-merge-readiness.org::*Implementation order for both runtimes][December 19 implementation order]] and the [[file:../buck-merge-readiness.org::*Next experiment in priority order][December 17 flow, buyback and funding agenda]]. The funded-purse and reserve-currency controls are completed short pilots.
 

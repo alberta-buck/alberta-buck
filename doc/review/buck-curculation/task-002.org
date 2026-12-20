@@ -8,7 +8,7 @@ operating capital and receive 5. They also pay 40 in wages and earn
 115,000 BUCK overdue and under one day of household reserve.
 
 * Checks
-- [ ] Make intra-business invoices balance across funded groups. Record
+- [X] Make intra-business invoices balance across funded groups. Record
   obligations, deliveries and arrears separately. Reconcile receipts.
 - [ ] Replace the detailed household's external living-expense settlement
   where a modeled vendor receives the money. Preserve the conventional
@@ -23,3 +23,18 @@ operating capital and receive 5. They also pay 40 in wages and earn
 At 60M BUCK payroll, household purchases of 54M leave 6M to fund
 annually, before costs. Reciprocal supplier payments can distribute
 income but cannot fill this gap. Never manufacture revenue from it.
+
+* Income-mode supplier pilot
+Each of three grouped businesses orders one sixth of total daily wages
+from the next group, rounded down to micro-BUCK. This keeps total
+supplier turnover at approximately half of payroll and balances each
+group's invoiced incoming and outgoing sales. These equal group invoices
+are an explicit simplification. Consumer purchases still follow payroll
+weights. Reserve orders use each firm's wage plus its new invoice.
+Paydays prioritize wages. Short deliveries carry forward and only
+settled receipts reduce outstanding obligations, including after the
+adoption share reaches zero.
+
+Repeated 28-day Python and JS fixtures reconcile paid plus overdue to
+accrued, including partial delivery followed by catch-up. The legacy
+capital-based schedule retains its earlier invoice rules and frame.

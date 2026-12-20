@@ -350,6 +350,14 @@ export class SavingsWorld {
         basket_price_fresh: fresh, buck_bid: String(bid), buck_ask: String(ask),
         arb_triangles: this.keeper.arb.triangles,
       };
+      if (this.operatingEconomy?.incomePolicy) {
+        // Count each pool once. LP positions are claims on the same inventory.
+        const pools = [poolUB, ...w.tokens.map((token) => token.poolBuck)];
+        const balances = await Promise.all(pools.map((pool) => s.call(w.buck, "netBalanceOf", [pool.address])));
+        const pooled = balances.reduce((sum, balance) => sum + balance, 0n);
+        frame.market_diagnostics.pooled_net_buck = String(pooled);
+        frame.market_diagnostics.outside_pools_buck = String(supply - pooled);
+      }
     } catch { /* Diagnostics are optional when a market read fails. */ }
     if (this.operatingEconomy) frame.operating_economy = await this.operatingEconomy.frame(w, day);
     if (w.protectedCore) {

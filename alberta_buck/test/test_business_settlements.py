@@ -11,7 +11,7 @@ import pytest
 from alberta_buck.sim.operating_economy import OperatingEconomy, operating_settings
 
 
-def operating_frame(farm, trace=None, *, scenario=None, frames=None):
+def operating_frame(farm, trace=None, *, scenario=None, frames=None, reserve_orders=None):
     overrides = dict(citizens_per_household=10, citizen_arrival_rate=0,
                      operating_capital_usd=7300, operating_farm=farm)
     settings = operating_settings(overrides | (scenario or {}),
@@ -39,13 +39,17 @@ def operating_frame(farm, trace=None, *, scenario=None, frames=None):
         receipts.append((sender, recipient, tag, requested, delivered))
         return delivered
 
+    def reserve(_, wallet, target):
+        if reserve_orders is not None:
+            reserve_orders.append((day, wallet.address, target))
+
     world = SimpleNamespace(
         chain=SimpleNamespace(send=lambda transaction, tag: transaction()),
         usdc=SimpleNamespace(functions=SimpleNamespace(
             mint=mint, balanceOf=lambda address: SimpleNamespace(call=lambda: usdc[address]))))
     economy._balance = lambda _, wallet: buck[wallet.address]
     economy._transfer = transfer
-    economy._reserve = lambda *_: None
+    economy._reserve = reserve
     economy._invest = lambda *_: None
     economy._fund(world, settings.opening_usdc, "test-opening")
     assert usdc["large"] == settings.opening_usdc // 10
@@ -83,6 +87,10 @@ def test_example_farm_uses_the_large_wallet_and_reconciled_settlements():
     assert cohorts[-1]["reserve_days"] == 56
     assert int(farm["payroll_arrears_buck"]) > 0
     assert int(farm["spending_buck"]) > 0
+    for key in ("supplier_accrual_buck", "supplier_arrears_buck"):
+        assert key not in farm
+        assert key not in farm["daily_flows"]
+        assert all(key not in firm for firm in cohorts)
     for key, aggregate in (
         ("buck", "business_buck"), ("payroll_buck", "payroll_buck"),
         ("payroll_arrears_buck", "payroll_arrears_buck"), ("spending_buck", "spending_buck"),
@@ -169,3 +177,65 @@ def test_income_operating_policy_matches_javascript(start, end, days, sampled_ba
     if not start and not end:
         assert closing["liquid_target_buck"] == "0"
         assert all(requested == delivered == 0 for _, _, _, requested, delivered in trace)
+
+
+@REQUIRES_JS
+@pytest.mark.parametrize("short_delivery", [False, True], ids=["balanced", "arrears-and-retry"])
+def test_income_supplier_invoices_reconcile_and_retry_delivered_shortfalls(short_delivery):
+    scenario = dict(operating_income_usd=37500 if short_delivery else 10,
+                    operating_adoption_start_pct=0.01,
+                    operating_adoption_end_pct=0 if short_delivery else 0.01,
+                    operating_adoption_days=1)
+    trace, frames, reserves = [], [], []
+    closing = operating_frame(True, trace, frames=frames, scenario=scenario, reserve_orders=reserves)
+    assert dict(trace=trace, frame=closing, frames=frames) == javascript_operating_frame(scenario, daily=True)
+
+    # Each firm has one daily supplier order. The invoice excludes past shortfalls.
+    names = ("small", "medium", "large")
+    orders = [row for row in trace if row[2] == "supplier"]
+    assert len(orders) == len(names) * len(frames)
+    arrears = dict.fromkeys(names, 0)
+    accrued = 0
+    for day, frame in enumerate(frames):
+        wages = int(frame["daily_flows"]["payroll_accrual_buck"])
+        invoice = wages // 6
+        accrued += 3 * invoice
+        assert int(frame["daily_flows"]["supplier_accrual_buck"]) == 3 * invoice
+        assert int(frame["supplier_accrual_buck"]) == accrued
+        assert int(frame["business_target_buck"]) == 27 * (wages + 3 * invoice)
+        for i, (name, firm) in enumerate(zip(names, frame["business_cohorts"], strict=True)):
+            payer, vendor, _, requested, delivered = orders[3 * day + i]
+            assert (payer, vendor) == (name, names[(i + 1) % len(names)])
+            assert requested == arrears[name] + invoice
+            assert 0 <= delivered <= requested
+            arrears[name] = requested - delivered
+            assert int(firm["daily_flows"]["supplier_accrual_buck"]) == invoice
+            assert int(firm["supplier_accrual_buck"]) == accrued // 3
+            assert int(firm["supplier_arrears_buck"]) == arrears[name]
+            assert int(firm["supplier_paid_buck"]) + arrears[name] == accrued // 3
+            if not short_delivery:
+                assert firm["supplier_paid_buck"] == firm["supplier_received_buck"]
+                assert arrears[name] == 0
+        assert int(frame["supplier_arrears_buck"]) == sum(arrears.values())
+        assert int(frame["supplier_buck"]) + sum(arrears.values()) == accrued
+
+    payroll_periods = dict(small=7, medium=14, large=28)
+    day_by_payer = dict.fromkeys(names, 0)
+    for i, (payer, _, kind, _, _) in enumerate(trace):
+        if kind != "supplier":
+            continue
+        day_by_payer[payer] += 1
+        if day_by_payer[payer] % payroll_periods[payer] == 0:
+            assert trace[i - 1][:3] == [payer, "citizens", "payroll"]
+
+    if short_delivery:
+        outstanding = int(frames[0]["business_cohorts"][0]["supplier_arrears_buck"])
+        assert outstanding > 0
+        assert frames[1]["adoption_bp"] == 0
+        assert frames[1]["daily_flows"]["supplier_accrual_buck"] == "0"
+        assert (1, "small", int(frames[0]["annual_payroll_buck"]) * 4000 // (7500 * 365) + outstanding) in reserves
+        assert orders[3][3:] == [outstanding, outstanding]
+        assert orders[6][3:] == [0, 0]
+        assert frames[1]["supplier_arrears_buck"] == "0"
+    else:
+        assert accrued > 0
