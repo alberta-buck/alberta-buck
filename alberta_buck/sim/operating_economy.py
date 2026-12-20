@@ -60,6 +60,8 @@ class OperatingSettings:
     reserve_currency: str = "BUCK"
     farm: bool = False
     income_policy: IncomePolicy | None = None
+    wealth_usd: int | None = None
+    convert_bp: int = BP
 
 
 @dataclass
@@ -126,6 +128,12 @@ def operating_settings(settings, populations):
         raise ValueError("scenario.citizen_arrival_rate must be between 0 and 10,000,000 per year")
     annual_micros = math.floor(annual * USD + 0.5)
     income_policy = _income_policy(settings)
+    wealth = settings.get("operating_wealth_usd")
+    if wealth is not None and not (isinstance(wealth, str) and not wealth.strip()):
+        wealth = _policy_setting(settings, "operating_wealth_usd", None, 1, 2**53 - 1)
+    else:
+        wealth = None
+    convert_bp = _policy_setting(settings, "operating_convert_pct", 100, 0, 100, 100)
     if not per_household and not annual_micros:
         return None
     if int(settings.get("day_step", 1)) != 1:
@@ -140,7 +148,9 @@ def operating_settings(settings, populations):
         for pop in populations
     )
     capital = settings.get("operating_capital_usd")
-    if capital in (None, ""):
+    if wealth is not None:
+        capital = opening * wealth * USD
+    elif capital in (None, ""):
         capital = opening * CAPITAL_PER_CITIZEN
     else:
         capital = float(capital)
@@ -154,7 +164,7 @@ def operating_settings(settings, populations):
     if not isinstance(farm, bool) and farm not in ("true", "false"):
         raise ValueError("scenario.operating_farm must be true or false")
     return OperatingSettings(opening, annual_micros, capital, start_day, reserve,
-                             farm is True or farm == "true", income_policy)
+                             farm is True or farm == "true", income_policy, wealth, convert_bp)
 
 
 class OperatingEconomy(Agent):
@@ -175,6 +185,7 @@ class OperatingEconomy(Agent):
         self.earned_spending_budget = 0
         self.business_settlements = [BusinessSettlement() for _ in BUSINESSES]
         self.receipts = []
+        self.endowments = {}
         self.flows = dict(entrant_usdc=0, bought_usdc=0, sold_usdc=0, payroll_buck=0, spending_buck=0,
                           payroll_accrual_buck=0,
                           planned_spending_buck=0, spending_gap_buck=0, funded_cash_spent_buck=0,
@@ -245,13 +256,25 @@ class OperatingEconomy(Agent):
         return owner
 
     def _fund(self, d, capital, reason):
-        firms = [capital * share // BP for _, share, *_ in BUSINESSES]
-        citizens = capital - sum(firms)
-        mid = citizens * 4000 // BP
+        if self.settings.wealth_usd is None:
+            firms = [capital * share // BP for _, share, *_ in BUSINESSES]
+            citizens = capital - sum(firms)
+            mid = citizens * 4000 // BP
+        else:
+            mid = capital // 5
+            citizens = 2 * mid
+            business = capital - citizens
+            firms = [business * share // BUSINESS_BP for _, share, *_ in BUSINESSES]
+            firms[-1] += business - sum(firms)
         for wallet, amount in zip((*self.firms, self.mid_term, self.citizen),
                                   (*firms, mid, citizens - mid), strict=True):
             if amount:
                 d.chain.send(d.usdc.functions.mint(wallet.address, amount), tag=f"operating:{reason}")
+                self.endowments[wallet.address] = self.endowments.get(wallet.address, 0) + amount
+
+    def _protected_cash(self, wallet, cash):
+        endowment = self.endowments.get(wallet.address, 0)
+        return min(cash, endowment - endowment * self.settings.convert_bp // BP)
 
     def _admit(self, d, day):
         # Cumulative schedule in integer microcitizens per 365.25-day year.
@@ -259,8 +282,11 @@ class OperatingEconomy(Agent):
         due = elapsed * self.settings.annual_micros * 4 // (USD * 1461)
         if due <= self.arrived:
             return
-        capital = (self.settings.opening_usdc * due // self.settings.initial_citizens
-                   if self.settings.initial_citizens else CAPITAL_PER_CITIZEN * due)
+        if self.settings.wealth_usd is not None:
+            capital = self.settings.wealth_usd * USD * due
+        else:
+            capital = (self.settings.opening_usdc * due // self.settings.initial_citizens
+                       if self.settings.initial_citizens else CAPITAL_PER_CITIZEN * due)
         self._fund(d, capital - self.flows["entrant_usdc"], "entrant-capital")
         self.arrived = due
         self.flows["entrant_usdc"] = capital
@@ -294,6 +320,7 @@ class OperatingEconomy(Agent):
         try:
             if buck < target:
                 cash = d.usdc.functions.balanceOf(wallet.address).call()
+                cash -= self._protected_cash(wallet, cash)
                 amount = min(cash, quote.reserve_usdc // 400, (target - buck) * quote.price_num // quote.price_den)
                 minimum = quote.buy_expected(amount) * 99 // 100
                 if minimum:
@@ -485,6 +512,13 @@ class OperatingEconomy(Agent):
                            annual_payroll_buck=str(self.annual_payroll), business_target_buck=str(business_target),
                            liquid_target_buck=str(short_target + mid_target + business_target),
                            supplier_arrears_buck=str(sum(s.supplier_arrears_buck for s in self.business_settlements)))
+        banked = short_cash + mid_cash + savings_cash + sum(firm_cash)
+        if self.settings.wealth_usd is not None or self.settings.convert_bp < BP:
+            protected = sum(self._protected_cash(wallet, cash) for wallet, cash in zip(
+                wallets, (short_cash, mid_cash, savings_cash, *firm_cash), strict=True))
+            targets.update(protected_usdc=str(protected), convertible_usdc=str(banked - protected),
+                           citizen_checking_usdc=str(short_cash), citizen_emergency_usdc=str(mid_cash),
+                           business_usdc=str(sum(firm_cash)))
         return dict(**targets, reserve_currency=self.settings.reserve_currency, citizen_mid_reserve_buck_equivalent=str(mid_reserve),
                     citizens=population, initial_citizens=self.settings.initial_citizens, arrived_citizens=self.arrived,
                     businesses=sum(firm["businesses"] for firm in cohorts), opening_usdc=str(self.settings.opening_usdc),
@@ -497,6 +531,6 @@ class OperatingEconomy(Agent):
                     payroll_arrears_buck=str(sum(firm.wage_arrears for firm in self.business_settlements)),
                     business_buck=str(sum(firms)),
                     liquid_operating_buck=str(short + mid + sum(firms)), pending_savings_buck=str(savings),
-                    banked_usdc=str(short_cash + mid_cash + savings_cash + sum(firm_cash)),
+                    banked_usdc=str(banked),
                     business_cohorts=cohorts, basket_receipts=len(self.receipts),
                     daily_flows=daily, **{key: str(value) for key, value in self.flows.items()})

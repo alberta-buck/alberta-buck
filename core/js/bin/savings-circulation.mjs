@@ -22,6 +22,8 @@ const arms = {
 const usage = `node core/js/bin/savings-circulation.mjs --arm ${Object.keys(arms).join("|")} [options]`;
 const { values: args } = parseArgs({
   options: {
+    ...Object.fromEntries(["wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
+      .map((key) => [key, { type: "string" }])),
     arm: { type: "string" },
     days: { type: "string" },
     "citizens-per-household": { type: "string" },
@@ -35,6 +37,8 @@ const { values: args } = parseArgs({
 });
 if (args.help) {
   console.log(usage);
+  console.log("--wealth-usd <per citizen> replaces --capital-usd, including business cash. --convert-pct 0–100 protects the rest.");
+  console.log("--ticks-per-day 1–48, --k0-pct 10–90, --debtor-rate 0–1000 per year, --adoption-days 0–36500.");
   console.log("--days <closes> counts from day 0. Default is 31.");
   console.log("--citizens-per-household <integer> accepts 1–100,000. Default is 10.");
   console.log("--citizens-per-year <integer> adds 0–10,000,000 citizens per year with per-capita funding. Default is 0.");
@@ -57,7 +61,14 @@ function integerOption(name, defaultValue, max = Number.MAX_SAFE_INTEGER, min = 
 
 async function run() {
   if (!Object.hasOwn(arms, args.arm)) throw new Error(usage);
-  const { start, end, adoptionDays } = arms[args.arm];
+  const { start, end } = arms[args.arm];
+  const adoptionDays = integerOption("adoption-days", arms[args.arm].adoptionDays, 36500, 0);
+  const ticks = integerOption("ticks-per-day", 1, 48);
+  const k0Pct = integerOption("k0-pct", 50, 90, 10);
+  const debtorRate = integerOption("debtor-rate", 0, 1000, 0);
+  if (args["wealth-usd"] && args["capital-usd"]) throw new Error("Specify only one source of opening funds");
+  const wealth = args["wealth-usd"] && integerOption("wealth-usd", 0, 1_000_000);
+  const convert = integerOption("convert-pct", 100, 100, 0);
   const days = integerOption("days", 31);
   const citizensPerHousehold = integerOption("citizens-per-household", 10, 100_000);
   const citizenRate = integerOption("citizens-per-year", 0, 10_000_000, 0);
@@ -81,7 +92,9 @@ async function run() {
     "scenario.seed": 41404,
     "scenario.prices": "history",
     "scenario.price_noise_pct": 0,
-    "scenario.ticks_per_day": 1,
+    "scenario.ticks_per_day": ticks,
+    ...(wealth && { "scenario.operating_wealth_usd": wealth }),
+    "scenario.operating_convert_pct": convert,
     "scenario.borrower": "custom",
     "scenario.citizens_per_household": citizensPerHousehold,
     "scenario.citizen_arrival_rate": citizenRate,
@@ -93,11 +106,11 @@ async function run() {
     "scenario.operating_adoption_start_pct": start,
     "scenario.operating_adoption_end_pct": end,
     "scenario.operating_adoption_days": adoptionDays,
-    "agents.HouseholdPopulationAgent.debtor_rate": 0,
+    "agents.HouseholdPopulationAgent.debtor_rate": debtorRate,
     "agents.HouseholdPopulationAgent.saver_rate": 0,
     "agents.HouseholdPopulationAgent.investor_rate": 0,
     "agents.HouseholdPopulationAgent.surplus_policy": "adaptive",
-    "deploy.k0": 0.5,
+    "deploy.k0": k0Pct / 100,
     "machine.accumulation_enabled": true,
     "machine.protected_core": false,
     "machine.sleeve_warmup_days": 60,
@@ -133,7 +146,7 @@ async function run() {
     session.call(kctrl, "buckKMin"),
     session.call(kctrl, "buckKMax"),
   ]);
-  assert.equal(k0, 500_000_000_000_000_000n);
+  assert.equal(k0, BigInt(k0Pct) * 10n ** 16n);
   assert.equal(info.genesis_timestamp, String(SAVINGS_NODE_OPTIONS.genesisTimestamp));
   assert.equal(info.accumulation, true, "expected deployed accumulation sleeve");
   assert.equal(info.protected_core, false, "expected unprotected basket");
@@ -166,8 +179,8 @@ async function run() {
     assert.equal(op.citizens, openingCitizens + arrivals, `day ${day}: unexpected operating population`);
     assert.equal(op.arrived_citizens, arrivals);
     assert.equal(BigInt(op.entrant_usdc), BigInt(op.opening_usdc) * BigInt(arrivals) / BigInt(openingCitizens));
-    assert.equal(op.opening_usdc, String(BigInt(capitalUsd) * 1_000_000n), `day ${day}: unexpected operating capital`);
-    assert.equal(households?.scheduled, 10, `day ${day}: unexpected household roster`);
+    assert.equal(op.opening_usdc, String((wealth ? BigInt(openingCitizens) * BigInt(wealth) : BigInt(capitalUsd)) * 1_000_000n), `day ${day}: unexpected operating capital`);
+    if (!debtorRate) assert.equal(households?.scheduled, 10, `day ${day}: unexpected household roster`);
     assert.equal(op.reserve_currency, "BUCK");
     // A quoted issue can fail the live funding or credit checks. Preserve
     // each revert in the journal and reject any other transaction mismatch.
@@ -187,6 +200,13 @@ async function run() {
       "payroll_arrears_buck", "payroll_accrued_unpaid_buck", "spending_buck", "spending_gap_buck",
       "supplier_buck", "supplier_accrual_buck", "supplier_arrears_buck", "basket_buck",
     ];
+    for (const field of Object.keys(op)) {
+      if (/_(usdc|buck)$/.test(field) && !opMoney.includes(field)) opMoney.push(field);
+    }
+    if (op.protected_usdc != null) {
+      assert.equal(BigInt(op.banked_usdc), BigInt(op.protected_usdc) + BigInt(op.convertible_usdc));
+      assert.equal(BigInt(op.banked_usdc), BigInt(op.citizen_checking_usdc) + BigInt(op.citizen_emergency_usdc) + BigInt(op.business_usdc));
+    }
     assert.equal(BigInt(op.supplier_accrual_buck), BigInt(op.supplier_buck) + BigInt(op.supplier_arrears_buck));
     assert.equal(BigInt(op.payroll_accrual_buck), BigInt(op.payroll_buck) + BigInt(op.payroll_accrued_unpaid_buck));
     const sales = BigInt(op.external_sales_usdc);
@@ -234,7 +254,7 @@ async function run() {
     };
     if (day === 0) {
       for (const field of ["pool_usdc", "pool_buck", "supply", "price", "bvib", "annual_payroll_buck",
-        "liquid_target_buck", "liquid_operating_buck", "bought_usdc", "payroll_accrual_buck"]) {
+        "liquid_target_buck", ...(convert ? ["liquid_operating_buck", "bought_usdc"] : []), "payroll_accrual_buck"]) {
         assert.ok(row[field] > 0, `day 0: no funded exposure for ${field}`);
       }
     }

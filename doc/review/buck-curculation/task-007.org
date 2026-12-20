@@ -48,7 +48,7 @@ age, the fund's marked resources and executable liquidity. Do not book
 a guaranteed 2% annual coupon or immediate principal cancellation.
 
 * Next comparisons
-- [ ] Enter separate USDC checking, emergency and firm cash, existing
+- [-] Enter separate USDC checking, emergency and firm cash, existing
   debt, income, debt service and insured asset schedules per cohort.
   Protect non-converting cash. Count detailed households only once.
   Start with a finite backlog of existing borrowers. Vary participation
@@ -139,3 +139,23 @@ counted one such refusal in this case and one funding refusal in each
 smaller-book case. All four replays completed and matched the common
 metrics of their initial probes through every available close. The 72
 focused JS tests passed. No contract or household decision rule changed.
+
+* 007.1 · Opening money
+In =build/sim/conversion-007/a-*.jsonl= each arm ran 16 closes from
+the same world as above with 100 citizens per detailed household.
+Use =--wealth-usd 1000 --convert-pct N= in place of =--capital-usd
+1600000=. Each entrant brings the same stock. The modeled split of
+20% checking, 20% emergency, 60% business replaces the old allocation.
+A floor per wallet protects the unconverted share from market purchases.
+It can still fund dollar bills. These proportions are experiment inputs.
+
+| Convertible % | Purchases USDC | Liquid BUCK | Overdue pay BUCK | K close | Mean abs error % |
+|---------------+----------------+-------------+------------------+---------+------------------|
+| old split     |      1,012,540 |     993,614 |                0 | 0.50573 |            0.668 |
+|             0 |              0 |           0 |          199,452 | 0.50307 |            0.770 |
+|            25 |        400,000 |     393,154 |                0 | 0.50308 |            0.655 |
+|           100 |      1,092,506 |   1,023,652 |                0 | 0.50578 |            0.679 |
+
+The smallest error occurred with every convertible dollar exhausted.
+Require funded settlement and reserve coverage as well as price stability.
+These runs omit non-BUCK payroll and retain the original loan policy.

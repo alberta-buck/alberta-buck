@@ -70,6 +70,10 @@ export function operatingSettings(sets, population) {
   }
   const annualMicros = BigInt(Math.round(annual * Number(USD)));
   const policy = incomePolicy(sets);
+  const wealth = sets["scenario.operating_wealth_usd"];
+  const wealthUsd = wealth == null || (typeof wealth === "string" && !wealth.trim()) ? null
+    : policySetting(sets, "operating_wealth_usd", undefined, 1, Number.MAX_SAFE_INTEGER);
+  const convertBp = BigInt(policySetting(sets, "operating_convert_pct", 100, 0, 100, 100));
   if (!perHousehold && !annualMicros) return null;
   const startDay = Number(sets["scenario.operating_start_day"] ?? 0);
   if (!Number.isSafeInteger(startDay) || startDay < 0) {
@@ -80,10 +84,10 @@ export function operatingSettings(sets, population) {
   const farmSetting = sets["scenario.operating_farm"] ?? false;
   if (![true, false, "true", "false"].includes(farmSetting)) throw new Error("Operating farm must be true or false");
   const farm = farmSetting === true || farmSetting === "true";
-  const settings = { perHousehold, annualMicros, reserveCurrency, startDay, farm };
+  const settings = { perHousehold, annualMicros, reserveCurrency, startDay, farm, wealthUsd, convertBp };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
-  if (setting === undefined || setting === "") return settings;
+  if (wealthUsd !== null || setting === undefined || setting === "") return settings;
   const usd = Number(setting);
   if (!Number.isFinite(usd) || usd < 1 || usd > 100_000_000) {
     throw new Error("Opening operating capital must be between 1 and 100,000,000 USD");
@@ -120,6 +124,9 @@ export class OperatingEconomy {
     this.annualMicros = settings.annualMicros;
     this.startDay = settings.startDay;
     this.reserveCurrency = settings.reserveCurrency;
+    this.wealth = settings.wealthUsd == null ? null : BigInt(settings.wealthUsd) * USD;
+    this.convertBp = settings.convertBp ?? BP;
+    this.endowments = new Map();
     this.incomePolicy = settings.incomePolicy;
     if (this.incomePolicy?.externalBudgetUsd) {
       this.customers = new OperatingCustomers(BigInt(this.incomePolicy.externalBudgetUsd) * USD,
@@ -133,7 +140,9 @@ export class OperatingEconomy {
       wageDue: 0n, wageArrears: 0n, payroll: 0n, spending: 0n, supplierPaid: 0n, supplierReceived: 0n,
       supplierAccrual: 0n, supplierArrears: 0n,
     }));
-    this.opening = settings.capital ?? BigInt(this.initialCitizens) * DEFAULT_CITIZEN_CAPITAL;
+    this.opening = this.wealth === null
+      ? settings.capital ?? BigInt(this.initialCitizens) * DEFAULT_CITIZEN_CAPITAL
+      : BigInt(this.initialCitizens) * this.wealth;
     this.earnedSpendingBudget = 0n;
     this.flows = {
       entrant_usdc: 0n, bought_usdc: 0n, sold_usdc: 0n, payroll_buck: 0n, spending_buck: 0n,
@@ -196,15 +205,32 @@ export class OperatingEconomy {
 
   async fund(world, capital, reason) {
     const tag = `operating:${reason}`;
-    let remaining = capital;
-    for (const firm of this.businesses) {
-      const amount = capital * firm.capitalBp / BP;
-      if (amount) await world.fiatIn(firm.wallet.key, amount, { tag });
-      remaining -= amount;
+    let firms, citizens, mid;
+    if (this.wealth === null) {
+      firms = this.businesses.map((firm) => capital * firm.capitalBp / BP);
+      citizens = capital - firms.reduce((sum, amount) => sum + amount, 0n);
+      mid = citizens * MID_TERM_SHARE_BP / BP;
+    } else {
+      mid = capital / 5n;
+      citizens = 2n * mid;
+      const business = capital - citizens;
+      firms = this.businesses.map((firm) => business * firm.capitalBp / BUSINESS_BP);
+      firms[firms.length - 1] += business - firms.reduce((sum, amount) => sum + amount, 0n);
     }
-    const mid = remaining * MID_TERM_SHARE_BP / BP;
-    if (mid) await world.fiatIn(this.midTerm.key, mid, { tag });
-    if (remaining > mid) await world.fiatIn(this.citizen.key, remaining - mid, { tag });
+    const amounts = [...firms, mid, citizens - mid];
+    const wallets = [...this.businesses.map((firm) => firm.wallet), this.midTerm, this.citizen];
+    for (const [i, wallet] of wallets.entries()) {
+      const amount = amounts[i];
+      if (amount > 0n) {
+        await world.fiatIn(wallet.key, amount, { tag });
+        this.endowments.set(wallet.address, (this.endowments.get(wallet.address) ?? 0n) + amount);
+      }
+    }
+  }
+
+  protectedCash(wallet, cash) {
+    const endowment = this.endowments.get(wallet.address) ?? 0n;
+    return min(cash, endowment - endowment * this.convertBp / BP);
   }
 
   async admit(world, day) {
@@ -212,8 +238,9 @@ export class OperatingEconomy {
     // The first elapsed calendar day is day 1, after opening closes.
     const due = BigInt(day) * this.annualMicros * 4n / (USD * YEAR_QUARTER_DAYS);
     if (due <= BigInt(this.arrived)) return;
-    const capital = this.initialCitizens
-      ? this.opening * due / BigInt(this.initialCitizens) : DEFAULT_CITIZEN_CAPITAL * due;
+    const capital = this.wealth === null
+      ? (this.initialCitizens ? this.opening * due / BigInt(this.initialCitizens) : DEFAULT_CITIZEN_CAPITAL * due)
+      : this.wealth * due;
     await this.fund(world, capital - this.flows.entrant_usdc, "entrant-capital");
     this.arrived = Number(due);
     this.flows.entrant_usdc = capital;
@@ -247,7 +274,8 @@ export class OperatingEconomy {
     const quote = await observeNetMarket(world.session, world.buck, world.usdc, market.pool, market.fee);
     try {
       if (buck < target) {
-        const amount = min(cash, min(quote.reserve_usdc / 400n, (target - buck) * quote.price_num / quote.price_den));
+        const amount = min(cash - this.protectedCash(wallet, cash),
+          min(quote.reserve_usdc / 400n, (target - buck) * quote.price_num / quote.price_den));
         const minOut = netPurchaseExpected(quote, amount) * 99n / 100n;
         if (minOut > 0n) this.flows.bought_usdc += (await buyBuck(world, market, wallet, amount, { minOut })).paid;
       } else {
@@ -387,9 +415,10 @@ export class OperatingEconomy {
   }
 
   async frame(world, day) {
-    const [citizen, mid, pending, ...firms] = await Promise.all([this.citizen, this.midTerm, this.savings,
-      ...this.businesses.map((firm) => firm.wallet)]
-      .map(async (wallet) => ({ buck: await this.balance(world, wallet), usdc: await this.balance(world, wallet, world.usdc) })));
+    const wallets = [this.citizen, this.midTerm, this.savings, ...this.businesses.map((firm) => firm.wallet)];
+    const balances = await Promise.all(wallets.map(async (wallet) =>
+      ({ buck: await this.balance(world, wallet), usdc: await this.balance(world, wallet, world.usdc) })));
+    const [citizen, mid, pending, ...firms] = balances;
     const daily = Object.fromEntries(Object.entries(this.flows).map(([key, value]) =>
       [key, String(value - this.priorFlows[key])]));
     const dailySupplierAccrual = this.incomePolicy ? BigInt(daily.supplier_accrual_buck) / BigInt(firms.length) : 0n;
@@ -426,6 +455,17 @@ export class OperatingEconomy {
         supplier_arrears_buck: String(this.businesses.reduce((sum, firm) => sum + firm.supplierArrears, 0n)),
       };
     }
+    const banked = balances.reduce((sum, wallet) => sum + wallet.usdc, 0n);
+    if (this.wealth !== null || this.convertBp < BP) {
+      const protectedCash = wallets.reduce((sum, wallet, i) => sum + this.protectedCash(wallet, balances[i].usdc), 0n);
+      Object.assign(policy, {
+        protected_usdc: String(protectedCash),
+        convertible_usdc: String(banked - protectedCash),
+        citizen_checking_usdc: String(citizen.usdc),
+        citizen_emergency_usdc: String(mid.usdc),
+        business_usdc: String(firms.reduce((sum, firm) => sum + firm.usdc, 0n)),
+      });
+    }
     return {
       ...policy,
       reserve_currency: this.reserveCurrency,
@@ -449,7 +489,7 @@ export class OperatingEconomy {
       business_buck: String(businessBuck),
       liquid_operating_buck: String(citizen.buck + mid.buck + businessBuck),
       pending_savings_buck: String(pending.buck),
-      banked_usdc: String([citizen, mid, pending, ...firms].reduce((sum, wallet) => sum + wallet.usdc, 0n)),
+      banked_usdc: String(banked),
       basket_receipts: this.receipts.length,
       business_cohorts: cohorts,
       daily_flows: daily,

@@ -1,8 +1,63 @@
 """Operating population configuration and durable daily records."""
 
+from types import SimpleNamespace
+
+import pytest
+
 from alberta_buck.sim.household_policy import population
 from alberta_buck.sim.operating_economy import OperatingEconomy, operating_settings
 from alberta_buck.sim.runrecord import frame_record
+
+
+def test_wealth_wallets_reconcile_opening_entrants_and_protected_cash():
+    households = population(dict(initial_debtors=75, initial_investors=0, initial_retirees=0))
+    settings = operating_settings(dict(citizens_per_household=1, citizen_arrival_rate=5478.75,
+                                       operating_capital_usd=1, operating_wealth_usd=1000,
+                                       operating_convert_pct="25.00"), [households])
+    economy = OperatingEconomy(settings)
+    wallets = [SimpleNamespace(address=name) for name in ("short", "mid", "saving", "small", "medium", "large")]
+    economy.citizen, economy.mid_term, economy.savings, *economy.firms = wallets
+    balances = {wallet.address: 0 for wallet in wallets}
+
+    def mint(address, amount):
+        balances[address] += amount
+
+    world = SimpleNamespace(
+        chain=SimpleNamespace(send=lambda *args, **kwargs: None),
+        usdc=SimpleNamespace(functions=SimpleNamespace(
+            mint=mint, balanceOf=lambda address: SimpleNamespace(call=lambda: balances[address]))),
+    )
+    economy._balance = lambda *_: 0
+    economy._fund(world, settings.opening_usdc, "opening")
+    economy._admit(world, 1)
+    assert economy.arrived == 15
+    assert settings.opening_usdc == 75_000_000_000
+    assert economy.flows["entrant_usdc"] == 15_000_000_000
+    assert balances == dict(short=18_000_000_000, mid=18_000_000_000, saving=0,
+                            small=28_800_000_000, medium=18_000_000_000, large=7_200_000_000)
+    frame = economy.frame(world, 1)
+    assert {k: frame[k] for k in ("citizen_checking_usdc", "citizen_emergency_usdc", "business_usdc",
+                                  "protected_usdc", "convertible_usdc", "banked_usdc")} == {
+        "citizen_checking_usdc": "18000000000", "citizen_emergency_usdc": "18000000000",
+        "business_usdc": "54000000000", "protected_usdc": "67500000000",
+        "convertible_usdc": "22500000000", "banked_usdc": "90000000000",
+    }
+    balances["short"] = 100
+    assert economy._protected_cash(economy.citizen, balances["short"]) == 100
+    arrival_settings = operating_settings(dict(citizen_arrival_rate=365.25, operating_wealth_usd=1000), [])
+    arrivals = OperatingEconomy(arrival_settings)
+    arrivals._fund = lambda *_: None
+    arrivals._admit(None, 1)
+    assert arrivals.flows["entrant_usdc"] == 1_000_000_000
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("operating_wealth_usd", 0), ("operating_wealth_usd", 2.5),
+    ("operating_convert_pct", -1), ("operating_convert_pct", 100.01), ("operating_convert_pct", "0.125"),
+])
+def test_wealth_policy_validates_setting_units(field, value):
+    with pytest.raises(ValueError, match=field):
+        operating_settings({field: value}, [])
 
 
 def test_operating_settings_link_only_opening_debtors_investors_and_retirees():

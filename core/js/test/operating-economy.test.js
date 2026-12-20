@@ -2,8 +2,59 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { encodeEventTopics, parseAbi } from "viem";
 import { installHouseholdOps } from "../src/agents/household-ops.js";
-import { OperatingEconomy } from "../src/agents/operating-economy.js";
+import { OperatingEconomy, operatingSettings } from "../src/agents/operating-economy.js";
 import { operatingFrame } from "./business-settlements.js";
+
+test("wealth wallets reconcile opening, entrants, and protected cash", async () => {
+  const settings = operatingSettings({
+    "scenario.citizens_per_household": 1, "scenario.citizen_arrival_rate": 5478.75,
+    "scenario.operating_capital_usd": 1, "scenario.operating_wealth_usd": 1000,
+    "scenario.operating_convert_pct": "25.00",
+  }, {});
+  const economy = new OperatingEconomy(settings, 75);
+  const names = ["short", "mid", "saving", "small", "medium", "large"];
+  const wallets = names.map((address) => ({ address, key: address }));
+  [economy.citizen, economy.midTerm, economy.savings] = wallets;
+  economy.businesses.forEach((firm, i) => { firm.wallet = wallets[i + 3]; });
+  const balances = Object.fromEntries(names.map((name) => [name, 0n]));
+  const world = {
+    buck: "buck", usdc: "usdc",
+    fiatIn: (address, amount) => { balances[address] += amount; },
+    session: { call: (token, _, [address]) => token === "usdc" ? balances[address] : 0n },
+  };
+  await economy.fund(world, economy.opening, "opening");
+  await economy.admit(world, 1);
+  assert.equal(economy.arrived, 15);
+  assert.equal(economy.opening, 75_000_000_000n);
+  assert.equal(economy.flows.entrant_usdc, 15_000_000_000n);
+  assert.deepEqual(balances, { short: 18_000_000_000n, mid: 18_000_000_000n, saving: 0n,
+    small: 28_800_000_000n, medium: 18_000_000_000n, large: 7_200_000_000n });
+  const frame = await economy.frame(world, 1);
+  const expected = {
+    citizen_checking_usdc: "18000000000", citizen_emergency_usdc: "18000000000",
+    business_usdc: "54000000000", protected_usdc: "67500000000", convertible_usdc: "22500000000",
+    banked_usdc: "90000000000",
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(expected).map((key) => [key, frame[key]])), expected);
+  balances.short = 100n;
+  assert.equal(economy.protectedCash(economy.citizen, balances.short), 100n);
+  const arrivalSettings = operatingSettings({ "scenario.citizens_per_household": 0,
+    "scenario.citizen_arrival_rate": 365.25, "scenario.operating_wealth_usd": 1000 }, {});
+  const arrivals = new OperatingEconomy(arrivalSettings, 0);
+  arrivals.fund = async () => {};
+  await arrivals.admit(null, 1);
+  assert.equal(arrivals.flows.entrant_usdc, 1_000_000_000n);
+});
+
+test("wealth policy validates setting units", () => {
+  for (const [field, value] of [
+    ["operating_wealth_usd", 0], ["operating_wealth_usd", 2.5],
+    ["operating_convert_pct", -1], ["operating_convert_pct", 100.01], ["operating_convert_pct", "0.125"],
+  ]) {
+    assert.throws(() => operatingSettings({ "scenario.citizen_arrival_rate": 0, [`scenario.${field}`]: value }, {}),
+      new RegExp(field));
+  }
+});
 
 test("the example farm uses the large wallet and reconciled settlements", async () => {
   const baseline = await operatingFrame(undefined);
