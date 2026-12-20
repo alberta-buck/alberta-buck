@@ -4191,7 +4191,7 @@ did not release collateral. Household basis peaked at least as high as
 USD allocation also counts purchases held in wallets. Investors can buy
 and wait for the basket price in BUCK to fall before depositing.
 
-*** Diagnosis and checks in progress
+*** Diagnosis
 
 At a sufficiently high basket price, =BasketUpkeepFacet._book= asks to
 absorb BUCK. Clipping that negative target symmetrically to the falling
@@ -4257,7 +4257,7 @@ folder with 8 GiB Node heaps and the fixed genesis, 4 ticks/day, days
 0 to 365. Both use corrected citizen reporting and the same JS agents.
 Only the old arm substitutes the saved 24,414-byte accumulation facet.
 Check first divergence in the TWAP book, maintenance trades and lien,
-then compare days 285–334. These results are pending.
+then compare days 285–334. See the completed comparison below.
 
 *** Checks and handoff
 
@@ -4301,3 +4301,77 @@ download, selection, deposit, redemption, live shocks and price changes.
 Rebuilt after adding the per-citizen capital note and reran both community
 cases successfully. Existing tabs retain their own contracts. To pick up
 the fix, start a new local worker from the rebuilt page.
+
+*** Fixed-clock comparison (December 19)
+
+The pinned pair agrees through day 160, including the first 100 days
+after the accumulation warmup. At day 160 the sleeve held 10.050M BUCK
+of TOKEN, the maintenance book was at −8.443M against a 29.478M
+ceiling and LOW net issuance was +1.635M. Five of six investor accounts
+last chose to wait. All six held 424,026 BUCK across their wallets in
+total. Citizen deposits reached 9,369.644330 BUCK over 11 receipts.
+There were zero current household errors. The low deposit rate starts
+well before the K limit can bind.
+
+The unforced matched replay reproduces the instability. All compared
+fields match through day 288. The maintenance book first crossed the
+negative limit at the day 279 close. The gap that old upkeep would
+buy back was 28,338 BUCK (0.070% of target). It widened to 661,894
+on day 286 (1.599%), 747,162 on day 287 (1.804%) and 825,985 on
+day 288 (1.990%). The ordinary move band is 200 bp
+(=BuckBasketEquity=, =BasketRebalanceMath.rebalanceMove=).
+For these saturated closes, compute the old target as book equity less
+book ceiling. The spurious gap is −book net issuance less book ceiling.
+The last close preceding the first fills was just inside the 2% band.
+These are close estimates, not observations at the exact transaction.
+
+The first different day was 289. The old facet purchased LABR, CNST,
+FOOD and PAXG at ticks 0, 1 and 3. The 12 swaps used 403,159.588893
+BUCK, with no ordinary sells. Its lien grew from 43,191,430.796969
+to 43,993,853.937689 BUCK. With the guard there were no purchases,
+and the lien fell to 43,188,283.820129. The initial two dollar pool
+arbs agreed in direction and amount. The subsequent arbitrage and
+dollar marks diverged. The onset is two to three days later than the
+browser trace, which had a different initial clock.
+
+Both arms completed days 0–365, with seed 41404 and otherwise the
+browser settings above. The volumes below are millions of BUCK. The
+reference price is BUCK per commodity basket. This is a controlled
+one-year simulation, with the same market inputs in both arms.
+
+| day | upkeep  | USD/BUCK | reference |       K |  supply |    lien |
+|-----+---------+----------+-----------+---------+---------+---------|
+| 288 | both    | 1.069573 |  1.042844 | .178512 |   62.21 |   43.19 |
+| 289 | old     | 1.052630 |  1.051681 | .175790 |   63.02 |   43.99 |
+| 289 | guarded | 1.069257 |  1.041634 | .177149 |   62.21 |   43.19 |
+| 300 | old     | 0.593226 |  1.832821 | .100000 |  106.40 |   87.38 |
+| 300 | guarded | 1.053928 |  1.042862 | .161459 |   62.73 |   43.71 |
+| 334 | old     | 0.065744 | 16.546879 | .100000 |  912.85 |  893.83 |
+| 334 | guarded | 1.056469 |  1.039065 | .122986 |   63.36 |   44.34 |
+| 365 | old     | 0.006257 |175.645892 | .100000 | 9653.68 | 9635.22 |
+| 365 | guarded | 1.069734 |  1.035382 | .100000 |   63.34 |   44.31 |
+
+At day 334 both households owed exactly $368,818.922530 externally
+and 252,560.982274 BUCK. The BUCK liability marked at $16,918.049958
+with old upkeep and $270,224.339691 with the guard. This reproduces the
+apparent paydown through a change of denomination alone.
+
+The guard stops the explosive feedback in this case. It does not
+establish convergence. On guarded days 289–365 the basket cost
+1.030865–1.046852 BUCK. Nine ordinary buys (616,439.540513 BUCK)
+still executed on days 299 and 315. There were no ordinary sales.
+Collect the *intra-tick* parity observation and plan for these fills
+before inferring a cause from daily snapshots. K reached 0.10 on day
+359. At day 365, 30 of 31 investor accounts last chose to wait, two
+had open basis, and investor wallets held 1,723,549.677594 BUCK.
+23,994 citizens and their businesses had 310,885.537091 liquid BUCK,
+0.49% of supply. Citizens had made 26 deposits totaling 26,666.551490
+BUCK. No household reported a current execution error.
+
+Priority for the next experiment is to vary funded operating capital
+at fixed demographics and compare liquid demand, K floor days, the
+distribution of basket prices, investor waiting and net basket issuance.
+Keep this guard on both arms. Separate the unprotected accumulation
+treatment tested here from the fixed-unit protected core. A sustained
+discount, real savings return and redemption liquidity remain open
+questions before any longer campaign.
