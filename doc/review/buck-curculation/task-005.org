@@ -2,7 +2,7 @@
 [[file:../buck-circulation.org][Circulation index]]
 
 * Protocol
-- [ ] Reproduce a fixed population with no arrivals and constant BUCK
+- [X] Reproduce a fixed population with no arrivals and constant BUCK
   participation. Then compare slow and rapid ramps at fixed capital,
   income, population, price tape, K0, ticks, contracts and seed.
 - [ ] Include a no-change control at the ramp's starting share. Compare
@@ -18,3 +18,28 @@
 K responds to feedback with a lag. A move toward or away from a rail in
 a few days does not demonstrate long-run equilibrium. Compare outcomes
 only after documenting initial funding and the quantity of idle money.
+
+* First 31 closes, before supplier changes
+Run =node core/js/bin/savings-circulation.mjs --arm rapid --days 31=
+from the repository root after =make nix-sandbox-build=. Use one process
+per arm. Local JSONL is under =build/sim/circulation-20261219/opening/=.
+Each first row includes settings and the price artifact hash.
+
+Mature roster, 160 citizens, $1M opening capital, $37,500 annual income,
+14/7/27 reserve days, no arrivals, K0 0.50, seed 41404, history, one
+tick per day and unprotected accumulation. Day 0 metrics matched exactly
+across the three arms starting at 2%. Day 30 closes follow. Net purchases
+are cumulative USDC spent buying BUCK less USDC received selling it.
+
+| Arm      | Adoption % |        K | Basket in BUCK | Liquid BUCK | Target | Net purchases | Supply % |
+|----------+------------+----------+----------------+-------------+--------+---------------+----------|
+| fixed-2  |       2.00 | 0.501595 |       0.995134 |       20267 |  19529 |         20663 |   0.0296 |
+| slow     |       2.32 | 0.498195 |       1.002896 |       23372 |  22653 |         23782 |   0.0345 |
+| rapid    |       4.66 | 0.497089 |       1.006290 |       46223 |  45502 |         46664 |   0.0679 |
+| fixed-10 |      10.00 | 0.500742 |       0.994513 |      101333 |  97644 |        104019 |   0.1473 |
+
+No closing overdue wages, missed spending or rail hits. Aggregate
+balances can overshoot because reserve sales have a 25% tolerance.
+The operating share is tiny even at 10% adoption. K did not vary
+monotonically with adoption. Increase represented population separately
+and check whether actual cash can support the new target.

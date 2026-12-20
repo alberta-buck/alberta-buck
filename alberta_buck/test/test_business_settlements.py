@@ -11,9 +11,10 @@ import pytest
 from alberta_buck.sim.operating_economy import OperatingEconomy, operating_settings
 
 
-def operating_frame(farm, trace=None):
-    settings = operating_settings(dict(citizens_per_household=10, citizen_arrival_rate=0,
-                                       operating_capital_usd=7300, operating_farm=farm),
+def operating_frame(farm, trace=None, *, scenario=None, frames=None):
+    overrides = dict(citizens_per_household=10, citizen_arrival_rate=0,
+                     operating_capital_usd=7300, operating_farm=farm)
+    settings = operating_settings(overrides | (scenario or {}),
                                   [dict(initial_debtors=0, initial_investors=1000,
                                         initial_retirees=0, initial_savers=0)])
     economy = OperatingEconomy(settings)
@@ -48,9 +49,12 @@ def operating_frame(farm, trace=None):
     economy._invest = lambda *_: None
     economy._fund(world, settings.opening_usdc, "test-opening")
     assert usdc["large"] == settings.opening_usdc // 10
-    for day in range(28):
+    last_day = settings.start_day + 27
+    for day in range(settings.start_day, last_day + 1):
         economy.act(world, None, day, 0, None)
-    frame = economy.frame(world, 27)
+        if frames is not None:
+            frames.append(economy.frame(world, day))
+    frame = frames[-1] if frames is not None else economy.frame(world, last_day)
     for name, firm in zip(("small", "medium", "large"), frame["business_cohorts"], strict=True):
         assert firm["buck"] == str(buck[name])
         assert firm["usdc"] == str(usdc[name])
@@ -63,7 +67,7 @@ def operating_frame(farm, trace=None):
                 if kind == tag and (sender if match_sender else recipient) == name))
         payroll = [(requested, delivered) for sender, _, tag, requested, delivered in receipts
                    if tag == "payroll" and sender == name]
-        requested, delivered = payroll[-1]
+        requested, delivered = payroll[-1] if payroll else (0, 0)
         assert firm["payroll_arrears_buck"] == str(requested - delivered)
     if trace is not None:
         trace.extend(list(row) for row in receipts)
@@ -93,22 +97,75 @@ def test_example_farm_uses_the_large_wallet_and_reconciled_settlements():
 
 
 ROOT = Path(__file__).resolve().parents[2]
+REQUIRES_JS = pytest.mark.skipif(not shutil.which("node") or not (ROOT / "core/js/node_modules/viem").exists(),
+                                 reason="requires the JS simulation dependencies")
 
 
-@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "core/js/node_modules/viem").exists(),
-                    reason="requires the JS simulation dependencies")
-def test_business_transfers_match_javascript():
+def javascript_operating_frame(scenario=None, *, daily=False):
     # Equal balances isolate the decisions from EVM pool and deployment differences.
     probe = """
+    import { readFileSync } from "node:fs";
     import { operatingFrame } from "./core/js/test/business-settlements.js";
+    const { scenario, daily } = JSON.parse(readFileSync(0, "utf8"));
     const trace = [];
-    const frame = await operatingFrame(true, trace);
-    console.log(JSON.stringify({ trace, frame }));
+    const frames = daily ? [] : undefined;
+    const frame = await operatingFrame(true, trace, { scenario, frames });
+    console.log(JSON.stringify({ trace, frame, frames }));
     """
-    result = subprocess.run(["node", "--input-type=module", "-e", probe], cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run(["node", "--input-type=module", "-e", probe], cwd=ROOT, capture_output=True,
+                            text=True, input=json.dumps(dict(scenario=scenario or {}, daily=daily)))
     assert result.returncode == 0, result.stderr
-    js = json.loads(result.stdout)
+    return json.loads(result.stdout)
+
+
+@REQUIRES_JS
+def test_business_transfers_match_javascript():
+    js = javascript_operating_frame()
     trace = []
     frame = operating_frame(True, trace)
     assert trace == js["trace"]
     assert frame == js["frame"]
+
+
+@REQUIRES_JS
+@pytest.mark.parametrize(("start", "end", "days", "sampled_basis_points", "arrival_rate", "start_day", "mid_days"), [
+    pytest.param(2.03, 10.08, 18, {0: 203, 1: 247, 17: 963, 18: 1008, 27: 1008}, 182.625, 5, 8, id="increasing"),
+    pytest.param(10.01, 0, 3, {0: 1001, 1: 667, 2: 333, 3: 0, 27: 0}, 0, 0, 3, id="declining"),
+    pytest.param(8.07, 8.07, 14, {0: 807, 1: 807, 14: 807, 27: 807}, 0, 0, 7, id="fixed"),
+    pytest.param(9.24, 8.07, 0, {0: 807, 1: 807, 27: 807}, 0, 0, 0, id="immediate"),
+    pytest.param(0, 0, 0, {0: 0, 1: 0, 27: 0}, 0, 0, 0, id="zero"),
+])
+def test_income_operating_policy_matches_javascript(start, end, days, sampled_basis_points, arrival_rate, start_day,
+                                                    mid_days):
+    scenario = dict(operating_income_usd=37500, operating_adoption_start_pct=start,
+                    operating_adoption_end_pct=end, operating_adoption_days=days,
+                    operating_short_days=12, operating_mid_days=mid_days, operating_business_days=19,
+                    citizen_arrival_rate=arrival_rate, operating_start_day=start_day)
+    trace, frames = [], []
+    closing = operating_frame(True, trace, scenario=scenario, frames=frames)
+    assert dict(trace=trace, frame=closing, frames=frames) == javascript_operating_frame(scenario, daily=True)
+    assert {day: frames[day]["adoption_bp"] for day in sampled_basis_points} == sampled_basis_points
+
+    assert frames[0]["daily_flows"]["opening_usdc"] == "7300000000"
+    for elapsed, frame in enumerate(frames):
+        assert frame["arrived_citizens"] == (elapsed // 2 if arrival_rate else 0)
+        assert int(frame["entrant_usdc"]) == frame["arrived_citizens"] * 730_000
+        assert frame["opening_usdc"] == "7300000000"
+        assert int(frame["annual_payroll_buck"]) == frame["citizens"] * 37500 * frame["adoption_bp"] * 100
+        spending = int(frame["citizen_daily_spending_target_buck"])
+        assert int(frame["citizen_short_target_buck"]) == 12 * spending
+        assert int(frame["citizen_mid_target_buck"]) == mid_days * spending
+        assert all(firm["reserve_days"] == 19 for firm in frame["business_cohorts"])
+        assert int(frame["liquid_target_buck"]) == (12 + mid_days) * spending + int(frame["business_target_buck"])
+        assert int(frame["payroll_accrual_buck"]) == int(frame["payroll_buck"]) + int(frame["payroll_accrued_unpaid_buck"])
+
+    if start and not end:
+        # The ramp reaches zero before the first payday. The wages still come due on day 6.
+        assert frames[3]["liquid_target_buck"] == "0"
+        assert int(frames[3]["payroll_accrued_unpaid_buck"]) > 0
+        assert frames[6]["daily_flows"]["payroll_accrual_buck"] == "0"
+        small = frames[6]["business_cohorts"][0]
+        assert int(small["payroll_buck"]) + int(small["payroll_arrears_buck"]) > 0
+    if not start and not end:
+        assert closing["liquid_target_buck"] == "0"
+        assert all(requested == delivered == 0 for _, _, _, requested, delivered in trace)

@@ -2,15 +2,23 @@
 [[file:../buck-circulation.org][Circulation index]]
 
 * Checks
-- [ ] Graph operating balances beside targets, adoption and K. Display
+- [X] Graph operating balances beside targets, adoption and K. Display
   reserve shortfalls and overdue payroll. Export actual policy inputs
   and daily measures in Download diagnostics.
-- [ ] Feed identical cash and policy vectors to Python and JavaScript.
+- [X] Feed identical cash and policy vectors to Python and JavaScript.
   Compare requested and delivered transfers and target fields, including
   fractional arrivals, decreasing adoption and zero growth.
-- [ ] Check the same policy against a real WebEVM worker. Retain the
+- [X] Check the same policy against a real WebEVM worker. Retain the
   historical mode and test loading old settings.
 - [ ] Reconcile net market purchases, demurrage, uncovered liabilities
   and shares of gross and non-pool balances in both backends.
 - [ ] Close the separate EVM deployment and tick-order differences in
   [[file:task-090.org][the inherited backlog]]. Policy agreement does not establish whole-world parity.
+
+* First checks
+The 28-close paired settlement fixture compares every daily frame and
+transfer request and delivery. Cases include 182.625 arrivals/year, a
+late start, growth, contraction to zero before payday, an immediate
+switch and constant zero. Chromium ran a real worker through a short
+ramp, a legacy opening and a mature community opening. The first local
+suite passed 14 Python, 24 Node and 3 browser cases.

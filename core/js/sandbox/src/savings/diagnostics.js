@@ -9,6 +9,9 @@ const SETTINGS_FIELDS = [
   "scenario.seed", "scenario.ticks_per_day", "scenario.community",
   "scenario.citizens_per_household", "scenario.citizen_arrival_rate",
   "scenario.operating_capital_usd", "scenario.operating_farm", "scenario.borrower",
+  "scenario.operating_income_usd", "scenario.operating_adoption_start_pct", "scenario.operating_adoption_end_pct",
+  "scenario.operating_adoption_days", "scenario.operating_short_days", "scenario.operating_mid_days",
+  "scenario.operating_business_days", "scenario.operating_start_day", "scenario.operating_reserve_currency",
   "scenario.prices", "scenario.price_noise_pct", "scenario.sine_amplitude_pct",
   "scenario.usd_inflation_pct", "deploy.k0", "machine.rebalance_mode",
   "machine.protected_core", "machine.accumulation_enabled", "machine.sleeve_warmup_days",
@@ -30,10 +33,14 @@ const MARKET_FIELDS = [
 const OPERATING_FLOWS = [
   "opening_usdc", "entrant_usdc", "bought_usdc", "sold_usdc", "payroll_buck",
   "spending_buck", "savings_transfer_buck", "basket_buck", "basket_usdc",
+  "payroll_accrual_buck", "planned_spending_buck", "spending_gap_buck", "supplier_buck",
 ];
 const OPERATING_FIELDS = [
   ...OPERATING_FLOWS, "banked_usdc", "liquid_operating_buck", "pending_savings_buck",
   "basket_receipts", "citizens", "initial_citizens", "arrived_citizens", "businesses",
+  "operating_income_usd", "adoption_bp", "annual_payroll_buck", "business_target_buck", "liquid_target_buck",
+  "citizen_short_buck", "citizen_mid_buck", "citizen_short_target_buck", "citizen_mid_target_buck",
+  "business_buck", "payroll_arrears_buck", "payroll_accrued_unpaid_buck",
 ];
 
 function scalar(value) {
@@ -134,6 +141,8 @@ const UNITS = {
   "positions.{atRiskBuck,markBuck}": "BUCK",
   "rebalances.*.buckRaw": "BUCK base units (6 decimals)",
   "operating.*_buck": "BUCK base units (6 decimals)",
+  "operating.adoption_bp": "basis points of recurring payments in BUCK",
+  "operating.operating_income_usd": "reference USD per citizen per year",
   "operating.*_usdc": "USDC base units (6 decimals)",
   "operating.daily_flows.*_buck": "BUCK base units (6 decimals)",
   "operating.daily_flows.*_usdc": "USDC base units (6 decimals)",

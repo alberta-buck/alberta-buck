@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import math
+import re
 
 from buck_core import NetBasketOps, TransactionReverted, observe_net_market
 from buck_core.net_world import Q, net_transfer_value
@@ -31,6 +32,23 @@ MAX_PAY_DAYS = max(pay_days for _, _, pay_days, _, _ in BUSINESSES)
 
 
 @dataclass(frozen=True)
+class IncomePolicy:
+    income_usd: int
+    start_bp: int
+    end_bp: int
+    adoption_days: int
+    short_days: int
+    mid_days: int
+    business_days: int
+
+    def adoption_bp(self, elapsed):
+        days = max(0, elapsed)
+        if days >= self.adoption_days:
+            return self.end_bp
+        return (self.start_bp * (self.adoption_days - days) + self.end_bp * days) // self.adoption_days
+
+
+@dataclass(frozen=True)
 class OperatingSettings:
     initial_citizens: int
     annual_micros: int
@@ -38,6 +56,7 @@ class OperatingSettings:
     start_day: int
     reserve_currency: str = "BUCK"
     farm: bool = False
+    income_policy: IncomePolicy | None = None
 
 
 @dataclass
@@ -52,6 +71,41 @@ class BusinessSettlement:
     supplier_received_buck: int = 0
 
 
+def _policy_setting(settings, name, fallback, low, high, scale=1):
+    value = settings.get(name)
+    if value is None:
+        value = fallback
+    decimal = type(value) in (int, float) or (isinstance(value, str) and re.fullmatch(
+        r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?", value.strip(), re.IGNORECASE))
+    if decimal:
+        try:
+            number = float(value)
+        except OverflowError:
+            number = math.inf
+        if low <= number <= high:
+            # Check the round trip so decimal percentages such as 0.29 yield exact basis points.
+            units = round(number * scale)
+            if units / scale == number:
+                return units
+    precision = "a whole number" if scale == 1 else "a percentage with at most two decimal places"
+    raise ValueError(f"scenario.{name} must be {precision} from {low} to {high}")
+
+
+def _income_policy(settings):
+    income = settings.get("operating_income_usd")
+    if income is None or (isinstance(income, str) and not income.strip()):
+        return None
+    return IncomePolicy(
+        income_usd=_policy_setting(settings, "operating_income_usd", None, 1, 1_000_000),
+        start_bp=_policy_setting(settings, "operating_adoption_start_pct", 10, 0, 100, 100),
+        end_bp=_policy_setting(settings, "operating_adoption_end_pct", 10, 0, 100, 100),
+        adoption_days=_policy_setting(settings, "operating_adoption_days", 0, 0, 36_500),
+        short_days=_policy_setting(settings, "operating_short_days", 14, 1, 365),
+        mid_days=_policy_setting(settings, "operating_mid_days", 7, 0, 365),
+        business_days=_policy_setting(settings, "operating_business_days", 27, 1, 365),
+    )
+
+
 def operating_settings(settings, populations):
     """Resolve the opt-in schedule from configured opening households and base arrival rates."""
     per_household = settings.get("citizens_per_household", 0)
@@ -64,6 +118,7 @@ def operating_settings(settings, populations):
     if not math.isfinite(annual) or not 0 <= annual <= 10_000_000:
         raise ValueError("scenario.citizen_arrival_rate must be between 0 and 10,000,000 per year")
     annual_micros = math.floor(annual * USD + 0.5)
+    income_policy = _income_policy(settings)
     if not per_household and not annual_micros:
         return None
     if int(settings.get("day_step", 1)) != 1:
@@ -91,7 +146,8 @@ def operating_settings(settings, populations):
     farm = settings.get("operating_farm", False)
     if not isinstance(farm, bool) and farm not in ("true", "false"):
         raise ValueError("scenario.operating_farm must be true or false")
-    return OperatingSettings(opening, annual_micros, capital, start_day, reserve, farm is True or farm == "true")
+    return OperatingSettings(opening, annual_micros, capital, start_day, reserve,
+                             farm is True or farm == "true", income_policy)
 
 
 class OperatingEconomy(Agent):
@@ -102,6 +158,10 @@ class OperatingEconomy(Agent):
     def __init__(self, settings):
         super().__init__(0)
         self.settings = settings
+        policy = settings.income_policy
+        self.adoption_bp = policy.adoption_bp(0) if policy else 0
+        self.short_days = policy.short_days if policy else 14
+        self.mid_days = policy.mid_days if policy else 45
         self.arrived = 0
         self.earned_spending_budget = 0
         self.business_settlements = [BusinessSettlement() for _ in BUSINESSES]
@@ -119,13 +179,29 @@ class OperatingEconomy(Agent):
         return self.settings.opening_usdc + self.flows["entrant_usdc"]
 
     @property
-    def daily_spending(self):
-        return self._planned_spending(self.capital)
+    def citizens(self):
+        return self.settings.initial_citizens + self.arrived
 
-    @staticmethod
-    def _planned_spending(capital):
-        wages = sum(capital * share // (365 * BP) for _, share, *_ in BUSINESSES)
+    @property
+    def annual_payroll(self):
+        return self.citizens * self.settings.income_policy.income_usd * USD * self.adoption_bp // BP
+
+    @property
+    def daily_spending(self):
+        wages = sum(self._daily_wage(share) for _, share, *_ in BUSINESSES)
         return wages * SPENDING_BP // BP
+
+    def _daily_wage(self, share):
+        if self.settings.income_policy:
+            return self.annual_payroll * share // (BUSINESS_BP * 365)
+        return self.capital * share // (BP * 365)
+
+    def _reserve_days(self, legacy_days):
+        policy = self.settings.income_policy
+        return policy.business_days if policy else legacy_days
+
+    def _business_target(self, wage, legacy_days):
+        return (wage + wage // 2) * self._reserve_days(legacy_days)
 
     def setup(self, d, scenario, rng):
         self.firms = tuple(self._wallet(d, f"business:{i}") for i in range(len(BUSINESSES)))
@@ -238,20 +314,25 @@ class OperatingEconomy(Agent):
         if tick:
             return
         self.prior_flows = self.flows.copy()
+        elapsed = day - self.settings.start_day
+        policy = self.settings.income_policy
+        if policy:
+            self.adoption_bp = policy.adoption_bp(elapsed)
         self._admit(d, day)
-        if not self.capital:
+        if not self.capital and (not policy or not self.citizens):
             return
         wages = 0
-        elapsed = day - self.settings.start_day
         for i, (_, share, pay_days, reserve_days, _) in enumerate(BUSINESSES):
             firm = self.firms[i]
             settlement = self.business_settlements[i]
-            wage = self.capital * share // (BP * 365)
-            invoice = self.capital * share // (BP * 730)
+            wage = self._daily_wage(share)
+            invoice = wage // 2
             settlement.wage_due += wage
             self.flows["payroll_accrual_buck"] += wage
             if self.settings.reserve_currency == "BUCK":
-                self._reserve(d, firm, (wage + invoice) * reserve_days + settlement.wage_arrears)
+                target = self._business_target(wage, reserve_days) + settlement.wage_arrears
+                # Falling adoption shrinks buffers while wages already earned still come due.
+                self._reserve(d, firm, max(target, settlement.wage_due + invoice) if policy else target)
             if (elapsed + 1) % pay_days == 0:
                 paid = self._transfer(d, firm, self.citizen, settlement.wage_due, "payroll")
                 wages += paid
@@ -267,12 +348,12 @@ class OperatingEconomy(Agent):
             self.flows["supplier_buck"] += delivered
         spending = self.daily_spending
         if elapsed == 0 and self.settings.reserve_currency == "BUCK":
-            self._reserve(d, self.citizen, spending * 14)
-            self._reserve(d, self.mid_term, spending * 45)
+            self._reserve(d, self.citizen, spending * self.short_days)
+            self._reserve(d, self.mid_term, spending * self.mid_days)
         self._citizen_budget(d, spending, wages)
         if self.settings.reserve_currency == "BUCK":
-            self._reserve(d, self.citizen, spending * 14)
-            self._reserve(d, self.mid_term, spending * 45)
+            self._reserve(d, self.citizen, spending * self.short_days)
+            self._reserve(d, self.mid_term, spending * self.mid_days)
         else:
             for wallet in (*self.firms, self.citizen, self.mid_term):
                 self._reserve(d, wallet, 0)
@@ -290,8 +371,8 @@ class OperatingEconomy(Agent):
     def _citizen_budget(self, d, spending, wages):
         earned = wages * SPENDING_BP // BP
         self.earned_spending_budget = min(self.earned_spending_budget + earned, MAX_PAY_DAYS * spending)
-        short_target = spending * 14
-        # One funded purse per opening/entrant cohort, consumed once across pay cycles.
+        short_target = spending * self.short_days
+        # The funded working-cash allowance is consumed once across pay cycles.
         working_cash = max(0, short_target - self.flows["funded_cash_spent_buck"])
         held = self._operating_balance(d, self.citizen)
         # Limit a reserve draw to today's liquidity or budget shortfall. A draw
@@ -322,7 +403,7 @@ class OperatingEconomy(Agent):
         # short balance intact and leave unspent allocations in the purse.
         surplus = max(0, self._operating_balance(d, self.citizen) - short_target)
         if surplus and wages:
-            mid_gap = max(0, spending * 45 - self._operating_balance(d, self.mid_term))
+            mid_gap = max(0, spending * self.mid_days - self._operating_balance(d, self.mid_term))
             refill = self._transfer(d, self.citizen, self.mid_term, min(surplus, mid_gap, wages * MID_REFILL_BP // BP),
                                     "reserve-refill")
             self.flows["reserve_refill_buck"] += refill
@@ -334,7 +415,7 @@ class OperatingEconomy(Agent):
         short, mid, savings, *firms = (self._balance(d, wallet) for wallet in wallets)
         short_cash, mid_cash, savings_cash, *firm_cash = (
             d.usdc.functions.balanceOf(wallet.address).call() for wallet in wallets)
-        population = self.settings.initial_citizens + self.arrived
+        population = self.citizens
         cohorts = []
         for i, ((label, share, _, reserve_days, people), settlement, buck, usdc) in enumerate(
                 zip(BUSINESSES, self.business_settlements, firms, firm_cash, strict=True)):
@@ -342,7 +423,7 @@ class OperatingEconomy(Agent):
             count = (population * share + divisor - 1) // divisor
             if self.settings.farm and i == len(BUSINESSES) - 1:
                 label, count = "Example farm", 1
-            cohorts.append(dict(label=label, businesses=count, reserve_days=reserve_days,
+            cohorts.append(dict(label=label, businesses=count, reserve_days=self._reserve_days(reserve_days),
                                 buck=str(buck), usdc=str(usdc),
                                 payroll_buck=str(settlement.payroll_buck),
                                 payroll_arrears_buck=str(settlement.wage_arrears),
@@ -352,13 +433,23 @@ class OperatingEconomy(Agent):
         daily = {key: str(value - self.prior_flows[key]) for key, value in self.flows.items()}
         daily["opening_usdc"] = str(self.settings.opening_usdc if day == self.settings.start_day else 0)
         spending = self.daily_spending
+        short_target = spending * self.short_days
+        mid_target = spending * self.mid_days
         mid_reserve = self._operating_balance(d, self.mid_term) if self.settings.reserve_currency == "USDC" else mid
-        return dict(reserve_currency=self.settings.reserve_currency, citizen_mid_reserve_buck_equivalent=str(mid_reserve),
+        policy = self.settings.income_policy
+        targets = {}
+        if policy:
+            business_target = sum(self._business_target(self._daily_wage(share), days)
+                                  for _, share, _, days, _ in BUSINESSES)
+            targets = dict(operating_income_usd=policy.income_usd, adoption_bp=self.adoption_bp,
+                           annual_payroll_buck=str(self.annual_payroll), business_target_buck=str(business_target),
+                           liquid_target_buck=str(short_target + mid_target + business_target))
+        return dict(**targets, reserve_currency=self.settings.reserve_currency, citizen_mid_reserve_buck_equivalent=str(mid_reserve),
                     citizens=population, initial_citizens=self.settings.initial_citizens, arrived_citizens=self.arrived,
                     businesses=sum(firm["businesses"] for firm in cohorts), opening_usdc=str(self.settings.opening_usdc),
                     citizen_buck=str(short + mid), citizen_short_buck=str(short), citizen_mid_buck=str(mid),
-                    citizen_daily_spending_target_buck=str(spending), citizen_short_target_buck=str(spending * 14),
-                    citizen_mid_target_buck=str(spending * 45), citizen_mid_shortfall_buck=str(max(0, spending * 45 - mid_reserve)),
+                    citizen_daily_spending_target_buck=str(spending), citizen_short_target_buck=str(short_target),
+                    citizen_mid_target_buck=str(mid_target), citizen_mid_shortfall_buck=str(max(0, mid_target - mid_reserve)),
                     citizen_mid_days_of_spending=(mid_reserve * 100 // spending / 100 if spending else None),
                     citizen_net_saving_buck=str(self.flows["payroll_buck"] - self.flows["spending_buck"]),
                     payroll_accrued_unpaid_buck=str(sum(firm.wage_due for firm in self.business_settlements)),

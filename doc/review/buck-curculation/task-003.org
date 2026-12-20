@@ -2,7 +2,7 @@
 [[file:../buck-circulation.org][Circulation index]]
 
 * Checks
-- [ ] Preserve an adoption case. Start with finite USDC and place
+- [X] Preserve an adoption case. Start with finite USDC and place
   depth-limited purchases through actual markets. Track unfilled targets.
 - [ ] Define a distinct mature monetary opening. Inventory every
   outstanding insured issuance, its collateral and its corresponding

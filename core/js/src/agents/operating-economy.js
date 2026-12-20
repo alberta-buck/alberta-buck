@@ -17,6 +17,42 @@ export function defaultCitizenArrivalRate(perHousehold, population) {
   return perHousehold * (population.debtor_rate + population.investor_rate);
 }
 
+function policySetting(sets, name, fallback, low, high, scale = 1) {
+  const key = `scenario.${name}`;
+  const value = sets[key] ?? fallback;
+  const decimal = typeof value === "number" || (typeof value === "string" &&
+    /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?$/i.test(value.trim()));
+  const number = decimal ? Number(value) : NaN;
+  // Check the round trip so decimal percentages such as 0.29 yield exact basis points.
+  const units = Math.round(number * scale);
+  if (!(number >= low && number <= high && units / scale === number)) {
+    const precision = scale === 1 ? "a whole number" : "a percentage with at most two decimal places";
+    throw new Error(`${key} must be ${precision} from ${low} to ${high}`);
+  }
+  return units || 0;
+}
+
+function incomePolicy(sets) {
+  const income = sets["scenario.operating_income_usd"];
+  if (income == null || (typeof income === "string" && !income.trim())) return null;
+  return {
+    incomeUsd: policySetting(sets, "operating_income_usd", undefined, 1, 1_000_000),
+    startBp: policySetting(sets, "operating_adoption_start_pct", 10, 0, 100, 100),
+    endBp: policySetting(sets, "operating_adoption_end_pct", 10, 0, 100, 100),
+    adoptionDays: policySetting(sets, "operating_adoption_days", 0, 0, 36_500),
+    shortDays: policySetting(sets, "operating_short_days", 14, 1, 365),
+    midDays: policySetting(sets, "operating_mid_days", 7, 0, 365),
+    businessDays: policySetting(sets, "operating_business_days", 27, 1, 365),
+  };
+}
+
+function adoptionBp(policy, elapsed) {
+  const { startBp, endBp, adoptionDays } = policy;
+  const days = Math.max(0, elapsed);
+  if (days >= adoptionDays) return endBp;
+  return Math.floor((startBp * (adoptionDays - days) + endBp * days) / adoptionDays);
+}
+
 export function operatingSettings(sets, population) {
   const perHousehold = Number(sets["scenario.citizens_per_household"] ?? DEFAULT_CITIZENS_PER_HOUSEHOLD);
   if (!Number.isSafeInteger(perHousehold) || perHousehold < 0 || perHousehold > 100_000) {
@@ -30,6 +66,7 @@ export function operatingSettings(sets, population) {
     throw new Error("Citizen arrivals must be between 0 and 10,000,000 per year");
   }
   const annualMicros = BigInt(Math.round(annual * Number(USD)));
+  const policy = incomePolicy(sets);
   if (!perHousehold && !annualMicros) return null;
   const startDay = Number(sets["scenario.operating_start_day"] ?? 0);
   if (!Number.isSafeInteger(startDay) || startDay < 0) {
@@ -40,18 +77,19 @@ export function operatingSettings(sets, population) {
   const farmSetting = sets["scenario.operating_farm"] ?? false;
   if (![true, false, "true", "false"].includes(farmSetting)) throw new Error("Operating farm must be true or false");
   const farm = farmSetting === true || farmSetting === "true";
+  const settings = { perHousehold, annualMicros, reserveCurrency, startDay, farm };
+  if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
-  if (setting === undefined || setting === "") return { perHousehold, annualMicros, reserveCurrency, startDay, farm };
+  if (setting === undefined || setting === "") return settings;
   const usd = Number(setting);
   if (!Number.isFinite(usd) || usd < 1 || usd > 100_000_000) {
     throw new Error("Opening operating capital must be between 1 and 100,000,000 USD");
   }
-  return { perHousehold, annualMicros, reserveCurrency, startDay, farm, capital: BigInt(Math.round(usd * Number(USD))) };
+  return { ...settings, capital: BigInt(Math.round(usd * Number(USD))) };
 }
 
 // Businesses differ in capital share, reserve duration and settlement cadence.
-// Wage and supplier amounts scale with operating capital, aggregating recurring
-// invoices and staggered paydays into a bounded number of transfers per day.
+// Recurring invoices and staggered paydays use a bounded number of transfers per day.
 const BUSINESSES = [
   { label: "Small businesses", capitalBp: 4000n, payDays: 7, reserveDays: 21, peoplePerFirm: 8 },
   { label: "Medium businesses", capitalBp: 2500n, payDays: 14, reserveDays: 35, peoplePerFirm: 50 },
@@ -66,20 +104,18 @@ const MID_REFILL_BP = 700n;
 const LONG_SAVING_BP = 300n;
 const MAX_PAY_DAYS = BigInt(Math.max(...BUSINESSES.map((firm) => firm.payDays)));
 
-function plannedSpending(capital) {
-  const wages = BUSINESSES.reduce((sum, firm) => sum + capital * firm.capitalBp / (365n * BP), 0n);
-  return wages * SPENDING_BP / BP;
-}
-
 export class OperatingEconomy {
   constructor(settings, householdCount) {
     this.initialCitizens = settings.perHousehold * householdCount;
     this.annualMicros = settings.annualMicros;
     this.startDay = settings.startDay;
     this.reserveCurrency = settings.reserveCurrency;
+    this.incomePolicy = settings.incomePolicy;
+    this.adoptionBp = this.incomePolicy ? adoptionBp(this.incomePolicy, 0) : 0;
     this.arrived = 0;
     this.businesses = BUSINESSES.map((firm, index) => ({
       ...firm, farm: settings.farm && index === BUSINESSES.length - 1,
+      reserveDays: this.incomePolicy?.businessDays ?? firm.reserveDays,
       wageDue: 0n, wageArrears: 0n, payroll: 0n, spending: 0n, supplierPaid: 0n, supplierReceived: 0n,
     }));
     this.opening = settings.capital ?? BigInt(this.initialCitizens) * DEFAULT_CITIZEN_CAPITAL;
@@ -97,9 +133,22 @@ export class OperatingEconomy {
 
   get citizens() { return this.initialCitizens + this.arrived; }
   get fundedCapital() { return this.opening + this.flows.entrant_usdc; }
-  get dailySpending() { return plannedSpending(this.fundedCapital); }
-  get shortTarget() { return 14n * this.dailySpending; }
-  get midTarget() { return 45n * this.dailySpending; }
+  get annualPayroll() { return BigInt(this.citizens) * BigInt(this.incomePolicy.incomeUsd) * USD * BigInt(this.adoptionBp) / BP; }
+  get dailySpending() {
+    const wages = this.businesses.reduce((sum, firm) => sum + this.dailyWage(firm), 0n);
+    return wages * SPENDING_BP / BP;
+  }
+  get shortTarget() { return BigInt(this.incomePolicy?.shortDays ?? 14) * this.dailySpending; }
+  get midTarget() { return BigInt(this.incomePolicy?.midDays ?? 45) * this.dailySpending; }
+
+  dailyWage(firm) {
+    if (this.incomePolicy) return this.annualPayroll * firm.capitalBp / (BUSINESS_BP * 365n);
+    return this.fundedCapital * firm.capitalBp / (BP * 365n);
+  }
+
+  businessTarget(firm, wage) {
+    return (wage + wage / 2n) * BigInt(firm.reserveDays);
+  }
 
   async setup(world) {
     // Public ordinary proxies take part in the same market as the household wallets.
@@ -190,16 +239,20 @@ export class OperatingEconomy {
     if (tick) return;
     this.priorFlows = { ...this.flows };
     const elapsed = day - this.startDay;
+    if (this.incomePolicy) this.adoptionBp = adoptionBp(this.incomePolicy, elapsed);
     await this.admit(world, elapsed);
-    if (!this.fundedCapital) return;
+    if (!this.fundedCapital && (!this.incomePolicy || !this.citizens)) return;
     let wages = 0n;
     for (const [i, firm] of this.businesses.entries()) {
-      const wage = this.fundedCapital * firm.capitalBp / (BP * 365n);
-      const invoice = this.fundedCapital * firm.capitalBp / (BP * 730n);
+      const wage = this.dailyWage(firm);
+      const invoice = wage / 2n;
       firm.wageDue += wage;
       this.flows.payroll_accrual_buck += wage;
       if (this.reserveCurrency === "BUCK") {
-        await this.reserve(world, firm.wallet, (wage + invoice) * BigInt(firm.reserveDays) + firm.wageArrears);
+        const target = this.businessTarget(firm, wage) + firm.wageArrears;
+        // Falling adoption shrinks buffers while wages already earned still come due.
+        const required = this.incomePolicy ? max(target, firm.wageDue + invoice) : target;
+        await this.reserve(world, firm.wallet, required);
       }
       if ((elapsed + 1) % firm.payDays === 0) {
         const paid = await this.transfer(world, firm.wallet, this.citizen, firm.wageDue, "payroll");
@@ -244,7 +297,7 @@ export class OperatingEconomy {
     const shortTarget = this.shortTarget;
     const earned = wages * SPENDING_BP / BP;
     this.earnedSpendingBudget = min(this.earnedSpendingBudget + earned, MAX_PAY_DAYS * spending);
-    // The cumulative allowance grows only with external funding and is used once.
+    // The funded working-cash allowance is consumed once across pay cycles.
     const workingCash = max(0n, shortTarget - this.flows.funded_cash_spent_buck);
     const held = await this.operatingBalance(world, this.citizen);
     // A reserve draw can authorize only today's purchases.
@@ -312,7 +365,19 @@ export class OperatingEconomy {
       [key, String(value - this.priorFlows[key])]));
     const midReserve = this.reserveCurrency === "USDC" ? await this.operatingBalance(world, this.midTerm) : mid.buck;
     daily.opening_usdc = String(day === this.startDay ? this.opening : 0n);
+    let policy = {};
+    if (this.incomePolicy) {
+      const businessTarget = this.businesses.reduce((sum, firm) => sum + this.businessTarget(firm, this.dailyWage(firm)), 0n);
+      policy = {
+        operating_income_usd: this.incomePolicy.incomeUsd,
+        adoption_bp: this.adoptionBp,
+        annual_payroll_buck: String(this.annualPayroll),
+        business_target_buck: String(businessTarget),
+        liquid_target_buck: String(this.shortTarget + this.midTarget + businessTarget),
+      };
+    }
     return {
+      ...policy,
       reserve_currency: this.reserveCurrency,
       citizen_mid_reserve_buck_equivalent: String(midReserve),
       citizens: this.citizens,

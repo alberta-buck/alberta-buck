@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { OperatingEconomy, operatingSettings } from "../src/agents/operating-economy.js";
 
-export async function operatingFrame(farm, trace = []) {
-  const settings = operatingSettings({
-    "scenario.citizens_per_household": 10, "scenario.citizen_arrival_rate": 0,
-    "scenario.operating_capital_usd": 7300, "scenario.operating_farm": farm,
-  }, {});
+export async function operatingFrame(farm, trace = [], { scenario = {}, frames } = {}) {
+  const settings = operatingSettings(Object.fromEntries(Object.entries({
+    citizens_per_household: 10, citizen_arrival_rate: 0,
+    operating_capital_usd: 7300, operating_farm: farm, ...scenario,
+  }).map(([key, value]) => [`scenario.${key}`, value])), {});
   const economy = new OperatingEconomy(settings, 1000);
   const names = ["small", "medium", "large"];
   const wallet = (address) => ({ key: address, address });
@@ -35,8 +35,12 @@ export async function operatingFrame(farm, trace = []) {
   economy.invest = async () => {};
   await economy.fund(world, economy.opening, "test-opening");
   assert.equal(usdc.large, economy.opening / 10n);
-  for (let day = 0; day < 28; day++) await economy.act(world, day, 0);
-  const frame = await economy.frame(world, 27);
+  const lastDay = settings.startDay + 27;
+  for (let day = settings.startDay; day <= lastDay; day++) {
+    await economy.act(world, day, 0);
+    if (frames) frames.push(await economy.frame(world, day));
+  }
+  const frame = frames?.at(-1) ?? await economy.frame(world, lastDay);
   for (const [i, firm] of frame.business_cohorts.entries()) {
     const name = names[i];
     assert.equal(firm.buck, String(buck[name]));
@@ -50,7 +54,7 @@ export async function operatingFrame(farm, trace = []) {
       assert.equal(firm[field], String(total));
     }
     const lastPayroll = receipts.filter((receipt) => receipt.tag === "payroll" && receipt.sender === name).at(-1);
-    assert.equal(firm.payroll_arrears_buck, String(lastPayroll.requested - lastPayroll.delivered));
+    assert.equal(firm.payroll_arrears_buck, String(lastPayroll ? lastPayroll.requested - lastPayroll.delivered : 0n));
   }
   return frame;
 }

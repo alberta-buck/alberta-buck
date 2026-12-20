@@ -6,19 +6,19 @@ Switch on BUCK payroll independently of starting wealth. Keep archived
 capital-based simulations replayable. The sandbox is the first consumer.
 
 * Checks
-- [ ] Use the same integer policy in both agents. With no income setting
+- [X] Use the same integer policy in both agents. With no income setting
   preserve the original payroll rule and frame shape.
-- [ ] Specify annual real income per person at reference parity. Apply
+- [X] Specify annual real income per person at reference parity. Apply
   adoption once to payroll. Household spending and supplier bills then
   follow that payroll. Use fixed BUCK obligations between policy updates.
-- [ ] Interpolate the starting and ending share in basis points by elapsed
+- [X] Interpolate the starting and ending share in basis points by elapsed
   operating day. Hold the end share after the ramp. Zero days means an
   immediate switch. Support increasing, falling and constant adoption.
-- [ ] Offer steady, slow and rapid settings. Keep demographic arrivals
+- [X] Offer steady, slow and rapid settings. Keep demographic arrivals
   editable independently. A zero-growth shortcut fixes participation
   and disables new citizen, debtor, saver and investor arrivals. Existing
   households can still age, sell assets or exit.
-- [ ] Exercise the controls in Chromium and check real EVM frames.
+- [X] Exercise the controls in Chromium and check real EVM frames.
 
 * Interpretation
 More people sharing fixed assets need more cash at a given income.
@@ -27,3 +27,18 @@ report the gap. Test income of 37,500 reference dollars, 90% spending,
 14 days of working cash, 7 days of household reserves and 27 days of
 business outflows. These are scenario assumptions. Keep 45 reserve days
 available for comparison.
+
+* Sandbox procedure
+Run =make nix-sandbox-local= and open World settings. Choose Mature
+community, then Citizen and business economy → Operating demand →
+Income and adoption. Choose Zero growth before Slow adoption (730 days)
+or Rapid adoption (90 days) to keep arrivals at zero while changing the
+share paid in BUCK from 2% to 10%. Choose New world for each arm.
+Steady adoption sets 10% and preserves the arrival settings. For the
+2% control set ending adoption to 2% and choose Zero growth.
+
+The legacy mode remains the default. Only =scenario.operating_income_usd=
+enables the new policy. The income assumption is at reference parity.
+A price dip does not automatically increase nominal obligations. New
+citizens bring the opening per-person amount of USDC. Holding the
+population fixed isolates adoption from these inflows.

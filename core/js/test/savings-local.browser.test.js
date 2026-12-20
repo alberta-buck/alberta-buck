@@ -94,6 +94,59 @@ for (const mode of ["true", "core", "timed", "timed365"]) {
   });
 }
 
+test("income and adoption controls drive funded operating wallets and the K chart", { skip, timeout: 360_000 }, async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const button = (name) => page.getByRole("button", { name, exact: true }).click();
+  await page.getByText("World settings", { exact: true }).click();
+  assert.equal(await field("Operating demand").inputValue(), "legacy");
+  assert.equal(await field("Annual income per citizen (USD)").isVisible(), false);
+  await field("Opening community").selectOption("mature");
+  await field("ticks per day").selectOption("1");
+  await field("Operating demand").selectOption("income");
+  const policy = async () => Promise.all(["Starting adoption (%)", "Ending adoption (%)", "Adoption ramp (days)"]
+    .map(async (label) => Number(await field(label).inputValue())));
+  await button("Slow adoption");
+  assert.deepEqual(await policy(), [2, 10, 730]);
+  await button("Zero growth");
+  assert.deepEqual(await policy(), [10, 10, 0]);
+  for (const label of ["New debtors / year", "New savers / year", "New investors / year", "New citizens per year"]) {
+    assert.equal(await field(label).inputValue(), "0");
+  }
+  await button("Rapid adoption");
+  assert.deepEqual(await policy(), [2, 10, 90]);
+  await field("Adoption ramp (days)").fill("2");
+  page.once("dialog", (d) => d.accept());
+  await button("New world");
+  await page.waitForFunction(() => globalThis.savings?.rows[2]?.operatingEconomy?.adoption_bp === 1000,
+    null, { timeout: WORLD_MS });
+  const rows = await page.evaluate(() => globalThis.savings.rows.slice(0, 3).map((r) => r.operatingEconomy));
+  assert.deepEqual(rows.map((r) => r.adoption_bp), [200, 600, 1000]);
+  assert.deepEqual(rows.map((r) => r.citizens), [160, 160, 160]);
+  assert.deepEqual(rows.map((r) => r.annual_payroll_buck), ["120000000000", "360000000000", "600000000000"]);
+  assert.equal(rows[2].opening_usdc, "1000000000000");
+  assert.ok(BigInt(rows[2].liquid_operating_buck) > 0n);
+  assert.ok(BigInt(rows[2].liquid_target_buck) > BigInt(rows[0].liquid_target_buck));
+  for (const title of ["BUCK adoption and K", "Operating wallets (BUCK)"]) {
+    const chart = page.locator("figure").filter({ hasText: title });
+    await chart.locator("path.line").nth(1).waitFor({ state: "attached" });
+  }
+  const downloading = page.waitForEvent("download");
+  await button("Download diagnostics");
+  const report = JSON.parse(readFileSync(await (await downloading).path(), "utf8"));
+  assert.equal(report.settings["scenario.operating_adoption_days"], 2);
+  assert.equal(report.daily[1].operating.adoption_bp, 600);
+  assert.equal(report.daily[2].operating.liquid_target_buck, rows[2].liquid_target_buck);
+  assert.deepEqual(errors, []);
+});
+
 test("settings fund a local citizen and business economy", { skip, timeout: 360_000 }, async (t) => {
   const server = await serve();
   t.after(() => server.close());
