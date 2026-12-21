@@ -1,0 +1,326 @@
+#+title: 007 · Conversion experiments
+[[file:task-007.org][Model and controls]] · [[file:../buck-circulation.org][Circulation index]]
+
+* Matched mortgage and savings test
+Replay with [[file:../../../core/js/bin/savings-circulation.mjs][the WebEVM circulation runner]] from the repository root.
+
+#+begin_src sh
+for scale in 1 13; do
+    citizens=1000
+    if [ "$scale" = 13 ]; then citizens=160; fi
+    for capital in 1000000 16000000; do
+        node core/js/bin/savings-circulation.mjs --arm fixed-10 --days 32 \
+            --citizens-per-household "$citizens" --debtor-multiplier "$scale" \
+            --capital-usd "$capital" >"conversion-$scale-$capital.jsonl"
+    done
+done
+#+end_src
+
+One historical tape, seed 41404, one tick per day, K0 0.50, no
+arrivals, no external sales, same basket. The named seven debtors
+become 91, plus the same featured debtor. Their property face, mortgage,
+cash, buffer and income scale together. The number of deciding wallets
+and execution opportunities stays fixed, so this measures larger books
+in existing wallets, with a common impact cap per decision. It cannot
+predict 92 independent decisions. The citizen multiplier compensates
+for the larger represented roster, keeping 16,000 operating citizens
+and 60M annual BUCK payroll throughout.
+
+At 10% adoption, liquid targets total 9.764M BUCK. 1M USDC means
+62.50 per operating citizen including business cash, against a 610.27
+BUCK target. Increasing the stock to 16M means 1,000 USDC per citizen.
+Only actual purchases exert market pressure. The shortfall in consumer
+sales versus wages is separately 6M BUCK per year before costs. The
+remaining 90% of income settled outside BUCK is absent from these
+operating books. Crediting that income in full without the corresponding
+USDC bills would create spurious new purchasing power.
+
+The runner counts confirmed =credit:issue= reverts for
+=InsufficientMintFunding()= and =CreditExceeded()= separately. The latter
+can have several causes in the contract. Neither records a successful
+issue. Other unexpected transaction mismatches stop the comparison.
+
+** Day 31 results
+Local output is in =build/sim/conversion-20261220/final-*.jsonl=.
+Monetary columns below are millions. Cash is the initial operating
+endowment in USDC. Loans are initial external mortgages in dollars.
+Net sales are debtor market USDC receipts less purchases across all
+their activities. Principal and basket lien are closing BUCK debts.
+Error is the mean absolute deviation of the reference basket cost
+from one BUCK over 32 closes.
+
+| Cash |  Loans | Debtor net sales | Debtor principal | Basket lien | Liquid BUCK | Pay overdue |       K | Error % |
+|------+--------+------------------+------------------+-------------+-------------+-------------+---------+---------|
+|    1 |  2.115 |            1.060 |            1.579 |      49.191 |       0.988 |       1.892 | 0.50575 |   0.622 |
+|    1 | 20.295 |            2.781 |            3.934 |      46.807 |       0.990 |       1.886 | 0.49910 |   0.602 |
+|   16 |  2.115 |            1.096 |            1.619 |      54.602 |       3.917 |           0 | 0.51966 |   0.810 |
+|   16 | 20.295 |            2.722 |            4.362 |      51.415 |       3.942 |           0 | 0.50998 |   0.564 |
+
+The larger mortgage cohort increased debtor net sales while basket
+debt fell relative to the smaller cohort. At 16M the mean signed BUCK
+premium (one divided by basket cost, less one) fell from 0.695% to
+0.339%. Both funded cases still missed about 0.81M in early spending.
+In the high-cash, larger-book arm 11.975M USDC remained unused at close.
+At 1M both arms exhausted the budget despite very different debt sales.
+These results isolate effects of changing grouped books and cash at
+one seed. They cannot establish an optimal K or a sustainable long-run
+funding model.
+
+The first high-cash, larger-book probe stopped at day 19 on a confirmed
+=CreditExceeded()= for a family refinancing attempt. The updated runner
+counted one such refusal in this case and one funding refusal in each
+smaller-book case. All four replays completed and matched the common
+metrics of their initial probes through every available close. The 72
+focused JS tests passed. No contract or household decision rule changed.
+
+* 007.1 · Opening money
+In =build/sim/conversion-007/a-*.jsonl= each arm ran 16 closes from
+the same world as above with 100 citizens per detailed household.
+Use =--wealth-usd 1000 --convert-pct N= in place of =--capital-usd
+1600000=. Each entrant brings the same stock. The modeled split of
+20% checking, 20% emergency, 60% business replaces the old allocation.
+A floor per wallet protects the unconverted share from market purchases.
+It can still fund dollar bills. These proportions are experiment inputs.
+
+| Convertible % | Purchases USDC | Liquid BUCK | Overdue pay BUCK | K close | Mean abs error % |
+|---------------+----------------+-------------+------------------+---------+------------------|
+| old split     |      1,012,540 |     993,614 |                0 | 0.50573 |            0.668 |
+|             0 |              0 |           0 |          199,452 | 0.50307 |            0.770 |
+|            25 |        400,000 |     393,154 |                0 | 0.50308 |            0.655 |
+|           100 |      1,092,506 |   1,023,652 |                0 | 0.50578 |            0.679 |
+
+The smallest error occurred with every convertible dollar exhausted.
+Require funded settlement and reserve coverage as well as price stability.
+These runs omit non-BUCK payroll and retain the original loan policy.
+
+** Secured debt and participation
+=build/sim/conversion-007/b-*.jsonl= uses 20 closes, fixed-10,
+=--wealth-usd 5000 --convert-pct 25= and 1,600 operating citizens.
+The control retains the old loan policy. =--senior-liens= rejects new
+coverage beyond asset face less the outstanding bank claim and active
+coverage. A promised sale frees nothing. This assumes a fixed nominal
+appraisal, no new bank draws and existing net household accounting.
+The secured owner proxy has a 1M property, 600k loan over 180 months,
+6% APR, 180k annual income, 90k living costs, 75k cash and 70 bp
+insurance. Its assets and cash are separate from the payroll firms.
+Nine owners share a decision wallet. In the commercial arm use 64
+citizens per household instead of 100. The arrival arm uses the existing
+price/K response with base debtor rate 120/year. One new borrower arrived.
+
+| Arm            | Bank debt in | Refinanced USDC | Retired BUCK | K close | Error % |
+|----------------+--------------+-----------------+--------------+---------+---------|
+| Control        |    2,115,000 |       1,040,141 |        9,241 | 0.50601 |   0.713 |
+| Senior claims  |    2,115,000 |         914,712 |        1,914 | 0.50656 |   0.631 |
+| + commercial   |    7,515,000 |       1,517,238 |       34,659 | 0.50339 |   0.626 |
+| + originations |    2,655,045 |       1,186,724 |        3,146 | 0.50488 |   0.608 |
+
+The bank-only senior arm had two confirmed credit refusals. The last
+first-home action reported =refinance-refused= with a generic
+=IssuancePending= message. Count the actual reverted receipts only.
+Sales and issuance are materially different from retired BUCK.
+No case has exhausted the loan book. These are transition measurements.
+
+* 007.2 · Income and portfolio choice
+Run =node core/js/bin/savings-circulation.mjs --arm fixed-10 --days 24
+--citizens 1600 --wealth-usd 5000 --convert-pct 25 --business-borrowers 9
+--senior-liens=. The c-* arms add =--usdc-flows= for dollar payroll
+and =--portfolio-pct 5 --portfolio-days 7= for the savings choice.
+Outside customers, where included, bring a separate one-time 360k
+budget over 24 days. All cash totals use actual receipts. Each close
+checks operating cash, payroll, vendor receipts and order inputs.
+
+| USDC payroll | Portfolio | Outside | Firm USDC | Liquid BUCK | K close | Error % |
+|--------------+-----------+---------+-----------+-------------+---------+---------|
+| off          |        0% |       0 | 4,146,818 |   1,052,846 | 0.50308 |   0.627 |
+| on           |        0% |       0 | 3,883,626 |   1,052,846 | 0.50308 |   0.627 |
+| off          |        5% |       0 | 3,898,591 |   1,468,416 | 0.50590 |   0.585 |
+| on           |        5% |       0 | 3,640,623 |   1,463,164 | 0.50583 |   0.593 |
+| on           |        5% | 360,000 | 3,995,399 |   1,468,416 | 0.50590 |   0.585 |
+
+The firms paid 3,550,685 USDC. Citizens retained 355,068 and the
+detailed households paid 91,876 to vendors. That explains the 263,192
+firm cash difference at zero portfolio. Neither currency had overdue
+pay. USDC wages recirculate mostly inside the sector. They change
+prices when they affect market decisions or available funds. The 5%
+target increased actual holdings by about 410k. In that arm without
+outside customers, repeated daily orders were limited by depth by
+6.43M and cash by 39k. These figures include retries of unmet demand.
+The operating wallets are created after the first household tick,
+so payments before they exist still go to BANK.
+
+* 007.3 · Direct and commodity execution
+Use the combined arm above for 16 closes and =--route direct=, =best=
+or =routed=. The direct cap also bounds the input compared across
+routes. Best requires a higher quoted final output than the full
+capped direct alternative. Routed requires a commodity path. Each leg
+has its own receipt and guard. Second-leg failure leaves commodity
+exposure with the owner. Record it separately from a completed swap.
+
+| Execution | Routed buys | Paid USDC | Liquid BUCK | Error % |
+|-----------+-------------+-----------+-------------+---------|
+| direct    |           0 | 1,386,909 |   1,372,741 |   0.678 |
+| best      |          15 | 1,385,768 |   1,372,349 |   0.639 |
+| routed    |          60 | 1,383,465 |   1,362,247 |   0.693 |
+
+No partial trades or operating sales in d-*. Forced routes ended
+with fewer BUCK. The higher-quote rule has no gas adjustment. Keep
+direct as the default. Check shrinking demand before drawing conclusions
+about sales. Four-tick comparisons use direct execution.
+
+On =--arm decline --adoption-days 8= without portfolio buying, the same
+16 closes included real operating sales. Direct sold 424,302 BUCK for
+416,661 USDC, best 424,464 for 418,711 (15 routed fills), and routed
+423,580 for 418,002 (21 routed fills). No refusals. The mean absolute
+errors were 0.579%, 0.609% and 0.599%. These are different resulting
+market paths. The route tests also exercise blocked approvals on each
+leg and refusal after commodity delivery.
+
+* 007.4 · Four ticks, independent stops and initial K
+=build/sim/conversion-007/e-*.jsonl= uses the 007.2 combined arm with
+=--ticks-per-day 4 --days 28=. Each tick samples basket cost after
+market activity. Error is mean absolute distance from one over the
+112 equally spaced samples. Signed error averages one minus cost.
+Growth adds =--citizens-per-year 3653 --debtor-rate 120=. Stop savings
+with =--conversion-days 8=. Day 8 and later preserve existing excess
+up to target but buy only ordinary reserves. Stop entries separately
+with =--citizen-stop-day 8 --household-stop-day 8=. That includes eight
+elapsed days of citizen entries and detailed arrivals on days 0–7.
+The four growth arms use K0 0.50.
+
+| Schedule           | Citizens | Liquid BUCK | Loans refinanced USD | Retired BUCK | K close | Error % | Signed % |
+|--------------------+----------+-------------+----------------------+--------------+---------+---------+----------|
+| Fixed, K0 0.35     |    1,600 |   1,436,927 |            1,448,087 |        4,224 | 0.35558 |   0.268 |    0.196 |
+| Fixed, K0 0.50     |    1,600 |   1,437,993 |            1,916,082 |        8,323 | 0.50473 |   0.272 |    0.158 |
+| Fixed, K0 0.65     |    1,600 |   1,439,831 |            2,219,056 |       36,495 | 0.65414 |   0.290 |    0.119 |
+| Fixed, stop saving |    1,600 |   1,168,518 |            1,981,323 |       15,965 | 0.50290 |   0.278 |    0.061 |
+| Grow both          |    1,870 |   1,619,379 |            2,170,725 |       66,072 | 0.50391 |   0.268 |    0.117 |
+| Stop saving        |    1,870 |   1,317,151 |            2,331,109 |       22,982 | 0.50146 |   0.336 |   -0.016 |
+| Stop arrivals      |    1,680 |   1,507,384 |            2,210,689 |       17,299 | 0.50411 |   0.266 |    0.099 |
+| Stop both          |    1,680 |   1,250,168 |            2,337,763 |       29,269 | 0.50258 |   0.298 |    0.038 |
+
+No overdue wages, BUCK spending misses or K rail hits. Funding checks
+refused one issue at fixed 0.50 and two in stop-arrivals. The larger
+K0 enabled more refinancing, but K stayed near its initial setting.
+With both stops, 5.69M USDC of bank debt remained. This is a test
+of the transition, and does not identify equilibrium after depletion.
+
+** Refinement prompted by the low-stock control
+At 1,000 USDC each, all convertible, no commercial borrowers and one
+tick per day, the first firm missed payroll on day 4 despite 529k USDC
+across firms. Protect each firm's own payroll before portfolio orders.
+Compare zero, one and three days protected, with and without a temporary
+15,000 USDC/day external customer stream. Check overdue wages in both
+currencies and whether BUCK spending was displaced.
+
+** Payroll reserve and late-window results
+For g-* and j-* use =--arm fixed-10 --days 60 --citizens 1600
+--wealth-usd 1000 --convert-pct 100 --usdc-flows --senior-liens
+--portfolio-pct 5 --portfolio-days 7 --conversion-days 8= with no
+other arrivals, no commercial loans and one tick a day. Each firm
+retains the larger of protected opening cash and its arrears plus
+=--payroll-buffer-days= of USDC wages at today's rate. The new sandbox
+checkbox suggests one day. Omitting the CLI setting retains zero for
+the control. Funded arms add =--external-budget-usd 900000
+--external-days 60=. The customer wallet runs out after day 59.
+
+| Days held | Outside USDC/day | First missed day | Peak overdue USDC | Liquid BUCK | K close |
+|-----------+------------------+------------------+-------------------+-------------+---------|
+|         0 |                0 |                4 |         5,569,997 |   1,031,367 | 0.51134 |
+|         1 |                0 |                5 |         4,545,812 |     913,105 | 0.50887 |
+|         3 |                0 |               27 |         2,735,031 |     731,050 | 0.50540 |
+|         0 |           15,000 |                5 |            23,413 |   1,058,184 | 0.51146 |
+|         1 |           15,000 |             none |                 0 |   1,037,337 | 0.51018 |
+|         3 |           15,000 |             none |                 0 |     945,590 | 0.50973 |
+
+All six avoided BUCK wage and spending shortfalls. With one day
+reserved and sales, citizens saved 887,671 USDC and detailed household
+purchases returned 116,002 to firms. Outside customers supplied 900,000.
+Those sales represent an explicit source of funds. A permanent external
+subsidy would obscure the missing domestic return path.
+
+Refinancing had slowed materially by day 40. In the one-day funded
+arm only 4,604 of 1,170,358 USDC was refinanced over days 40–59.
+Outstanding bank debt still totalled 921,566. No BUCK principal was
+retired in that window. The mean absolute basket error was 0.870%.
+The equivalent arm without outside customers had a smaller 0.745%
+error despite 4.55M unpaid. Price stability alone would pick a
+financially failing arm. This window tests slow refinancing, not an
+empty loan book or an economy after outside payments cease.
+
+** Matched engines
+The 32-close h-no-featured arm uses 007.2 with both currencies and
+5% savings, no outside customers and =--no-featured=. Its Python
+counterpart applies =scenario.community=mature= and
+=scenario.circulation=v1= to =experiments/economy.toml= with the same
+inputs, startup days zero, all three detailed arrival rates zero, K0
+0.50, accumulation upkeep, 30-day span, 60-day warmup and size 16.
+The local probe and records are =build/sim/conversion-007/pyrevm-matched*=.
+
+Every close agreed to the micro-unit on actual payroll in both
+currencies, USDC spending and household purchases. Payroll paid was
+4,734,246.575328 USDC and 460,273.972536 BUCK, with 65,753.424648
+BUCK accrued but not overdue. Household purchases totalled
+118,167.659398 USDC. Both engines reconciled operating cash.
+
+| Engine | Opening loan USD | Closing loan USD | Paid for BUCK in USDC | K close | Error % |
+|--------+------------------+------------------+-----------------------+---------+---------|
+| WebEVM |        6,915,000 |        4,668,153 |             1,501,387 | 0.50260 |   0.704 |
+| Pyrevm |        6,915,000 |        4,680,602 |             1,518,669 | 0.50936 |   1.207 |
+
+Engine schedules differ. SavingsWorld pins and arbitrages before the
+wheel and controller each tick. The Python loop pins once on a keyed
+tick, runs wheel work and orders participants separately, then calls
+the controller at day end. Confirm the source of the price divergence
+before pooling market results. The measured traces establish agreement
+on the tested settlement policies, not identical market trajectories.
+
+Repeat the Pyrevm settings using the normal experiment entry point
+from the repository root. The comparison used a frame callback for
+cash checks. The CLI also saves the normal run artifacts.
+
+#+begin_src sh
+mkdir -p build/sim/conversion-check
+SIM_RUNS=build/sim/conversion-check/runs .venv/bin/python -m alberta_buck.sim \
+  --experiment alberta_buck/sim/experiments/economy.toml --backend pyrevm \
+  --days 32 --out build/sim/conversion-check/python.json \
+  --set scenario.community=mature --set scenario.circulation=v1 \
+  --set scenario.ticks_per_day=1 --set scenario.seed=41404 --set scenario.startup_days=0 \
+  --set scenario.operating_citizens=1600 --set scenario.citizen_arrival_rate=0 \
+  --set scenario.business_borrowers=9 --set scenario.senior_liens=True \
+  --set scenario.operating_wealth_usd=5000 --set scenario.operating_convert_pct=25 \
+  --set scenario.operating_usdc_flows=True --set scenario.operating_trade_diagnostics=True \
+  --set scenario.operating_portfolio_pct=5 --set scenario.operating_portfolio_days=7 \
+  --set agents.HouseholdPopulationAgent.debtor_rate=0 \
+  --set agents.HouseholdPopulationAgent.saver_rate=0 \
+  --set agents.HouseholdPopulationAgent.investor_rate=0 \
+  --set machine.upkeep=BasketUpkeepAccumulation --set machine.protected_core=False \
+  --set machine.sleeve_span_days=30 --set machine.sleeve_warmup_days=60 \
+  --set machine.sleeve_size=16 --set machine.sleeve_turn=False --set deploy.k0=0.5
+#+end_src
+
+** Scaling the operating population
+Use the fixed K0 0.50 e-* arm with =--citizens 16000=. For i-13
+multiply only named residential borrowers by 13. Commercial owners
+stay at nine. For k-* replace fixed-10 with =rapid= or =launch=.
+Each ramps toward 10% over 90 days. All figures are through day 27.
+
+| Start and end share | Borrowers | Liquid BUCK | Peak late BUCK pay | Missed BUCK spending | K close | Error % |
+|---------------------+-----------+-------------+--------------------+----------------------+---------+---------|
+| 10% to 10%          |        17 |   3,457,685 |            264,445 |              811,405 | 0.51066 |   0.555 |
+| 10% to 10%          |       101 |   3,476,804 |            260,132 |              809,464 | 0.50638 |   0.298 |
+| 2% to 4.4%          |        17 |   3,519,310 |                  0 |                 2.63 | 0.51066 |   0.555 |
+| 0% to 3%            |        17 |   3,343,725 |                  0 |                    0 | 0.51053 |   0.513 |
+
+At 10% adoption the operating reserve alone was 9.764M BUCK. The
+small borrower book left 12.40M USDC available to convert. There were
+still only five trading wallets, each limited to 1/400 of direct depth
+per order. The larger loan book increased refinancing from 1.80M to
+3.61M and lowered price error, but left the spending miss almost intact.
+The slower start buys time to build reserves. It has yet to reach the
+same payment load. Do not infer that it will sustain 10% adoption.
+
+The first zero-start run k-launch missed 1,627 BUCK on the first
+positive day because prefunding happened only on day zero. Both
+runtimes now also fund checking and emergency reserves before that
+first positive day of spending. The k-first-positive replay is the
+last row. No credit was created to erase a missed payment.
