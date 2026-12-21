@@ -22,8 +22,12 @@ const arms = {
 const usage = `node core/js/bin/savings-circulation.mjs --arm ${Object.keys(arms).join("|")} [options]`;
 const { values: args } = parseArgs({
   options: {
+    route: { type: "string" },
+    "no-featured": { type: "boolean" },
+    "usdc-flows": { type: "boolean" },
     "senior-liens": { type: "boolean" },
-    ...Object.fromEntries(["business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
+    ...Object.fromEntries(["citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct",
+      "portfolio-days", "conversion-days", "business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
       .map((key) => [key, { type: "string" }])),
     arm: { type: "string" },
     days: { type: "string" },
@@ -38,6 +42,11 @@ const { values: args } = parseArgs({
 });
 if (args.help) {
   console.log(usage);
+  console.log("--no-featured omits the sandbox custom borrower to match the Python mature roster.");
+  console.log("--route direct|routed|best selects market execution. Default is direct.");
+  console.log("--citizens overrides opening headcount. --citizen-stop-day caps elapsed days of entries. --household-stop-day ends detailed arrivals.");
+  console.log("--usdc-flows settles complementary USDC payroll and consumption. --portfolio-pct 0–100 adds a separate BUCK reserve.");
+  console.log("--portfolio-days sets the ramp, --conversion-days ends new portfolio buys. Omit stops for unlimited duration.");
   console.log("--business-borrowers 0–10000 adds one commercial cohort. --senior-liens reserves existing mortgage claims.");
   console.log("--wealth-usd <per citizen> replaces --capital-usd, including business cash. --convert-pct 0–100 protects the rest.");
   console.log("--ticks-per-day 1–48, --k0-pct 10–90, --debtor-rate 0–1000 per year, --adoption-days 0–36500.");
@@ -68,6 +77,11 @@ async function run() {
   const ticks = integerOption("ticks-per-day", 1, 48);
   const k0Pct = integerOption("k0-pct", 50, 90, 10);
   const businesses = integerOption("business-borrowers", 0, 10000, 0);
+  const optionalDay = (key) => args[key] == null ? null : integerOption(key, 0, 36500, 0);
+  const citizenStop = optionalDay("citizen-stop-day");
+  const householdStop = optionalDay("household-stop-day");
+  const conversionDays = optionalDay("conversion-days");
+  const citizens = args.citizens && integerOption("citizens", 0, 10_000_000);
   const debtorRate = integerOption("debtor-rate", 0, 1000, 0);
   if (args["wealth-usd"] && args["capital-usd"]) throw new Error("Specify only one source of opening funds");
   const wealth = args["wealth-usd"] && integerOption("wealth-usd", 0, 1_000_000);
@@ -93,6 +107,15 @@ async function run() {
     ...Object.fromEntries(Object.entries(circulationDefaults).map(([key, value]) => [`scenario.${key}`, value])),
     "scenario.community": "mature",
     "scenario.seed": 41404,
+    ...(citizens && { "scenario.operating_citizens": citizens }),
+    ...(citizenStop != null && { "scenario.operating_arrival_days": citizenStop }),
+    ...(householdStop != null && { "agents.HouseholdPopulationAgent.arrival_days": householdStop }),
+    ...(conversionDays != null && { "scenario.operating_conversion_days": conversionDays }),
+    "scenario.operating_portfolio_pct": integerOption("portfolio-pct", 0, 100, 0),
+    "scenario.operating_portfolio_days": integerOption("portfolio-days", 0, 36500, 0),
+    "scenario.operating_trade_diagnostics": true,
+    "scenario.operating_conversion_route": args.route ?? "direct",
+    "scenario.operating_usdc_flows": Boolean(args["usdc-flows"]),
     "scenario.business_borrowers": businesses,
     "scenario.senior_liens": Boolean(args["senior-liens"]),
     "scenario.prices": "history",
@@ -100,7 +123,7 @@ async function run() {
     "scenario.ticks_per_day": ticks,
     ...(wealth && { "scenario.operating_wealth_usd": wealth }),
     "scenario.operating_convert_pct": convert,
-    "scenario.borrower": "custom",
+    "scenario.borrower": args["no-featured"] ? "" : "custom",
     "scenario.citizens_per_household": citizensPerHousehold,
     "scenario.citizen_arrival_rate": citizenRate,
     "scenario.operating_farm": true,
@@ -143,7 +166,7 @@ async function run() {
     count + (member.role === "saver" ? 0 : member.represented), 0);
   const openingHouseholds = population.initial_investors + population.initial_debtors
     + population.initial_retirees + named + Number(Boolean(world.pop.openingDebtor));
-  const openingCitizens = openingHouseholds * citizensPerHousehold;
+  const openingCitizens = citizens ?? openingHouseholds * citizensPerHousehold;
   const { kctrl } = world.world;
   const [info, k0, kMin, kMax] = await Promise.all([
     world.info(),
@@ -180,12 +203,12 @@ async function run() {
       ? start * 100 + Math.floor((end - start) * 100 * day / adoptionDays)
       : end * 100;
     assert.equal(op?.adoption_bp, expectedAdoption, `day ${day}: unexpected adoption`);
-    const arrivals = Math.floor(day * citizenRate * 4 / 1461);
+    const arrivals = Math.floor(Math.min(day, citizenStop ?? day) * citizenRate * 4 / 1461);
     assert.equal(op.citizens, openingCitizens + arrivals, `day ${day}: unexpected operating population`);
     assert.equal(op.arrived_citizens, arrivals);
     assert.equal(BigInt(op.entrant_usdc), BigInt(op.opening_usdc) * BigInt(arrivals) / BigInt(openingCitizens));
     assert.equal(op.opening_usdc, String((wealth ? BigInt(openingCitizens) * BigInt(wealth) : BigInt(capitalUsd)) * 1_000_000n), `day ${day}: unexpected operating capital`);
-    if (!debtorRate) assert.equal(households?.scheduled, 10 + Number(businesses > 0), `day ${day}: unexpected household roster`);
+    if (!debtorRate) assert.equal(households?.scheduled, 9 + Number(businesses > 0) + Number(!args["no-featured"]), `day ${day}: unexpected household roster`);
     assert.equal(op.reserve_currency, "BUCK");
     // A quoted issue can fail the live funding or credit checks. Preserve
     // each revert in the journal and reject any other transaction mismatch.
@@ -218,11 +241,32 @@ async function run() {
     assert.equal(sales, BigInt(externalBudget) * 1_000_000n * BigInt(Math.min(day + 1, externalDays)) / BigInt(externalDays));
     assert.equal(sales, op.business_cohorts.reduce((sum, f) => sum + BigInt(f.external_sales_usdc), 0n));
     assert.equal(sales + BigInt(op.external_remaining_usdc), BigInt(op.external_budget_usdc));
-    assert.equal(BigInt(op.opening_usdc) + BigInt(op.entrant_usdc) + BigInt(op.sold_usdc) + sales,
-      BigInt(op.banked_usdc) + BigInt(op.bought_usdc));
+    const vendors = BigInt(op.household_sales_usdc ?? 0);
+    if (args["usdc-flows"]) {
+      assert.equal(BigInt(op.payroll_due_usdc), BigInt(op.payroll_usdc) + BigInt(op.payroll_arrears_usdc));
+      assert.equal(BigInt(op.planned_spending_usdc), BigInt(op.spending_usdc) + BigInt(op.spending_gap_usdc));
+      assert.equal(vendors, op.business_cohorts.reduce((sum, f) => sum + BigInt(f.household_sales_usdc), 0n));
+      assert.equal(BigInt(op.daily_flows.household_sales_usdc), op.business_cohorts.reduce((sum, f) => sum + BigInt(f.daily_flows.household_sales_usdc), 0n));
+      assert.ok(vendors <= world.pop.members.reduce((sum, m) => sum + m.livingPaid, 0n));
+    }
+    for (const [side, unit] of [["buy", "usdc"], ["sell", "buck"]]) {
+      const parts = ["depth_limited", "refused", "unquoted", "filled", "unfilled"];
+      if (op.conversion_trades) parts.push("partial", "approval_stalled");
+      if (side === "buy") parts.push("cash_limited");
+      assert.equal(BigInt(op[side + "_intended_" + unit]),
+        parts.reduce((sum, key) => sum + BigInt(op[side + "_" + key + "_" + unit]), 0n));
+    }
+    assert.equal(BigInt(op.opening_usdc) + BigInt(op.entrant_usdc) + BigInt(op.sold_usdc) + sales + vendors,
+      BigInt(op.banked_usdc) + BigInt(op.bought_usdc) + BigInt(op.buy_partial_usdc ?? 0));
     assert.equal(BigInt(frame.supply), BigInt(market.pooled_net_buck) + BigInt(market.outside_pools_buck));
     const debtors = world.pop.members.filter((member) => member.p.role === "debtor");
     const debtorsTotal = (value) => Number(debtors.reduce((sum, member) => sum + value(member), 0n)) / 1e6;
+    // Only actual receipts change the bank balance. The principal is
+    // separate from sale proceeds and includes financed insurance.
+    for (const m of debtors) {
+      assert.equal(m.mortgage0 + m.externalInterest - m.externalPaid, m.mortgage, m.member);
+    }
+    const total = (value) => Number(world.pop.members.reduce((sum, m) => sum + value(m), 0n)) / 1e6;
     const samples = frame.basket_samples.map((v) => scaled(v, "tick BVIB", 1e18));
     assert.equal(samples.length, ticks);
     const row = {
@@ -245,10 +289,22 @@ async function run() {
       pool_buck: scaled(market?.pool_buck, "BUCK pool balance"),
       adoption_bp: op.adoption_bp, citizens: op.citizens, businesses: op.businesses,
       ...Object.fromEntries(opMoney.map((field) => [field, scaled(op[field], field)])),
+      ...(op.conversion_trades && {
+        conversion_trades: op.conversion_trades, conversion_commodity_balances: op.conversion_commodity_balances,
+        ...Object.fromEntries(Object.entries(op).filter(([key]) => /^route_.+_orders$/.test(key))),
+      }),
       investor_wallet_buck: scaled(households.investor_wallet_buck, "investor wallet BUCK"),
       investor_wait_count: households.investor_wait_count,
       investor_basket_count: households.investor_basket_count,
       household_principal_buck: scaled(households.drawn, "household principal"),
+      household_opening_usdc: total((m) => m.calendarMachine.actualOpening),
+      household_income_usdc: total((m) => m.calendarMachine.wagesPaid + m.calendarMachine.pensionPaid),
+      household_living_usdc: total((m) => m.livingPaid),
+      household_bank_living_usdc: total((m) => m.livingPaid) - Number(vendors) / 1e6,
+      household_insurance_usdc: total((m) => m.extPremium),
+      household_closing_usdc: total((m) => m.switchPaid + m.penaltyPaid),
+      household_market_buys_usdc: total((m) => m.marketPurchases),
+      household_market_sales_usdc: total((m) => m.marketSales),
       debtor_count: debtors.reduce((n, m) => n + (m.represented ?? 1), 0),
       debtor_annual_income_usd: debtorsTotal((m) => m.incomeAnnual),
       debtor_monthly_payment_usd: debtorsTotal((m) => m.payment),

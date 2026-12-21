@@ -3,11 +3,15 @@ import { CUSTOM_BORROWER_FIELDS } from "../../../src/scenarios/savings-presets.j
 const PRICE_MODES = ["history", "revert", "walk", "three-phase", "sine"];
 const POPULATION_FIELDS = [
   "initial_debtors", "initial_savers", "initial_investors",
-  "debtor_rate", "saver_rate", "investor_rate", "surplus_policy",
+  "debtor_rate", "saver_rate", "investor_rate", "surplus_policy", "arrival_days",
 ];
 const SETTINGS_FIELDS = [
   "scenario.seed", "scenario.ticks_per_day", "scenario.community",
   "scenario.citizens_per_household", "scenario.citizen_arrival_rate",
+  "scenario.operating_citizens", "scenario.operating_wealth_usd", "scenario.operating_convert_pct",
+  "scenario.operating_arrival_days", "scenario.operating_usdc_flows", "scenario.senior_liens", "scenario.business_borrowers",
+  "scenario.operating_portfolio_pct", "scenario.operating_portfolio_days", "scenario.operating_conversion_days",
+  "scenario.operating_conversion_route", "scenario.operating_trade_diagnostics",
   "scenario.operating_capital_usd", "scenario.operating_farm", "scenario.borrower",
   "scenario.operating_external_budget_usd", "scenario.operating_external_days",
   "scenario.operating_income_usd", "scenario.operating_adoption_start_pct", "scenario.operating_adoption_end_pct",
@@ -32,11 +36,21 @@ const MARKET_FIELDS = [
   "basket_cash", "basket_relief", "sleeve_value",
 ];
 const OPERATING_FLOWS = [
+  "payroll_due_usdc", "payroll_usdc", "planned_spending_usdc", "spending_usdc", "saved_usdc", "household_sales_usdc",
+  "payroll_misses", "spending_misses", "buy_cash_limited_usdc", "buy_quoted_buck", "sell_quoted_usdc",
+  "buy_received_buck", "sell_received_usdc",
+  ...["buy", "sell"].flatMap((side) => [
+    ...["intended", "depth_limited", "unquoted", "quoted", "refused", "filled", "unfilled", "partial", "approval_stalled"]
+      .map((stage) => `${side}_${stage}_${side === "buy" ? "usdc" : "buck"}`),
+    ...["filled", "partial", "refused", "unquoted", "approval_stalled"].map((stage) => `route_${side}_${stage}_orders`),
+  ]),
   "opening_usdc", "entrant_usdc", "external_sales_usdc", "bought_usdc", "sold_usdc", "payroll_buck",
   "spending_buck", "savings_transfer_buck", "basket_buck", "basket_usdc",
   "payroll_accrual_buck", "planned_spending_buck", "spending_gap_buck", "supplier_buck", "supplier_accrual_buck",
 ];
 const OPERATING_FIELDS = [
+  "protected_usdc", "convertible_usdc", "citizen_checking_usdc", "citizen_emergency_usdc", "business_usdc",
+  "portfolio_target_buck", "payroll_arrears_usdc", "spending_arrears_usdc", "spending_gap_usdc",
   ...OPERATING_FLOWS, "external_budget_usdc", "external_remaining_usdc", "banked_usdc", "liquid_operating_buck", "pending_savings_buck",
   "basket_receipts", "citizens", "initial_citizens", "arrived_citizens", "businesses",
   "operating_income_usd", "adoption_bp", "annual_payroll_buck", "business_target_buck", "liquid_target_buck",

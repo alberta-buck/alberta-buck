@@ -242,6 +242,42 @@ export function mountSavings(ctx) {
     demandSetting("external_days", "Outside sales duration (days)", 1, 36500, 1),
   ];
   const demandFields = [incomeSetting, ...adoptionFields, ...reserveFields, ...customerFields];
+  const usdcFlowsKey = "scenario.operating_usdc_flows";
+  const balanceSheetIn = h("input", { type: "checkbox", onchange: () => drawOperatingSettings() });
+  function balanceSetting(key, label, min, max, step, initial = "") {
+    const input = h("input", { type: "number", "aria-label": label, min, max, step, value: initial, required: initial !== "" });
+    return { key, initial, input, field: priceField(label, input) };
+  }
+  const capitalSettings = [
+    balanceSetting("scenario.operating_wealth_usd", "Opening wealth per citizen (USDC)", 1, Number.MAX_SAFE_INTEGER, 1, 5000),
+    balanceSetting("scenario.operating_convert_pct", "Opening cash available to convert (%)", 0, 100, .01, 25),
+    balanceSetting("scenario.operating_citizens", "Opening citizens override", 1, 10000000, 1),
+  ];
+  const portfolioSettings = [
+    balanceSetting("scenario.operating_portfolio_pct", "BUCK portfolio target (%)", 0, 100, .01, 5),
+    balanceSetting("scenario.operating_portfolio_days", "Portfolio conversion ramp (days)", 0, 36500, 1, 30),
+    balanceSetting("scenario.operating_conversion_days", "Stop portfolio conversion after day", 0, 36500, 1),
+  ];
+  const arrivalSettings = [
+    balanceSetting("scenario.operating_arrival_days", "Stop citizen arrivals after day", 0, 36500, 1),
+    balanceSetting("agents.HouseholdPopulationAgent.arrival_days", "Stop detailed household arrivals after day", 0, 36500, 1),
+  ];
+  const businessBorrowers = balanceSetting("scenario.business_borrowers", "Opening commercial borrowers", 0, 10000, 1, 0);
+  const balanceFields = [...capitalSettings, ...portfolioSettings, ...arrivalSettings, businessBorrowers];
+  const conversionRouteKey = "scenario.operating_conversion_route";
+  const conversionRoute = h("select", { "aria-label": "Conversion route" },
+    h("option", { value: "direct" }, "Direct BUCK/USDC"),
+    h("option", { value: "routed" }, "Via a basket commodity"),
+    h("option", { value: "best" }, "Best executable quote"));
+  const businessBorrowerOptions = h("div", { hidden: true }, h("div", { class: "row" }, businessBorrowers.field,
+    h("p", { class: "hint" }, "Commercial borrowers share a secured owner account separate from operating firms.")));
+  const balanceOptions = h("div", { hidden: true },
+    h("p", { class: "hint" }, "Per-citizen wealth funds checking, emergency savings and firms. The conversion limit protects their remaining opening cash. Payroll outside BUCK settles in USDC, and detailed households pay firms for living expenses. Outstanding bank mortgages reduce the collateral available for BUCK issuance."),
+    h("div", { class: "row" }, capitalSettings.map(({ field }) => field)),
+    h("p", { class: "hint" }, "The portfolio target sets intended BUCK holdings independently of the share of bills paid in BUCK. Blank cutoffs allow conversion and arrivals to continue. Zero stops them at opening."),
+    h("div", { class: "row" }, portfolioSettings.map(({ field }) => field), priceField("Conversion route", conversionRoute)),
+    h("div", { class: "row" }, arrivalSettings.map(({ field }) => field)), businessBorrowerOptions);
+  const balanceSettings = h("div", {}, h("label", { class: "inline" }, balanceSheetIn, "Model USDC conversion balance sheets"), balanceOptions);
   const reserveHint = h("p", { class: "hint", "aria-live": "polite" });
   function drawReserveHint() {
     const fields = [incomeSetting, ...adoptionFields, ...reserveFields];
@@ -283,7 +319,8 @@ export function mountSavings(ctx) {
       h("button", { type: "button", onclick: zeroGrowth }, "Zero growth")),
     h("p", { class: "hint" }, "Zero growth holds ending adoption and stops new household and citizen arrivals. Scheduled exits still apply."),
     h("div", { class: "row" }, customerFields.map(({ field }) => field)),
-    h("p", { class: "hint" }, "Outside customers buy from businesses in USDC. They spend this separate budget evenly from the first operating day, then stop. Zero disables outside sales."));
+    h("p", { class: "hint" }, "Outside customers buy from businesses in USDC. They spend this separate budget evenly from the first operating day, then stop. Zero disables outside sales."),
+    balanceSettings);
   const capitalHint = h("p", { class: "hint" });
   function drawCommunity() {
     const mature = communitySel.value === "mature";
@@ -291,6 +328,7 @@ export function mountSavings(ctx) {
       if (key.startsWith("initial_")) select.closest("label").hidden = mature;
     }
     communityHint.hidden = !mature;
+    businessBorrowerOptions.hidden = !mature;
     const roster = maturePopulation.opening_members;
     const total = roster.reduce((n, m) => n + (m.represented ?? 1), 0);
     communityHint.textContent = `${total} households share ${roster.length} accounts, from first homes to retirement. `
@@ -299,12 +337,17 @@ export function mountSavings(ctx) {
     const opening = mature ? `$${matureCapital.toLocaleString("en-US")} total` : "$50 per citizen";
     capitalIn.placeholder = opening;
     capitalHint.textContent = "Blank arrivals use the citizen multiplier times the combined investor and debtor "
-      + "arrival rates. Enter zero for no arrivals. Blank capital provides " + opening
-      + ". New citizens bring the same starting amount per person."
+      + "arrival rates. Enter zero for no arrivals. "
+      + (balanceSheetIn.checked ? "The balance sheet below sets opening capital per citizen." : `Blank capital provides ${opening}.`)
+      + " New citizens bring the same starting amount per person."
       + (demandSel.value === "legacy" ? " With fixed total capital, adding more opening citizens divides the same payroll among more people." : "");
   }
   function drawOperatingSettings() {
-    incomeSetting.field.hidden = adoptionSettings.hidden = demandSel.value !== "income";
+    const income = demandSel.value === "income";
+    incomeSetting.field.hidden = adoptionSettings.hidden = !income;
+    if (!income) balanceSheetIn.checked = false;
+    balanceOptions.hidden = !balanceSheetIn.checked;
+    capitalIn.disabled = balanceSheetIn.checked;
     drawReserveHint();
     drawCommunity();
   }
@@ -448,6 +491,13 @@ export function mountSavings(ctx) {
   const circulationCharts = h("div", { class: "chart-grid", hidden: true }, balancesChart.el, adoptionChart.el);
   const operatingBalances = h("dl", { class: "kv" });
   const operatingFlows = h("dl", { class: "kv" });
+  const conversionRows = h("tbody");
+  const routedConversionCounts = h("dl", { class: "kv" });
+  const tradeDiagnostics = h("details", { hidden: true }, h("summary", {}, "Operating trade diagnostics"),
+    h("div", { class: "table-wrap" }, h("table", { "aria-label": "Operating conversion orders" },
+      h("thead", {}, h("tr", {}, ["Cumulative volume", "Buy BUCK (USDC)", "Sell BUCK (BUCK)"]
+        .map((label, i) => h("th", { scope: "col", class: i ? "r" : "" }, label)))), conversionRows)),
+    routedConversionCounts);
   const businessRows = h("tbody");
   const firmSelect = h("select", { "aria-label": "Business account", onchange: drawFirm });
   const firmLedger = h("dl", { class: "kv" });
@@ -457,7 +507,7 @@ export function mountSavings(ctx) {
     h("h3", { id: "operating-economy-title" }, "Citizen and business economy"),
     operatingPopulation,
     h("h4", {}, "Operating balances"), operatingBalances,
-    h("h4", {}, "Cumulative flows"), operatingFlows,
+    h("h4", {}, "Cumulative flows"), operatingFlows, tradeDiagnostics,
     h("details", {}, h("summary", {}, "Business groups"),
       h("div", { class: "table-wrap" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Group", "Businesses", "BUCK held", "Reserve target (days)"]
@@ -694,6 +744,9 @@ export function mountSavings(ctx) {
     farmIn.checked = farm === true || farm === "true";
     demandSel.value = S.local && Number(S.sets[incomeSetting.key]) > 0 ? "income" : "legacy";
     for (const { key, initial, input } of demandFields) input.value = S.sets[key] ?? initial;
+    balanceSheetIn.checked = [true, "true"].includes(S.sets[usdcFlowsKey]);
+    for (const { key, initial, input } of balanceFields) input.value = S.sets[key] ?? initial;
+    conversionRoute.value = S.sets[conversionRouteKey] ?? "direct";
     drawOperatingSettings();
     citizensIn.value = S.sets["scenario.citizens_per_household"] ?? 10;
     citizenArrivalsIn.value = S.sets["scenario.citizen_arrival_rate"] ?? "";
@@ -734,6 +787,8 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.citizen_arrival_rate"];
       delete S.sets["scenario.operating_capital_usd"];
       for (const { key } of demandFields) delete S.sets[key];
+      for (const { key } of balanceFields) delete S.sets[key];
+      for (const key of [usdcFlowsKey, conversionRouteKey, "scenario.senior_liens", "scenario.operating_trade_diagnostics"]) delete S.sets[key];
       if (["three-phase", "sine"].includes(S.sets["scenario.prices"])) delete S.sets["scenario.prices"];
       for (const key of Object.keys(S.sets)) {
         if (/^scenario\.(price_noise_pct|usd_inflation_pct|sine_)/.test(key)) delete S.sets[key];
@@ -986,10 +1041,19 @@ export function mountSavings(ctx) {
       if (communitySel.value) sets["scenario.community"] = communitySel.value;
       sets["scenario.operating_farm"] = farmIn.checked;
       if (citizenArrivalsIn.value !== "") sets["scenario.citizen_arrival_rate"] = citizenArrivalsIn.value;
-      if (capitalIn.value !== "") sets["scenario.operating_capital_usd"] = capitalIn.value;
+      if (!balanceSheetIn.checked && capitalIn.value !== "") sets["scenario.operating_capital_usd"] = capitalIn.value;
       if (demandSel.value === "income") {
         if (demandFields.some(({ input }) => !input.reportValidity())) return;
         for (const { key, input } of demandFields) sets[key] = input.valueAsNumber;
+        if (balanceSheetIn.checked) {
+          for (const { key, input } of balanceFields) {
+            if (key === businessBorrowers.key && communitySel.value !== "mature") continue;
+            if (!input.reportValidity()) return;
+            if (input.value !== "") sets[key] = input.valueAsNumber;
+          }
+          sets[usdcFlowsKey] = sets["scenario.senior_liens"] = sets["scenario.operating_trade_diagnostics"] = true;
+          if (conversionRoute.value !== "direct") sets[conversionRouteKey] = conversionRoute.value;
+        }
       }
     }
     if (S.local && !kIn.reportValidity()) return;
@@ -1280,6 +1344,9 @@ export function mountSavings(ctx) {
     fill(firmLedger, [
       ["BUCK balance", "buck"], ["USDC balance", "usdc"], ["Payroll paid", "payroll_buck"],
       ["Overdue wages", "payroll_arrears_buck"], ["Customer receipts", "spending_buck"],
+      ...[["USDC payroll paid", "payroll_usdc"], ["Overdue USDC wages", "payroll_arrears_usdc"],
+        ["Operating citizen purchases", "spending_usdc"], ["Detailed household purchases", "household_sales_usdc"]]
+        .filter(([, key]) => group[key] != null),
       ...(group.supplier_arrears_buck == null ? [] : [
         ["Outside sales", "external_sales_usdc"],
         ["Supplier invoices", "supplier_accrual_buck"], ["Unpaid invoices", "supplier_arrears_buck"],
@@ -1318,7 +1385,14 @@ export function mountSavings(ctx) {
       ["USDC reserves", "banked_usdc", "USDC"],
       ["BUCK awaiting deposit", "pending_savings_buck", "BUCK"],
       ["Citizen basket receipts", "basket_receipts", "receipts", quantity],
-    ]), economy.operating_income_usd != null ? [
+    ]), entries([
+      ["Citizen checking", "citizen_checking_usdc", "USDC"],
+      ["Citizen emergency savings", "citizen_emergency_usdc", "USDC"],
+      ["Business cash", "business_usdc", "USDC"],
+      ["Protected cash", "protected_usdc", "USDC"],
+      ["Cash available for conversion", "convertible_usdc", "USDC"],
+      ["BUCK portfolio target", "portfolio_target_buck", "BUCK"],
+    ].filter(([, key]) => economy[key] != null)), economy.operating_income_usd != null ? [
       ...entries([
         ["Current adoption", "adoption_bp", "%", (basisPoints) => quantity(basisPoints / 100)],
         ["Annual payroll budget", "annual_payroll_buck", "BUCK"],
@@ -1349,7 +1423,37 @@ export function mountSavings(ctx) {
       ["Payroll set aside for the basket", "savings_transfer_buck", "BUCK"],
       ["Basket contributions", "basket_buck", "BUCK"],
       ["Contributions at deposit prices", "basket_usdc", "USD"],
-    ]));
+    ]), entries([
+      ["USDC payroll due", "payroll_due_usdc", "USDC"],
+      ["USDC payroll paid", "payroll_usdc", "USDC"],
+      ["Overdue USDC wages", "payroll_arrears_usdc", "USDC"],
+      ["USDC payroll shortfalls", "payroll_misses", "firm-days", count],
+      ["Operating citizen purchases", "spending_usdc", "USDC"],
+      ["Unmet USDC spending target", "spending_gap_usdc", "USDC"],
+      ["Citizen wages saved", "saved_usdc", "USDC"],
+      ["Detailed household purchases", "household_sales_usdc", "USDC"],
+    ].filter(([, key]) => economy[key] != null)));
+    tradeDiagnostics.hidden = economy.buy_intended_usdc == null && economy.sell_intended_buck == null;
+    if (!tradeDiagnostics.hidden) {
+      fill(conversionRows, [
+        ["Intended", "intended"], ["Limited by available cash", "cash_limited"],
+        ["Limited by pool depth", "depth_limited"], ["Without executable quote", "unquoted"],
+        ["Quoted", "quoted"], ["Awaiting approval", "approval_stalled"], ["Refused", "refused"], ["Filled", "filled"],
+        ["Spent on residual commodity", "partial"], ["Unfilled", "unfilled"],
+      ].map(([label, stage]) => h("tr", {}, h("th", { scope: "row" }, label),
+        ...[economy[`buy_${stage}_usdc`], economy[`sell_${stage}_buck`]]
+          .map((value) => h("td", { class: "r num" }, value == null ? "–" : currency(value))))));
+      fill(routedConversionCounts, entries([
+        ["Routed buys filled", "route_buy_filled_orders", "orders", count],
+        ["Routed buys partially filled", "route_buy_partial_orders", "orders", count],
+        ["Routed buys awaiting approval", "route_buy_approval_stalled_orders", "orders", count],
+        ["Routed buys refused", "route_buy_refused_orders", "orders", count],
+        ["Routed sells filled", "route_sell_filled_orders", "orders", count],
+        ["Routed sells partially filled", "route_sell_partial_orders", "orders", count],
+        ["Routed sells awaiting approval", "route_sell_approval_stalled_orders", "orders", count],
+        ["Routed sells refused", "route_sell_refused_orders", "orders", count],
+      ].filter(([, key]) => economy[key] != null)));
+    }
     fill(businessRows, economy.business_cohorts.map((group) => h("tr", {},
       h("th", { scope: "row" }, group.label),
       h("td", { class: "r num" }, quantity(group.businesses)),

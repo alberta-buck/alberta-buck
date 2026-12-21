@@ -94,6 +94,76 @@ for (const mode of ["true", "core", "timed", "timed365"]) {
   });
 }
 
+test("USDC balance sheet controls start a conversion world and clear in legacy mode", { skip, timeout: 360_000 }, async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+  await page.getByText("World settings", { exact: true }).click();
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const demand = field("Operating demand"), balanceSheet = field("Model USDC conversion balance sheets");
+  const capital = field("Opening operating capital (USD)");
+  assert.equal(await balanceSheet.isVisible(), false);
+  await demand.selectOption("income");
+  assert.equal(await balanceSheet.isChecked(), false);
+  await balanceSheet.check();
+  assert.equal(await capital.isDisabled(), true);
+  assert.equal(await field("Opening commercial borrowers").isVisible(), false);
+  await field("Opening community").selectOption("mature");
+  assert.equal(await field("Opening wealth per citizen (USDC)").inputValue(), "5000");
+  assert.equal(await field("Opening cash available to convert (%)").inputValue(), "25");
+  assert.equal(await field("BUCK portfolio target (%)").inputValue(), "5");
+  assert.equal(await field("Portfolio conversion ramp (days)").inputValue(), "30");
+  await field("Opening commercial borrowers").fill("3");
+  await field("Opening citizens override").fill("40");
+  await field("Stop portfolio conversion after day").fill("2");
+  await field("Stop citizen arrivals after day").fill("0");
+  await field("Stop detailed household arrivals after day").fill("0");
+  await field("Conversion route").selectOption("best");
+  await field("ticks per day").selectOption("1");
+  const newWorld = async () => {
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "New world", exact: true }).click();
+  };
+  await newWorld();
+  await page.waitForFunction(() => globalThis.savings?.rows[1]?.operatingEconomy?.payroll_due_usdc != null,
+    null, { timeout: WORLD_MS });
+  const { frame, sets } = await page.evaluate(() => ({ frame: globalThis.savings.rows[1].operatingEconomy, sets: globalThis.savings.sets }));
+  const expected = {
+    "scenario.operating_wealth_usd": 5000, "scenario.operating_convert_pct": 25,
+    "scenario.operating_portfolio_pct": 5, "scenario.operating_portfolio_days": 30,
+    "scenario.operating_usdc_flows": true, "scenario.senior_liens": true, "scenario.operating_trade_diagnostics": true,
+    "scenario.operating_citizens": 40, "scenario.business_borrowers": 3, "scenario.operating_conversion_days": 2,
+    "scenario.operating_arrival_days": 0, "agents.HouseholdPopulationAgent.arrival_days": 0,
+    "scenario.operating_conversion_route": "best",
+  };
+  for (const [key, value] of Object.entries(expected)) assert.equal(sets[key], value, key);
+  assert.equal(sets["scenario.operating_capital_usd"], undefined);
+  assert.equal(frame.opening_usdc, "200000000000");
+  assert.equal(frame.citizens, 40);
+  assert.ok(BigInt(frame.payroll_usdc) > 0n);
+  assert.ok(BigInt(frame.household_sales_usdc) > 0n);
+  assert.equal(BigInt(frame.payroll_due_usdc), BigInt(frame.payroll_usdc) + BigInt(frame.payroll_arrears_usdc));
+  const operating = page.getByRole("region", { name: "Citizen and business economy" });
+  for (const label of ["Citizen checking", "Citizen emergency savings", "Protected cash", "Overdue USDC wages", "Detailed household purchases"]) {
+    assert.ok(await operating.getByText(label, { exact: true }).filter({ visible: true }).isVisible(), label);
+  }
+  await operating.getByText("Operating trade diagnostics", { exact: true }).click();
+  assert.ok(await operating.getByRole("table", { name: "Operating conversion orders" }).isVisible());
+
+  await demand.selectOption("legacy");
+  assert.equal(await balanceSheet.isVisible(), false);
+  assert.equal(await capital.isEnabled(), true);
+  await newWorld();
+  const legacy = await page.evaluate(() => globalThis.savings.sets);
+  for (const key of Object.keys(expected)) assert.equal(legacy[key], undefined, key);
+  assert.deepEqual(errors, []);
+});
+
 test("income and adoption controls drive funded operating wallets and the K chart", { skip, timeout: 360_000 }, async (t) => {
   const server = await serve();
   t.after(() => server.close());

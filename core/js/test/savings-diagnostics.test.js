@@ -163,3 +163,22 @@ test("diagnostics project model rows with exact market amounts and daily fills",
   assert.equal(second.operating.basket_receipts, null);
   assert.equal(JSON.stringify(diagnostic).includes("secret"), false);
 });
+
+test("conversion reports retain cash, routed approvals and order amounts without wallet secrets", () => {
+  const op = {
+    household_sales_usdc: "5400000", protected_usdc: "3200000", portfolio_target_buck: "2100000",
+    buy_partial_usdc: "1200000", route_buy_approval_stalled_orders: 1, sell_filled_buck: "7700000",
+    conversion_trades: [{ private_key: "secret" }], daily_flows: { household_sales_usdc: "3000000" },
+  };
+  const report = savingsDiagnostics({
+    sets: { "scenario.senior_liens": true, "scenario.operating_conversion_route": "best" },
+    rows: [{ day: 0, operatingEconomy: op }],
+  });
+  assert.equal(report.settings["scenario.senior_liens"], true);
+  assert.equal(report.settings["scenario.operating_conversion_route"], "best");
+  const book = report.daily[0].operating;
+  for (const key of ["household_sales_usdc", "protected_usdc", "portfolio_target_buck", "buy_partial_usdc",
+    "route_buy_approval_stalled_orders", "sell_filled_buck"]) assert.equal(book[key], op[key]);
+  assert.equal(book.daily_flows.household_sales_usdc, "3000000");
+  assert.ok(!JSON.stringify(report).includes("secret"));
+});

@@ -53,17 +53,17 @@ a guaranteed 2% annual coupon or immediate principal cancellation.
   Protect non-converting cash. Count detailed households only once.
   Start with a finite backlog of existing borrowers. Vary participation
   independently of demographic growth, with a separate origination flow.
-- [ ] Separate BUCK settlement share from desired portfolio conversion.
+- [X] Separate BUCK settlement share from desired portfolio conversion.
   Fund payroll with complementary customer receipts, including payments
   redirected from modeled households. Reconcile BANK and outside-sector
   flows and record each use of income once. Do not finance the same
   collateral twice. Release liens against verified loan payoffs.
-- [ ] Measure intended, quoted, refused and filled conversions on both
+- [-] Measure intended, quoted, refused and filled conversions on both
   sides. Separate cash shortages from impact limits and stalled approvals.
   Compare direct orders with routed orders sharing the same pool depth.
   Monitor executed BUCK sales, purchases, debt retirement, Jubilee relief,
   basket issuance, K and time-weighted basket error by sector.
-- [ ] Repeat at four ticks per day, vary K0 and stop conversion and
+- [-] Repeat at four ticks per day, vary K0 and stop conversion and
   arrivals separately. Compare ordinary demand, solvent payroll and
   debt retirement after the opening backlog has run down. Keep the
   controller unchanged during these comparisons.
@@ -186,3 +186,50 @@ first-home action reported =refinance-refused= with a generic
 =IssuancePending= message. Count the actual reverted receipts only.
 Sales and issuance are materially different from retired BUCK.
 No case has exhausted the loan book. These are transition measurements.
+
+* 007.2 · Income and portfolio choice
+Run =node core/js/bin/savings-circulation.mjs --arm fixed-10 --days 24
+--citizens 1600 --wealth-usd 5000 --convert-pct 25 --business-borrowers 9
+--senior-liens=. The c-* arms add =--usdc-flows= for dollar payroll
+and =--portfolio-pct 5 --portfolio-days 7= for the savings choice.
+Outside customers, where included, bring a separate one-time 360k
+budget over 24 days. All cash totals use actual receipts. Each close
+checks operating cash, payroll, vendor receipts and order inputs.
+
+| USDC payroll | Portfolio | Outside | Firm USDC | Liquid BUCK | K close | Error % |
+|--------------+-----------+---------+-----------+-------------+---------+---------|
+| off          |        0% |       0 | 4,146,818 |   1,052,846 | 0.50308 |   0.627 |
+| on           |        0% |       0 | 3,883,626 |   1,052,846 | 0.50308 |   0.627 |
+| off          |        5% |       0 | 3,898,591 |   1,468,416 | 0.50590 |   0.585 |
+| on           |        5% |       0 | 3,640,623 |   1,463,164 | 0.50583 |   0.593 |
+| on           |        5% | 360,000 | 3,995,399 |   1,468,416 | 0.50590 |   0.585 |
+
+The firms paid 3,550,685 USDC. Citizens retained 355,068 and the
+detailed households paid 91,876 to vendors. That explains the 263,192
+firm cash difference at zero portfolio. Neither currency had overdue
+pay. USDC wages recirculate mostly inside the sector. They change
+prices when they affect market decisions or available funds. The 5%
+target increased actual holdings by about 410k. In that arm without
+outside customers, repeated daily orders were limited by depth by
+6.43M and cash by 39k. These figures include retries of unmet demand.
+The operating wallets are created after the first household tick,
+so payments before they exist still go to BANK.
+
+* 007.3 · Direct and commodity execution
+Use the combined arm above for 16 closes and =--route direct=, =best=
+or =routed=. The direct cap also bounds the input compared across
+routes. Best requires a higher quoted final output than the full
+capped direct alternative. Routed requires a commodity path. Each leg
+has its own receipt and guard. Second-leg failure leaves commodity
+exposure with the owner. Record it separately from a completed swap.
+
+| Execution | Routed buys | Paid USDC | Liquid BUCK | Error % |
+|-----------+-------------+-----------+-------------+---------|
+| direct    |           0 | 1,386,909 |   1,372,741 |   0.678 |
+| best      |          15 | 1,385,768 |   1,372,349 |   0.639 |
+| routed    |          60 | 1,383,465 |   1,362,247 |   0.693 |
+
+No partial trades or operating sales in d-*. Forced routes ended
+with fewer BUCK. The higher-quote rule has no gas adjustment. Keep
+direct as the default. Check shrinking demand before drawing conclusions
+about sales. Four-tick comparisons use direct execution.
