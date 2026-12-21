@@ -6,12 +6,16 @@ import re
 
 from buck_core import NetBasketOps, TransactionReverted, observe_net_market
 from buck_core.net_world import Q, net_transfer_value
-from buck_core.session import Expect
+from buck_core.session import Expect, _txhex
 
 from alberta_buck.sim import identity
 from alberta_buck.sim.agents import Agent
+from alberta_buck.sim.conversion_routes import best_conversion_route, setup_conversion_routes
 from alberta_buck.sim.gauge import buck_usd6
+from alberta_buck.sim.household_calendar import HouseholdLivingVendors
+from alberta_buck.sim.net_household import fair_usdc
 from alberta_buck.sim.operating_customers import OperatingCustomers
+from alberta_buck.sim.operating_usdc import OperatingUsdcFlows
 
 
 USD = 10**6
@@ -30,6 +34,13 @@ SPENDING_BP = 9000
 MID_REFILL_BP = 700
 LONG_SAVING_BP = 300
 MAX_PAY_DAYS = max(pay_days for _, _, pay_days, _, _ in BUSINESSES)
+ORDER_FIELDS = {
+    "buy": ("usdc", ("intended", "cash_limited", "depth_limited", "unquoted", "refused", "filled", "unfilled")),
+    "sell": ("buck", ("intended", "depth_limited", "unquoted", "refused", "filled", "unfilled")),
+}
+ROUTE_STAGES = ("filled", "partial", "refused", "unquoted")
+USDC_CUMULATIVE = ("payroll_due_usdc", "payroll_usdc", "planned_spending_usdc", "spending_usdc")
+USDC_MISSES = ("payroll_misses", "spending_misses")
 
 
 @dataclass(frozen=True)
@@ -62,6 +73,13 @@ class OperatingSettings:
     income_policy: IncomePolicy | None = None
     wealth_usd: int | None = None
     convert_bp: int = BP
+    portfolio_bp: int = 0
+    portfolio_days: int = 0
+    conversion_days: int | None = None
+    arrival_days: int | None = None
+    trade_diagnostics: bool = False
+    usdc_flows: bool = False
+    conversion_route: str = "direct"
 
 
 @dataclass
@@ -115,6 +133,13 @@ def _income_policy(settings):
     )
 
 
+def _optional_whole(settings, name, low, high):
+    value = settings.get(name)
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    return _policy_setting(settings, name, None, low, high)
+
+
 def operating_settings(settings, populations):
     """Resolve the opt-in schedule from configured opening households and base arrival rates."""
     per_household = settings.get("citizens_per_household", 0)
@@ -128,20 +153,33 @@ def operating_settings(settings, populations):
         raise ValueError("scenario.citizen_arrival_rate must be between 0 and 10,000,000 per year")
     annual_micros = math.floor(annual * USD + 0.5)
     income_policy = _income_policy(settings)
-    wealth = settings.get("operating_wealth_usd")
-    if wealth is not None and not (isinstance(wealth, str) and not wealth.strip()):
-        wealth = _policy_setting(settings, "operating_wealth_usd", None, 1, 2**53 - 1)
-    else:
-        wealth = None
+    wealth = _optional_whole(settings, "operating_wealth_usd", 1, 2**53 - 1)
     convert_bp = _policy_setting(settings, "operating_convert_pct", 100, 0, 100, 100)
-    if not per_household and not annual_micros:
+    portfolio_bp = _policy_setting(settings, "operating_portfolio_pct", 0, 0, 100, 100)
+    portfolio_days = _policy_setting(settings, "operating_portfolio_days", 0, 0, 36_500)
+    conversion_days = _optional_whole(settings, "operating_conversion_days", 0, 36_500)
+    arrival_days = _optional_whole(settings, "operating_arrival_days", 0, 36_500)
+    initial_citizens = _optional_whole(settings, "operating_citizens", 1, 10_000_000)
+    diagnostics = settings.get("operating_trade_diagnostics", False)
+    if not isinstance(diagnostics, bool) and diagnostics not in ("true", "false"):
+        raise ValueError("scenario.operating_trade_diagnostics must be true or false")
+    conversion_route = settings.get("operating_conversion_route", "direct")
+    if conversion_route not in ("direct", "routed", "best"):
+        raise ValueError("scenario.operating_conversion_route must be direct, routed or best")
+    usdc_flows = settings.get("operating_usdc_flows", False)
+    if not isinstance(usdc_flows, bool) and usdc_flows not in ("true", "false"):
+        raise ValueError("scenario.operating_usdc_flows must be true or false")
+    usdc_flows = usdc_flows is True or usdc_flows == "true"
+    if usdc_flows and income_policy is None:
+        raise ValueError("scenario.operating_usdc_flows requires scenario.operating_income_usd")
+    if not per_household and not annual_micros and initial_citizens is None:
         return None
     if int(settings.get("day_step", 1)) != 1:
         raise ValueError("the operating economy requires scenario.day_step=1 for daily settlements")
     start_day = settings.get("operating_start_day", 0)
     if type(start_day) is not int or start_day < 0:
         raise ValueError("scenario.operating_start_day must be a nonnegative integer")
-    opening = per_household * sum(
+    opening = initial_citizens if initial_citizens is not None else per_household * sum(
         pop["initial_debtors"] + pop["initial_investors"] + pop["initial_retirees"]
         + sum(member["represented"] for member in pop.get("opening_members", ())
               if member["role"] in ("debtor", "investor"))
@@ -164,7 +202,9 @@ def operating_settings(settings, populations):
     if not isinstance(farm, bool) and farm not in ("true", "false"):
         raise ValueError("scenario.operating_farm must be true or false")
     return OperatingSettings(opening, annual_micros, capital, start_day, reserve,
-                             farm is True or farm == "true", income_policy, wealth, convert_bp)
+                             farm is True or farm == "true", income_policy, wealth, convert_bp,
+                             portfolio_bp, portfolio_days, conversion_days, arrival_days,
+                             diagnostics is True or diagnostics == "true", usdc_flows, conversion_route)
 
 
 class OperatingEconomy(Agent):
@@ -186,6 +226,14 @@ class OperatingEconomy(Agent):
         self.business_settlements = [BusinessSettlement() for _ in BUSINESSES]
         self.receipts = []
         self.endowments = {}
+        self.portfolio_targets = {}
+        self.portfolio_active = False
+        self.portfolio_frozen = False
+        self.ordinary_targets = {}
+        self.usdc_flows = OperatingUsdcFlows() if settings.usdc_flows else None
+        self.prior_usdc = self.usdc_flows.frame() if self.usdc_flows else None
+        self.household_sales_day = None
+        self.household_sales_closing = self.household_sales_prior = (0,) * len(BUSINESSES)
         self.flows = dict(entrant_usdc=0, bought_usdc=0, sold_usdc=0, payroll_buck=0, spending_buck=0,
                           payroll_accrual_buck=0,
                           planned_spending_buck=0, spending_gap_buck=0, funded_cash_spent_buck=0,
@@ -195,6 +243,21 @@ class OperatingEconomy(Agent):
         if policy:
             self.flows["supplier_accrual_buck"] = 0
             self.flows["external_sales_usdc"] = 0
+        self.conversion_routes = None
+        if settings.trade_diagnostics or settings.portfolio_bp or settings.conversion_route != "direct":
+            for side, (unit, stages) in ORDER_FIELDS.items():
+                self.flows.update({f"{side}_{stage}_{unit}": 0 for stage in stages})
+        if settings.trade_diagnostics or settings.conversion_route != "direct":
+            self.flows.update(buy_quoted_usdc=0, buy_quoted_buck=0, buy_received_buck=0,
+                              sell_quoted_buck=0, sell_quoted_usdc=0, sell_received_usdc=0)
+        if settings.conversion_route != "direct":
+            self.flows.update(buy_partial_usdc=0, sell_partial_buck=0, buy_approval_stalled_usdc=0,
+                              sell_approval_stalled_buck=0)
+            self.conversion_trades = []
+            self.conversion_commodity = {}
+            for side in ("buy", "sell"):
+                self.flows.update({f"route_{side}_{stage}_orders": 0 for stage in ROUTE_STAGES})
+                self.flows[f"route_{side}_approval_stalled_orders"] = 0
         self.prior_flows = self.flows.copy()
 
     @property
@@ -239,6 +302,9 @@ class OperatingEconomy(Agent):
         self._fund(d, self.settings.opening_usdc, "opening-capital")
         if self.customers:
             self.customers.setup(d, self._wallet(d, "external-customers", trading=False))
+        if self.usdc_flows:
+            d.household_living_vendors = HouseholdLivingVendors(firm.address for firm in self.firms)
+        self._setup_routes(d)
 
     @staticmethod
     def _exec(d, owner, target, method, args, tag, *, expect=Expect.OK):
@@ -274,11 +340,14 @@ class OperatingEconomy(Agent):
 
     def _protected_cash(self, wallet, cash):
         endowment = self.endowments.get(wallet.address, 0)
-        return min(cash, endowment - endowment * self.settings.convert_bp // BP)
+        earned = self.usdc_flows.reserved_cash if self.usdc_flows and wallet == self.citizen else 0
+        return min(cash, endowment - endowment * self.settings.convert_bp // BP + earned)
 
     def _admit(self, d, day):
         # Cumulative schedule in integer microcitizens per 365.25-day year.
         elapsed = day - self.settings.start_day
+        if self.settings.arrival_days is not None:
+            elapsed = min(elapsed, self.settings.arrival_days)
         due = elapsed * self.settings.annual_micros * 4 // (USD * 1461)
         if due <= self.arrived:
             return
@@ -294,6 +363,45 @@ class OperatingEconomy(Agent):
     @staticmethod
     def _balance(d, wallet):
         return d.buck.functions.netBalanceOf(wallet.address).call()
+
+    def _mark_portfolio(self, d, elapsed):
+        settings = self.settings
+        if not settings.portfolio_bp or self.portfolio_frozen:
+            return
+        wallets = (*self.firms, self.citizen, self.mid_term)
+        self.portfolio_active = settings.conversion_days is None or elapsed < settings.conversion_days
+        if not self.portfolio_active:
+            # Carry only BUCK already held above the ordinary reserve through the cutoff.
+            for wallet in wallets:
+                address = wallet.address
+                desired = self.portfolio_targets.get(address, 0)
+                if desired:
+                    excess = max(0, self._balance(d, wallet) - self.ordinary_targets.get(address, 0))
+                    self.portfolio_targets[address] = min(desired, excess)
+            self.portfolio_frozen = True
+            return
+        duration = settings.portfolio_days or 1
+        progress = min(max(0, elapsed), duration) if settings.portfolio_days else 1
+        if not progress or not self.endowments:
+            return
+        quote = observe_net_market(d.chain, d.buck, d.usdc, d.pool_ub, d.fee_ub)
+        fair_num, fair_den, _ = fair_usdc(d, lambda fn: fn.call(block_identifier=quote.block_number), quote)
+        if fair_num <= 0:
+            raise ValueError("operating portfolio requires a positive reference parity price")
+        self.portfolio_targets = {
+            address: endowment * settings.portfolio_bp * progress * fair_den // (BP * duration * fair_num)
+            for address, endowment in self.endowments.items()
+        }
+
+    def _order_flow(self, field, amount):
+        if field in self.flows:
+            self.flows[field] += amount
+
+    def _rebalance(self, d, wallet, target):
+        if self.settings.portfolio_bp:
+            self._reserve(d, wallet, target, portfolio=True)
+        else:
+            self._reserve(d, wallet, target)
 
     def _transfer(self, d, sender, recipient, requested, tag):
         if not requested:
@@ -311,30 +419,124 @@ class OperatingEconomy(Agent):
             raise ValueError(f"operating {tag} transfer evidence mismatch")
         return delivered.net_scaled // Q
 
-    def _reserve(self, d, wallet, target):
+    def _setup_routes(self, d):
+        if self.settings.conversion_route != "direct":
+            wallets = (*self.firms, self.citizen, self.mid_term)
+            names = (*(f"business:{i}" for i in range(len(self.firms))), "citizens", "citizen-reserve")
+            self.conversion_wallets = {wallet.address: f"operating:{name}"
+                                       for wallet, name in zip(wallets, names, strict=True)}
+            self.conversion_routes = setup_conversion_routes(d, wallets)
+
+    def _routed_conversion(self, wallet, route, trade, unit, output_unit):
+        side, amount, symbol = route.side, route.amount, route.symbol
+        result = self.conversion_routes.execute(wallet, route)
+        self._order_flow(f"route_{side}_{result.status}_orders", 1)
+        if result.approval_stalled == "second":
+            self._order_flow(f"route_{side}_approval_stalled_orders", 1)
+        if result.status == "approval_stalled":
+            self._order_flow(f"{side}_approval_stalled_{unit}", amount)
+        elif result.status == "refused":
+            self._order_flow(f"{side}_refused_{unit}", amount)
+        else:
+            # Allocate the input cost by commodity actually used for final output.
+            filled = result.nominal_paid * (result.intermediate - result.residual) // result.intermediate
+            self._order_flow(f"{side}_filled_{unit}", filled)
+            self._order_flow(f"{side}_partial_{unit}", result.nominal_paid - filled)
+            self._order_flow(f"{side}_unfilled_{unit}", amount - result.nominal_paid)
+            self._order_flow(f"{side}_received_{output_unit}", result.received)
+            if side == "buy":
+                self.flows["bought_usdc"] += filled
+            else:
+                self.flows["sold_usdc"] += result.received
+            if result.residual:
+                self.conversion_commodity[symbol] = self.conversion_commodity.get(symbol, 0) + result.residual
+        trade.update(status=result.status, paid=str(result.paid), received=str(result.received),
+                     intermediate=str(result.intermediate), residual=str(result.residual), hashes=result.hashes)
+        if result.refusal:
+            trade["refusal"] = result.refusal
+        if result.approval_stalled:
+            trade["approval_stalled"] = result.approval_stalled
+
+    def _reserve(self, d, wallet, target, *, portfolio=False):
+        buy_target = sell_target = target
+        if portfolio and self.settings.portfolio_bp:
+            self.ordinary_targets[wallet.address] = target
+            desired = self.portfolio_targets.get(wallet.address, 0)
+            sell_target += desired
+            if self.portfolio_active:
+                buy_target += desired
         buck = self._balance(d, wallet)
-        if target <= buck <= target * 5 // 4 + 1:
+        if buy_target <= buck <= sell_target * 5 // 4 + 1:
             return
         market = d.net_market_ops
         quote = observe_net_market(d.chain, d.buck, d.usdc, d.pool_ub, d.fee_ub)
+        if buck < buy_target:
+            side, unit, output_unit = "buy", "usdc", "buck"
+            intended = (buy_target - buck) * quote.price_num // quote.price_den
+            cash = d.usdc.functions.balanceOf(wallet.address).call()
+            funded = min(intended, cash - self._protected_cash(wallet, cash))
+            self._order_flow("buy_cash_limited_usdc", intended - funded)
+            cap = quote.reserve_usdc // 400
+        else:
+            side, unit, output_unit = "sell", "buck", "usdc"
+            intended = (buck - sell_target) * 9999 // BP
+            funded = intended
+            cap = quote.reserve_buck // 400
+        amount = min(funded, cap)
+        direct_expected = (quote.buy_expected if side == "buy" else quote.sell_expected)(amount)
+        expected, route, trade = direct_expected, None, None
+        if self.conversion_routes and amount:
+            mode = self.settings.conversion_route
+            candidates = self.conversion_routes.quote(side, amount, quote)
+            route = best_conversion_route(candidates, direct_expected if mode == "best" else 0)
+            trade = dict(side=side, wallet=self.conversion_wallets[wallet.address], block=str(quote.block_number),
+                         intended=str(intended), direct_input=str(amount), direct_expected=str(direct_expected),
+                         candidates=[dict(symbol=q.symbol, input=str(q.amount), expected=str(q.expected),
+                                          direct_expected=str(q.direct_expected)) for q in candidates],
+                         route=route.symbol if route else ("direct" if mode == "best" else None))
+            self.conversion_trades.append(trade)
+            if route:
+                amount, expected = route.amount, route.expected
+                trade["minimum_intermediate"] = str(route.minimum_intermediate)
+            elif mode == "routed":
+                self._order_flow(f"route_{side}_unquoted_orders", 1)
+                expected = 0
+        minimum = route.minimum if route else expected * 99 // 100
+        self._order_flow(f"{side}_depth_limited_{unit}", funded - amount)
+        self._order_flow(f"{side}_intended_{unit}", intended)
+        if not minimum:
+            self._order_flow(f"{side}_unquoted_{unit}", amount)
+            if trade is not None:
+                trade["status"] = "unquoted"
+            return
+        self._order_flow(f"{side}_quoted_{unit}", amount)
+        self._order_flow(f"{side}_quoted_{output_unit}", expected)
+        if trade is not None:
+            trade["minimum"] = str(minimum)
+        if route:
+            self._routed_conversion(wallet, route, trade, unit, output_unit)
+            return
         try:
-            if buck < target:
-                cash = d.usdc.functions.balanceOf(wallet.address).call()
-                cash -= self._protected_cash(wallet, cash)
-                amount = min(cash, quote.reserve_usdc // 400, (target - buck) * quote.price_num // quote.price_den)
-                minimum = quote.buy_expected(amount) * 99 // 100
-                if minimum:
-                    result = market.buy_exact_input(wallet.address, d.pool_ub, amount, minimum, wallet.address)
-                    self.flows["bought_usdc"] += result.paid
+            if side == "buy":
+                result = market.buy_exact_input(wallet.address, d.pool_ub, amount, minimum, wallet.address)
+                filled = result.paid
+                self.flows["bought_usdc"] += filled
             else:
-                amount = min(quote.reserve_buck // 400, (buck - target) * 9999 // BP)
-                minimum = quote.sell_expected(amount) * 99 // 100
-                if minimum:
-                    result = market.sell_exact_input(wallet.address, d.pool_ub, amount, minimum, wallet.address, d.fee_ub)
-                    self.flows["sold_usdc"] += result.received
-        except TransactionReverted:
+                result = market.sell_exact_input(wallet.address, d.pool_ub, amount, minimum, wallet.address, d.fee_ub)
+                filled = result.nominal_paid
+                self.flows["sold_usdc"] += result.received
+        except TransactionReverted as exc:
             # A confirmed refusal moves no funds. Unknown outcomes propagate to the runner.
-            pass
+            self._order_flow(f"{side}_refused_{unit}", amount)
+            if trade is not None:
+                trade.update(status="refused", hashes=[exc.transaction_hash])
+            return
+        if trade is not None:
+            trade.update(status="filled" if filled == amount else "partial", paid=str(filled),
+                         received=str(result.received), hashes=[_txhex(result.receipt["transactionHash"])])
+        self._order_flow(f"{side}_filled_{unit}", filled)
+        self._order_flow(f"{side}_unfilled_{unit}", amount - filled)
+        self._order_flow(f"{side}_received_{output_unit}", result.received)
 
     def _invest(self, d):
         amount = self._balance(d, self.savings)
@@ -360,6 +562,8 @@ class OperatingEconomy(Agent):
         if tick:
             return
         self.prior_flows = self.flows.copy()
+        if self.conversion_routes:
+            self.conversion_trades = []
         elapsed = day - self.settings.start_day
         policy = self.settings.income_policy
         if policy:
@@ -370,6 +574,12 @@ class OperatingEconomy(Agent):
             self.flows["external_sales_usdc"] = self.customers.paid
         if not self.capital and (not policy or not self.citizens):
             return
+        if self.usdc_flows:
+            self.prior_usdc = self.usdc_flows.frame()
+            dollar_payroll = self.citizens * policy.income_usd * USD * (BP - self.adoption_bp) // (BP * 365)
+            self.usdc_flows.act(d, self.firms, self.citizen, [share for _, share, *_ in BUSINESSES],
+                                dollar_payroll, elapsed)
+        self._mark_portfolio(d, elapsed)
         settlements = self._daily_settlements()
         wages = 0
         for i, (_, _, pay_days, reserve_days, _) in enumerate(BUSINESSES):
@@ -387,7 +597,7 @@ class OperatingEconomy(Agent):
                 target = self._business_target(wage, invoice, reserve_days) + settlement.wage_arrears + prior_supplier_arrears
                 # Falling adoption shrinks buffers while accrued obligations still come due.
                 required = max(target, settlement.wage_due + settlement.supplier_arrears_buck) if policy else target
-                self._reserve(d, firm, required)
+                self._rebalance(d, firm, required)
             if (elapsed + 1) % pay_days == 0:
                 paid = self._transfer(d, firm, self.citizen, settlement.wage_due, "payroll")
                 wages += paid
@@ -406,15 +616,15 @@ class OperatingEconomy(Agent):
             self.flows["supplier_buck"] += delivered
         spending = self.daily_spending
         if elapsed == 0 and self.settings.reserve_currency == "BUCK":
-            self._reserve(d, self.citizen, spending * self.short_days)
-            self._reserve(d, self.mid_term, spending * self.mid_days)
+            self._rebalance(d, self.citizen, spending * self.short_days)
+            self._rebalance(d, self.mid_term, spending * self.mid_days)
         self._citizen_budget(d, spending, wages)
         if self.settings.reserve_currency == "BUCK":
-            self._reserve(d, self.citizen, spending * self.short_days)
-            self._reserve(d, self.mid_term, spending * self.mid_days)
+            self._rebalance(d, self.citizen, spending * self.short_days)
+            self._rebalance(d, self.mid_term, spending * self.mid_days)
         else:
             for wallet in (*self.firms, self.citizen, self.mid_term):
-                self._reserve(d, wallet, 0)
+                self._rebalance(d, wallet, 0)
         if elapsed % 14 == 0:
             self._invest(d)
 
@@ -513,12 +723,36 @@ class OperatingEconomy(Agent):
                            liquid_target_buck=str(short_target + mid_target + business_target),
                            supplier_arrears_buck=str(sum(s.supplier_arrears_buck for s in self.business_settlements)))
         banked = short_cash + mid_cash + savings_cash + sum(firm_cash)
-        if self.settings.wealth_usd is not None or self.settings.convert_bp < BP:
+        if self.usdc_flows:
+            usdc = self.usdc_flows.frame()
+            for cohort, settled in zip(cohorts, usdc.pop("firms")):
+                cohort.update(settled)
+            targets.update(usdc)
+            daily.update({key: str(int(usdc[key]) - int(self.prior_usdc[key])) for key in USDC_CUMULATIVE})
+            daily.update({key: usdc[key] - self.prior_usdc[key] for key in USDC_MISSES})
+            vendors = d.household_living_vendors
+            if day != self.household_sales_day:
+                self.household_sales_day = day
+                self.household_sales_prior = self.household_sales_closing
+            self.household_sales_closing = tuple(vendors.received(firm.address) for firm in self.firms)
+            for cohort, amount, prior in zip(cohorts, self.household_sales_closing,
+                                             self.household_sales_prior, strict=True):
+                cohort["household_sales_usdc"] = str(amount)
+                cohort.setdefault("daily_flows", {})["household_sales_usdc"] = str(amount - prior)
+            targets["household_sales_usdc"] = str(sum(self.household_sales_closing))
+            daily["household_sales_usdc"] = str(sum(self.household_sales_closing) - sum(self.household_sales_prior))
+        if self.settings.portfolio_bp:
+            targets["portfolio_target_buck"] = str(sum(self.portfolio_targets.values()))
+        if self.settings.wealth_usd is not None or self.settings.convert_bp < BP or self.usdc_flows:
             protected = sum(self._protected_cash(wallet, cash) for wallet, cash in zip(
                 wallets, (short_cash, mid_cash, savings_cash, *firm_cash), strict=True))
             targets.update(protected_usdc=str(protected), convertible_usdc=str(banked - protected),
                            citizen_checking_usdc=str(short_cash), citizen_emergency_usdc=str(mid_cash),
                            business_usdc=str(sum(firm_cash)))
+        if self.conversion_routes:
+            targets.update(conversion_route=self.settings.conversion_route, conversion_trades=self.conversion_trades,
+                           conversion_commodity_balances={symbol: str(amount)
+                                                          for symbol, amount in self.conversion_commodity.items()})
         return dict(**targets, reserve_currency=self.settings.reserve_currency, citizen_mid_reserve_buck_equivalent=str(mid_reserve),
                     citizens=population, initial_citizens=self.settings.initial_citizens, arrived_citizens=self.arrived,
                     businesses=sum(firm["businesses"] for firm in cohorts), opening_usdc=str(self.settings.opening_usdc),

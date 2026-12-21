@@ -1,6 +1,10 @@
 // Representative wallets for the payment economy around the individually
 // modeled households. Optional outside buyers have a separate finite budget.
 import { OperatingCustomers } from "./operating-customers.js";
+import { bestConversionRoute, setupConversionRoutes } from "./conversion-routes.js";
+import { HouseholdLivingVendors } from "./household-calendar.js";
+import { OperatingUsdcFlows } from "./operating-usdc.js";
+import { fairUsdc } from "./net-household.js";
 import { buyBuck, openTrading, sellBuck } from "../market.js";
 import { netPurchaseExpected, netSaleExpected, observeNetMarket } from "../net-market-quote.js";
 import { netTransferValue } from "../net-world.js";
@@ -13,6 +17,13 @@ const DEFAULT_CITIZENS_PER_HOUSEHOLD = 10;
 const DEFAULT_CITIZEN_CAPITAL = 50n * USD;
 const min = (a, b) => a < b ? a : b;
 const max = (a, b) => a > b ? a : b;
+const ORDER_FIELDS = {
+  buy: ["usdc", ["intended", "cash_limited", "depth_limited", "unquoted", "refused", "filled", "unfilled"]],
+  sell: ["buck", ["intended", "depth_limited", "unquoted", "refused", "filled", "unfilled"]],
+};
+const ROUTE_STAGES = ["filled", "partial", "refused", "unquoted"];
+const USDC_CUMULATIVE = ["payroll_due_usdc", "payroll_usdc", "planned_spending_usdc", "spending_usdc"];
+const USDC_MISSES = ["payroll_misses", "spending_misses"];
 
 export function defaultCitizenArrivalRate(perHousehold, population) {
   return perHousehold * (population.debtor_rate + population.investor_rate);
@@ -56,6 +67,12 @@ function adoptionBp(policy, elapsed) {
   return Math.floor((startBp * (adoptionDays - days) + endBp * days) / adoptionDays);
 }
 
+function optionalWhole(sets, name, low, high) {
+  const value = sets[`scenario.${name}`];
+  return value == null || (typeof value === "string" && !value.trim()) ? null
+    : policySetting(sets, name, undefined, low, high);
+}
+
 export function operatingSettings(sets, population) {
   const perHousehold = Number(sets["scenario.citizens_per_household"] ?? DEFAULT_CITIZENS_PER_HOUSEHOLD);
   if (!Number.isSafeInteger(perHousehold) || perHousehold < 0 || perHousehold > 100_000) {
@@ -70,11 +87,28 @@ export function operatingSettings(sets, population) {
   }
   const annualMicros = BigInt(Math.round(annual * Number(USD)));
   const policy = incomePolicy(sets);
-  const wealth = sets["scenario.operating_wealth_usd"];
-  const wealthUsd = wealth == null || (typeof wealth === "string" && !wealth.trim()) ? null
-    : policySetting(sets, "operating_wealth_usd", undefined, 1, Number.MAX_SAFE_INTEGER);
+  const wealthUsd = optionalWhole(sets, "operating_wealth_usd", 1, Number.MAX_SAFE_INTEGER);
   const convertBp = BigInt(policySetting(sets, "operating_convert_pct", 100, 0, 100, 100));
-  if (!perHousehold && !annualMicros) return null;
+  const portfolioBp = BigInt(policySetting(sets, "operating_portfolio_pct", 0, 0, 100, 100));
+  const portfolioDays = policySetting(sets, "operating_portfolio_days", 0, 0, 36_500);
+  const conversionDays = optionalWhole(sets, "operating_conversion_days", 0, 36_500);
+  const arrivalDays = optionalWhole(sets, "operating_arrival_days", 0, 36_500);
+  const initialCitizens = optionalWhole(sets, "operating_citizens", 1, 10_000_000);
+  const diagnostics = sets["scenario.operating_trade_diagnostics"] ?? false;
+  if (![true, false, "true", "false"].includes(diagnostics)) {
+    throw new Error("scenario.operating_trade_diagnostics must be true or false");
+  }
+  const conversionRoute = sets["scenario.operating_conversion_route"] ?? "direct";
+  if (!["direct", "routed", "best"].includes(conversionRoute)) {
+    throw new Error("scenario.operating_conversion_route must be direct, routed or best");
+  }
+  const usdcSetting = sets["scenario.operating_usdc_flows"] ?? false;
+  if (![true, false, "true", "false"].includes(usdcSetting)) {
+    throw new Error("scenario.operating_usdc_flows must be true or false");
+  }
+  const usdcFlows = usdcSetting === true || usdcSetting === "true";
+  if (usdcFlows && !policy) throw new Error("scenario.operating_usdc_flows requires scenario.operating_income_usd");
+  if (!perHousehold && !annualMicros && initialCitizens === null) return null;
   const startDay = Number(sets["scenario.operating_start_day"] ?? 0);
   if (!Number.isSafeInteger(startDay) || startDay < 0) {
     throw new Error("The operating economy start day must be a nonnegative integer");
@@ -84,7 +118,9 @@ export function operatingSettings(sets, population) {
   const farmSetting = sets["scenario.operating_farm"] ?? false;
   if (![true, false, "true", "false"].includes(farmSetting)) throw new Error("Operating farm must be true or false");
   const farm = farmSetting === true || farmSetting === "true";
-  const settings = { perHousehold, annualMicros, reserveCurrency, startDay, farm, wealthUsd, convertBp };
+  const settings = { perHousehold, annualMicros, reserveCurrency, startDay, farm, wealthUsd, convertBp,
+    portfolioBp, portfolioDays, conversionDays, arrivalDays, initialCitizens,
+    tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -120,13 +156,25 @@ export function reservePerCitizen(income, adoptionPct, shortDays, midDays, busin
 
 export class OperatingEconomy {
   constructor(settings, householdCount) {
-    this.initialCitizens = settings.perHousehold * householdCount;
+    this.initialCitizens = settings.initialCitizens ?? settings.perHousehold * householdCount;
     this.annualMicros = settings.annualMicros;
     this.startDay = settings.startDay;
     this.reserveCurrency = settings.reserveCurrency;
     this.wealth = settings.wealthUsd == null ? null : BigInt(settings.wealthUsd) * USD;
     this.convertBp = settings.convertBp ?? BP;
     this.endowments = new Map();
+    this.portfolioBp = settings.portfolioBp ?? 0n;
+    this.portfolioDays = settings.portfolioDays ?? 0;
+    this.conversionDays = settings.conversionDays;
+    this.arrivalDays = settings.arrivalDays;
+    this.portfolioTargets = new Map();
+    this.portfolioActive = false;
+    this.portfolioFrozen = false;
+    this.ordinaryTargets = new Map();
+    this.usdcFlows = settings.usdcFlows ? new OperatingUsdcFlows() : null;
+    this.priorUsdc = this.usdcFlows?.frame();
+    this.householdSalesDay = null;
+    this.householdSalesClosing = this.householdSalesPrior = BUSINESSES.map(() => 0n);
     this.incomePolicy = settings.incomePolicy;
     if (this.incomePolicy?.externalBudgetUsd) {
       this.customers = new OperatingCustomers(BigInt(this.incomePolicy.externalBudgetUsd) * USD,
@@ -154,6 +202,26 @@ export class OperatingEconomy {
     if (this.incomePolicy) {
       this.flows.supplier_accrual_buck = 0n;
       this.flows.external_sales_usdc = 0n;
+    }
+    this.conversionRoute = settings.conversionRoute ?? "direct";
+    if (settings.tradeDiagnostics || this.portfolioBp || this.conversionRoute !== "direct") {
+      for (const [side, [unit, stages]] of Object.entries(ORDER_FIELDS)) {
+        for (const stage of stages) this.flows[`${side}_${stage}_${unit}`] = 0n;
+      }
+    }
+    if (settings.tradeDiagnostics || this.conversionRoute !== "direct") {
+      Object.assign(this.flows, { buy_quoted_usdc: 0n, buy_quoted_buck: 0n, buy_received_buck: 0n,
+        sell_quoted_buck: 0n, sell_quoted_usdc: 0n, sell_received_usdc: 0n });
+    }
+    if (this.conversionRoute !== "direct") {
+      Object.assign(this.flows, { buy_partial_usdc: 0n, sell_partial_buck: 0n,
+        buy_approval_stalled_usdc: 0n, sell_approval_stalled_buck: 0n });
+      this.conversionTrades = [];
+      this.conversionCommodity = new Map();
+      for (const side of ["buy", "sell"]) {
+        for (const stage of ROUTE_STAGES) this.flows[`route_${side}_${stage}_orders`] = 0n;
+        this.flows[`route_${side}_approval_stalled_orders`] = 0n;
+      }
     }
     this.priorFlows = { ...this.flows };
     this.receipts = [];
@@ -184,7 +252,7 @@ export class OperatingEconomy {
     return (wage + invoice) * BigInt(firm.reserveDays);
   }
 
-  async setup(world) {
+  async setup(world, artifacts) {
     // Public ordinary proxies take part in the same market as the household wallets.
     // They have no BuckCredit facilities and cannot issue BUCKs.
     const account = async (name, trading = true) => {
@@ -201,6 +269,10 @@ export class OperatingEconomy {
     this.savings = await account("savings", false);
     await this.fund(world, this.opening, "opening-capital");
     if (this.customers) await this.customers.setup(world, await account("external-customers", false));
+    if (this.usdcFlows) {
+      world.householdLivingVendors = new HouseholdLivingVendors(this.businesses.map((firm) => firm.wallet.address));
+    }
+    await this.setupRoutes(world, artifacts);
   }
 
   async fund(world, capital, reason) {
@@ -230,13 +302,15 @@ export class OperatingEconomy {
 
   protectedCash(wallet, cash) {
     const endowment = this.endowments.get(wallet.address) ?? 0n;
-    return min(cash, endowment - endowment * this.convertBp / BP);
+    const earned = this.usdcFlows && wallet === this.citizen ? this.usdcFlows.reservedCash : 0n;
+    return min(cash, endowment - endowment * this.convertBp / BP + earned);
   }
 
   async admit(world, day) {
     // Integer microcitizens per year keep fractional schedules reproducible.
     // The first elapsed calendar day is day 1, after opening closes.
-    const due = BigInt(day) * this.annualMicros * 4n / (USD * YEAR_QUARTER_DAYS);
+    const elapsed = this.arrivalDays == null ? day : Math.min(day, this.arrivalDays);
+    const due = BigInt(elapsed) * this.annualMicros * 4n / (USD * YEAR_QUARTER_DAYS);
     if (due <= BigInt(this.arrived)) return;
     const capital = this.wealth === null
       ? (this.initialCitizens ? this.opening * due / BigInt(this.initialCitizens) : DEFAULT_CITIZEN_CAPITAL * due)
@@ -248,6 +322,41 @@ export class OperatingEconomy {
 
   balance(world, wallet, token = world.buck) {
     return world.session.call(token, token === world.buck ? "netBalanceOf" : "balanceOf", [wallet.address]);
+  }
+
+  async markPortfolio(world, elapsed) {
+    if (!this.portfolioBp || this.portfolioFrozen) return;
+    const wallets = [...this.businesses.map((firm) => firm.wallet), this.citizen, this.midTerm];
+    this.portfolioActive = this.conversionDays == null || elapsed < this.conversionDays;
+    if (!this.portfolioActive) {
+      // Carry only BUCK already held above the ordinary reserve through the cutoff.
+      for (const wallet of wallets) {
+        const address = wallet.address;
+        const desired = this.portfolioTargets.get(address) ?? 0n;
+        if (desired) {
+          const excess = max(0n, await this.balance(world, wallet) - (this.ordinaryTargets.get(address) ?? 0n));
+          this.portfolioTargets.set(address, min(desired, excess));
+        }
+      }
+      this.portfolioFrozen = true;
+      return;
+    }
+    const duration = this.portfolioDays || 1;
+    const progress = this.portfolioDays ? Math.min(Math.max(0, elapsed), duration) : 1;
+    if (!progress || !this.endowments.size) return;
+    const { session, netMarket, buck, usdc } = world;
+    const quote = await observeNetMarket(session, buck, usdc, netMarket.pool, netMarket.fee);
+    const { num, den } = await fairUsdc(world,
+      (contract, method, args) => session.call(contract, method, args, { blockNumber: quote.block_number }), quote);
+    if (num <= 0n) throw new Error("Operating portfolio requires a positive reference parity price");
+    for (const [address, endowment] of this.endowments) {
+      this.portfolioTargets.set(address, endowment * this.portfolioBp * BigInt(progress) * den /
+        (BP * BigInt(duration) * num));
+    }
+  }
+
+  orderFlow(field, amount) {
+    if (field in this.flows) this.flows[field] += amount;
   }
 
   async transfer(world, from, to, requested, tag) {
@@ -267,31 +376,129 @@ export class OperatingEconomy {
     return received.netScaled / (10n ** 36n);
   }
 
-  async reserve(world, wallet, target) {
+  async setupRoutes(world, artifacts) {
+    if (this.conversionRoute !== "direct") {
+      const wallets = [...this.businesses.map((firm) => firm.wallet), this.citizen, this.midTerm];
+      this.conversionRoutes = await setupConversionRoutes(world, wallets, artifacts);
+    }
+  }
+
+  async routedConversion(wallet, route, trade, unit, outputUnit) {
+    const { side, amount, symbol } = route;
+    const result = await this.conversionRoutes.execute(wallet, route);
+    this.orderFlow(`route_${side}_${result.status}_orders`, 1n);
+    if (result.approvalStalled === "second") this.orderFlow(`route_${side}_approval_stalled_orders`, 1n);
+    if (result.status === "approval_stalled") {
+      this.orderFlow(`${side}_approval_stalled_${unit}`, amount);
+    } else if (result.status === "refused") {
+      this.orderFlow(`${side}_refused_${unit}`, amount);
+    } else {
+      // Allocate the input cost by commodity actually used for final output.
+      const filled = result.nominalPaid * (result.intermediate - result.residual) / result.intermediate;
+      this.orderFlow(`${side}_filled_${unit}`, filled);
+      this.orderFlow(`${side}_partial_${unit}`, result.nominalPaid - filled);
+      this.orderFlow(`${side}_unfilled_${unit}`, amount - result.nominalPaid);
+      this.orderFlow(`${side}_received_${outputUnit}`, result.received);
+      if (side === "buy") this.flows.bought_usdc += filled;
+      else this.flows.sold_usdc += result.received;
+      if (result.residual) {
+        this.conversionCommodity.set(symbol, (this.conversionCommodity.get(symbol) ?? 0n) + result.residual);
+      }
+    }
+    Object.assign(trade, { status: result.status, paid: String(result.paid), received: String(result.received),
+      intermediate: String(result.intermediate), residual: String(result.residual), hashes: result.hashes });
+    if (result.refusal) trade.refusal = result.refusal;
+    if (result.approvalStalled) trade.approval_stalled = result.approvalStalled;
+  }
+
+  async reserve(world, wallet, target, { portfolio = false } = {}) {
+    let buyTarget = target, sellTarget = target;
+    if (portfolio && this.portfolioBp) {
+      this.ordinaryTargets.set(wallet.address, target);
+      const desired = this.portfolioTargets.get(wallet.address) ?? 0n;
+      sellTarget += desired;
+      if (this.portfolioActive) buyTarget += desired;
+    }
     const market = world.netMarket;
     const [buck, cash] = await Promise.all([this.balance(world, wallet), this.balance(world, wallet, world.usdc)]);
-    if (buck >= target && buck <= target * 5n / 4n + 1n) return;
+    if (buck >= buyTarget && buck <= sellTarget * 5n / 4n + 1n) return;
     const quote = await observeNetMarket(world.session, world.buck, world.usdc, market.pool, market.fee);
+    let side, intended, funded, cap;
+    if (buck < buyTarget) {
+      side = "buy";
+      intended = (buyTarget - buck) * quote.price_num / quote.price_den;
+      funded = min(intended, cash - this.protectedCash(wallet, cash));
+      this.orderFlow("buy_cash_limited_usdc", intended - funded);
+      cap = quote.reserve_usdc / 400n;
+    } else {
+      side = "sell";
+      intended = (buck - sellTarget) * 9999n / BP;
+      funded = intended;
+      cap = quote.reserve_buck / 400n;
+    }
+    const [unit, outputUnit] = side === "buy" ? ["usdc", "buck"] : ["buck", "usdc"];
+    let amount = min(funded, cap);
+    const directExpected = (side === "buy" ? netPurchaseExpected : netSaleExpected)(quote, amount);
+    let expected = directExpected, route, trade;
+    if (this.conversionRoutes && amount > 0n) {
+      const candidates = await this.conversionRoutes.quote(side, amount, quote);
+      route = bestConversionRoute(candidates, this.conversionRoute === "best" ? directExpected : 0n);
+      trade = { side, wallet: wallet.key.address, block: String(quote.block_number), intended: String(intended),
+        direct_input: String(amount), direct_expected: String(directExpected),
+        candidates: candidates.map((candidate) => ({ symbol: candidate.symbol, input: String(candidate.amount),
+          expected: String(candidate.expected), direct_expected: String(candidate.directExpected) })),
+        route: route?.symbol ?? (this.conversionRoute === "best" ? "direct" : null) };
+      this.conversionTrades.push(trade);
+      if (route) {
+        amount = route.amount;
+        expected = route.expected;
+        trade.minimum_intermediate = String(route.minimumIntermediate);
+      } else if (this.conversionRoute === "routed") {
+        this.orderFlow(`route_${side}_unquoted_orders`, 1n);
+        expected = 0n;
+      }
+    }
+    const minimum = route?.minimum ?? expected * 99n / 100n;
+    this.orderFlow(`${side}_depth_limited_${unit}`, funded - amount);
+    this.orderFlow(`${side}_intended_${unit}`, intended);
+    if (!minimum) {
+      this.orderFlow(`${side}_unquoted_${unit}`, amount);
+      if (trade) trade.status = "unquoted";
+      return;
+    }
+    this.orderFlow(`${side}_quoted_${unit}`, amount);
+    this.orderFlow(`${side}_quoted_${outputUnit}`, expected);
+    if (trade) trade.minimum = String(minimum);
+    if (route) return this.routedConversion(wallet, route, trade, unit, outputUnit);
+    let filled, result;
     try {
-      if (buck < target) {
-        const amount = min(cash - this.protectedCash(wallet, cash),
-          min(quote.reserve_usdc / 400n, (target - buck) * quote.price_num / quote.price_den));
-        const minOut = netPurchaseExpected(quote, amount) * 99n / 100n;
-        if (minOut > 0n) this.flows.bought_usdc += (await buyBuck(world, market, wallet, amount, { minOut })).paid;
+      if (side === "buy") {
+        result = await buyBuck(world, market, wallet, amount, { minOut: minimum });
+        filled = result.paid;
+        this.flows.bought_usdc += filled;
       } else {
-        const amount = min(quote.reserve_buck / 400n, (buck - target) * 9999n / BP);
-        const minOut = netSaleExpected(quote, amount) * 99n / 100n;
-        if (minOut > 0n) this.flows.sold_usdc += (await sellBuck(world, market, wallet, amount, { minOut })).received;
+        result = await sellBuck(world, market, wallet, amount, { minOut: minimum });
+        filled = result.nominalPaid;
+        this.flows.sold_usdc += result.received;
       }
     } catch (error) {
       // A confirmed market refusal moves no funds. An unknown result requires reconciliation.
       if (!(error instanceof TransactionReverted)) throw error;
+      this.orderFlow(`${side}_refused_${unit}`, amount);
+      if (trade) Object.assign(trade, { status: "refused", hashes: [error.transactionHash] });
+      return;
     }
+    if (trade) Object.assign(trade, { status: filled === amount ? "filled" : "partial", paid: String(filled),
+      received: String(result.received), hashes: [result.transactionHash] });
+    this.orderFlow(`${side}_filled_${unit}`, filled);
+    this.orderFlow(`${side}_unfilled_${unit}`, amount - filled);
+    this.orderFlow(`${side}_received_${outputUnit}`, result.received);
   }
 
   async act(world, day, tick) {
     if (tick) return;
     this.priorFlows = { ...this.flows };
+    if (this.conversionRoutes) this.conversionTrades = [];
     const elapsed = day - this.startDay;
     if (this.incomePolicy) this.adoptionBp = adoptionBp(this.incomePolicy, elapsed);
     await this.admit(world, elapsed);
@@ -301,6 +508,14 @@ export class OperatingEconomy {
       this.flows.external_sales_usdc = this.customers.paid;
     }
     if (!this.fundedCapital && (!this.incomePolicy || !this.citizens)) return;
+    if (this.usdcFlows) {
+      this.priorUsdc = this.usdcFlows.frame();
+      const dollars = BigInt(this.citizens) * BigInt(this.incomePolicy.incomeUsd) * USD *
+        (BP - BigInt(this.adoptionBp)) / (BP * 365n);
+      await this.usdcFlows.act(world, this.businesses.map((firm) => firm.wallet), this.citizen,
+        this.businesses.map((firm) => firm.capitalBp), dollars, elapsed);
+    }
+    await this.markPortfolio(world, elapsed);
     const settlements = this.dailySettlements();
     let wages = 0n;
     for (const [i, firm] of this.businesses.entries()) {
@@ -317,7 +532,7 @@ export class OperatingEconomy {
         const target = this.businessTarget(firm, wage, invoice) + firm.wageArrears + priorSupplierArrears;
         // Falling adoption shrinks buffers while accrued obligations still come due.
         const required = this.incomePolicy ? max(target, firm.wageDue + firm.supplierArrears) : target;
-        await this.reserve(world, firm.wallet, required);
+        await this.reserve(world, firm.wallet, required, { portfolio: true });
       }
       if ((elapsed + 1) % firm.payDays === 0) {
         const paid = await this.transfer(world, firm.wallet, this.citizen, firm.wageDue, "payroll");
@@ -337,16 +552,16 @@ export class OperatingEconomy {
       this.flows.supplier_buck += delivered;
     }
     if (!elapsed && this.reserveCurrency === "BUCK") {
-      await this.reserve(world, this.citizen, this.shortTarget);
-      await this.reserve(world, this.midTerm, this.midTarget);
+      await this.reserve(world, this.citizen, this.shortTarget, { portfolio: true });
+      await this.reserve(world, this.midTerm, this.midTarget, { portfolio: true });
     }
     await this.citizenBudget(world, wages);
     if (this.reserveCurrency === "BUCK") {
-      await this.reserve(world, this.citizen, this.shortTarget);
-      await this.reserve(world, this.midTerm, this.midTarget);
+      await this.reserve(world, this.citizen, this.shortTarget, { portfolio: true });
+      await this.reserve(world, this.midTerm, this.midTarget, { portfolio: true });
     } else {
       for (const wallet of [...this.businesses.map((firm) => firm.wallet), this.citizen, this.midTerm]) {
-        await this.reserve(world, wallet, 0n);
+        await this.reserve(world, wallet, 0n, { portfolio: true });
       }
     }
     if (elapsed % 14 === 0) await this.invest(world);
@@ -456,7 +671,31 @@ export class OperatingEconomy {
       };
     }
     const banked = balances.reduce((sum, wallet) => sum + wallet.usdc, 0n);
-    if (this.wealth !== null || this.convertBp < BP) {
+    if (this.usdcFlows) {
+      const { firms: settlements, ...usdc } = this.usdcFlows.frame();
+      settlements.forEach((settled, i) => Object.assign(cohorts[i], settled));
+      Object.assign(policy, usdc);
+      for (const key of USDC_CUMULATIVE) daily[key] = String(BigInt(usdc[key]) - BigInt(this.priorUsdc[key]));
+      for (const key of USDC_MISSES) daily[key] = usdc[key] - this.priorUsdc[key];
+      if (day !== this.householdSalesDay) {
+        this.householdSalesDay = day;
+        this.householdSalesPrior = this.householdSalesClosing;
+      }
+      this.householdSalesClosing = this.businesses.map((firm) =>
+        world.householdLivingVendors.received(firm.wallet.address));
+      this.householdSalesClosing.forEach((amount, i) => {
+        cohorts[i].household_sales_usdc = String(amount);
+        cohorts[i].daily_flows ??= {};
+        cohorts[i].daily_flows.household_sales_usdc = String(amount - this.householdSalesPrior[i]);
+      });
+      policy.household_sales_usdc = String(this.householdSalesClosing.reduce((sum, amount) => sum + amount, 0n));
+      daily.household_sales_usdc = String(this.householdSalesClosing.reduce((sum, amount, i) =>
+        sum + amount - this.householdSalesPrior[i], 0n));
+    }
+    if (this.portfolioBp) {
+      policy.portfolio_target_buck = String([...this.portfolioTargets.values()].reduce((sum, amount) => sum + amount, 0n));
+    }
+    if (this.wealth !== null || this.convertBp < BP || this.usdcFlows) {
       const protectedCash = wallets.reduce((sum, wallet, i) => sum + this.protectedCash(wallet, balances[i].usdc), 0n);
       Object.assign(policy, {
         protected_usdc: String(protectedCash),
@@ -468,6 +707,12 @@ export class OperatingEconomy {
     }
     return {
       ...policy,
+      ...(this.conversionRoutes ? {
+        conversion_route: this.conversionRoute,
+        conversion_trades: this.conversionTrades,
+        conversion_commodity_balances: Object.fromEntries([...this.conversionCommodity].map(([symbol, amount]) =>
+          [symbol, String(amount)])),
+      } : {}),
       reserve_currency: this.reserveCurrency,
       citizen_mid_reserve_buck_equivalent: String(midReserve),
       citizens: this.citizens,

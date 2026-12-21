@@ -4,6 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from buck_core import TransactionReverted
+from buck_core.net_market_quote import NetMarketQuote
+from alberta_buck.sim import operating_economy
+from alberta_buck.sim.household_calendar import HouseholdLivingVendors
 from alberta_buck.sim.household_policy import population
 from alberta_buck.sim.operating_economy import OperatingEconomy, operating_settings
 from alberta_buck.sim.runrecord import frame_record
@@ -58,6 +62,92 @@ def test_wealth_wallets_reconcile_opening_entrants_and_protected_cash():
 def test_wealth_policy_validates_setting_units(field, value):
     with pytest.raises(ValueError, match=field):
         operating_settings({field: value}, [])
+
+
+def test_portfolio_marks_at_reference_parity_and_freezes_funded_target(monkeypatch):
+    settings = operating_settings(dict(operating_citizens=75, citizen_arrival_rate=365.25,
+                                       operating_arrival_days=1, operating_convert_pct=20,
+                                       operating_portfolio_pct=50, operating_portfolio_days=2,
+                                       operating_conversion_days=2, operating_trade_diagnostics=True), [])
+    economy = OperatingEconomy(settings)
+    economy._fund = lambda *_: None
+    economy._admit(None, 3)
+    assert settings.initial_citizens == 75
+    assert economy.arrived == 1
+    economy.citizen, economy.mid_term = map(lambda address: SimpleNamespace(address=address), ("short", "mid"))
+    economy.firms = ()
+    economy.endowments["short"] = 10_000
+    buck = 0
+    economy._balance = lambda *_: buck
+    quote = NetMarketQuote(7, 1_000_000, 1_000_000, 1_000_000, 1_000_000, 0, 1, 1)
+    monkeypatch.setattr(operating_economy, "observe_net_market", lambda *_: quote)
+    monkeypatch.setattr(operating_economy, "fair_usdc", lambda *_: (2, 1, "fixture"))
+
+    def buy(owner, _pool, amount, minimum, recipient):
+        assert (owner, amount, minimum, recipient) == ("short", 2500, 2468, "short")
+        raise TransactionReverted("buy", "test refusal", {})
+
+    world = SimpleNamespace(chain=None, buck=None, usdc=SimpleNamespace(functions=SimpleNamespace(
+        balanceOf=lambda _: SimpleNamespace(call=lambda: 11_000))),
+        pool_ub=None, fee_ub=None, net_market_ops=SimpleNamespace(buy_exact_input=buy))
+    economy._mark_portfolio(world, 0)
+    assert not economy.portfolio_targets
+    economy._mark_portfolio(world, 1)
+    assert economy.portfolio_targets["short"] == 1250
+    economy._rebalance(world, economy.citizen, 4000)
+    totals = {k: v for k, v in economy.flows.items() if k.startswith("buy_")}
+    assert totals == dict(buy_intended_usdc=5250, buy_cash_limited_usdc=2250, buy_depth_limited_usdc=500,
+                          buy_unquoted_usdc=0, buy_refused_usdc=2500, buy_filled_usdc=0, buy_unfilled_usdc=0,
+                          buy_quoted_buck=2493, buy_quoted_usdc=2500, buy_received_buck=0)
+    buck = 4750
+    economy._mark_portfolio(world, 2)
+    economy._rebalance(world, economy.citizen, 4000)
+    assert not economy.portfolio_active
+    assert economy.portfolio_targets["short"] == 750
+    assert totals == {k: v for k, v in economy.flows.items() if k.startswith("buy_")}
+
+
+def test_direct_payroll_and_household_sales_reconcile_cash_by_day():
+    settings = operating_settings(dict(operating_citizens=10, citizen_arrival_rate=0, operating_wealth_usd=1000,
+                                       operating_income_usd=365, operating_adoption_start_pct=0,
+                                       operating_adoption_end_pct=0, operating_usdc_flows=True), [])
+    economy = OperatingEconomy(settings)
+    addresses = [f"0x{i:040x}" for i in range(1, 7)]
+    wallets = [SimpleNamespace(address=address) for address in addresses]
+    economy.citizen, economy.mid_term, economy.savings, *economy.firms = wallets
+    economy._balance = lambda *_: 0
+    economy._reserve = lambda *_: None
+    balances = dict.fromkeys(addresses, 0)
+    vendors = HouseholdLivingVendors(firm.address for firm in economy.firms)
+
+    def mint(address, amount):
+        balances[address] += amount
+
+    def pay(sender, recipient, amount):
+        assert amount <= balances[sender]
+        balances[sender] -= amount
+        balances[recipient] += amount
+
+    world = SimpleNamespace(
+        chain=SimpleNamespace(send=lambda *args, **kwargs: None), household_living_vendors=vendors,
+        usdc=SimpleNamespace(functions=SimpleNamespace(
+            mint=mint, balanceOf=lambda address: SimpleNamespace(call=lambda: balances[address]))),
+        net_settlement_ops=SimpleNamespace(pay_exact=pay),
+    )
+    economy._fund(world, settings.opening_usdc, "opening")
+    for day, sale in enumerate((10_000_000, 20_000_000)):
+        firm = economy.firms[day].address
+        balances[firm] += sale
+        vendors.record(firm, sale)
+        economy.act(world, None, day, 0, None)
+        frame = economy.frame(world, day)
+        assert economy.frame(world, day) == frame
+        assert int(frame["banked_usdc"]) == settings.opening_usdc + int(frame["household_sales_usdc"])
+        assert int(frame["daily_flows"]["household_sales_usdc"]) == sale
+        assert int(frame["daily_flows"]["payroll_usdc"]) == 10_000_000
+        assert int(frame["daily_flows"]["spending_usdc"]) == 9_000_000
+        assert int(frame["protected_usdc"]) == (day + 1) * 1_000_000
+        assert sum(int(cohort["daily_flows"]["household_sales_usdc"]) for cohort in frame["business_cohorts"]) == sale
 
 
 def test_operating_settings_link_only_opening_debtors_investors_and_retirees():

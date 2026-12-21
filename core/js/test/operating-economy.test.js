@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { encodeEventTopics, parseAbi } from "viem";
 import { installHouseholdOps } from "../src/agents/household-ops.js";
+import { HouseholdLivingVendors } from "../src/agents/household-calendar.js";
 import { OperatingEconomy, operatingSettings } from "../src/agents/operating-economy.js";
 import { operatingFrame } from "./business-settlements.js";
 
@@ -53,6 +54,104 @@ test("wealth policy validates setting units", () => {
   ]) {
     assert.throws(() => operatingSettings({ "scenario.citizen_arrival_rate": 0, [`scenario.${field}`]: value }, {}),
       new RegExp(field));
+  }
+});
+
+test("portfolio marks at reference parity and freezes the funded target", async () => {
+  const settings = operatingSettings({
+    "scenario.operating_citizens": 75, "scenario.citizen_arrival_rate": 365.25,
+    "scenario.operating_arrival_days": 1, "scenario.operating_convert_pct": 20,
+    "scenario.operating_portfolio_pct": 50, "scenario.operating_portfolio_days": 2,
+    "scenario.operating_conversion_days": 2, "scenario.operating_trade_diagnostics": true,
+  }, {});
+  const economy = new OperatingEconomy(settings, 200);
+  economy.fund = async () => {};
+  await economy.admit(null, 3);
+  assert.equal(economy.initialCitizens, 75);
+  assert.equal(economy.arrived, 1);
+  const contract = (n) => ({ address: `0x${String(n).padStart(40, "0")}` });
+  const [buck, usdc, pool, guard, parity, citizen, reserve] = [1, 2, 3, 4, 5, 6, 7].map(contract);
+  economy.citizen = citizen;
+  economy.midTerm = reserve;
+  economy.businesses = [];
+  economy.endowments.set(citizen.address, 10_000n);
+  let held = 0n;
+  const world = {
+    accounting: "net", buck, usdc, machine: { parity },
+    netMarket: { pool, guard, usdc, fee: 0, execute: (_, __, method, [address, amount, minimum, buyer]) => {
+      assert.deepEqual([method, address, amount, minimum, buyer],
+        ["buyExactInput", pool.address, 2500n, 2468n, citizen.address]);
+      return { status: "reverted", transactionHash: "0x01" };
+    } },
+    session: {
+      call: (_, method) => ({ netBalanceOf: held, balanceOf: 11_000n, fresh: true, valueUsdc: 2n * 10n ** 18n })[method],
+      contractAt: () => contract(8),
+      client: {
+        getBlock: () => ({ number: 7n }),
+        readContract: ({ functionName }) => ({
+          token0: buck.address, token1: usdc.address, fee: 0, identity: contract(8).address,
+          isVerified: true, isCarrying: true, slot0: [1n << 96n],
+          liquidity: 1_000_000n, accountBalancesScaled: [1_000_000n, 1_000_000n],
+        })[functionName],
+      },
+    },
+  };
+  await economy.markPortfolio(world, 0);
+  assert.equal(economy.portfolioTargets.size, 0);
+  await economy.markPortfolio(world, 1);
+  assert.equal(economy.portfolioTargets.get(citizen.address), 1250n);
+  await economy.reserve(world, citizen, 4000n, { portfolio: true });
+  const buyTotals = () => Object.fromEntries(Object.entries(economy.flows).filter(([key]) => key.startsWith("buy_")));
+  const totals = buyTotals();
+  assert.deepEqual(totals, { buy_intended_usdc: 5250n, buy_cash_limited_usdc: 2250n, buy_depth_limited_usdc: 500n,
+    buy_unquoted_usdc: 0n, buy_refused_usdc: 2500n, buy_filled_usdc: 0n, buy_unfilled_usdc: 0n,
+    buy_quoted_buck: 2493n, buy_quoted_usdc: 2500n, buy_received_buck: 0n });
+  held = 4750n;
+  await economy.markPortfolio(world, 2);
+  await economy.reserve(world, citizen, 4000n, { portfolio: true });
+  assert.equal(economy.portfolioActive, false);
+  assert.equal(economy.portfolioTargets.get(citizen.address), 750n);
+  assert.deepEqual(buyTotals(), totals);
+});
+
+test("direct payroll and household sales reconcile cash by day", async () => {
+  const settings = operatingSettings({
+    "scenario.operating_citizens": 10, "scenario.citizen_arrival_rate": 0, "scenario.operating_wealth_usd": 1000,
+    "scenario.operating_income_usd": 365, "scenario.operating_adoption_start_pct": 0,
+    "scenario.operating_adoption_end_pct": 0, "scenario.operating_usdc_flows": true,
+  }, {});
+  const economy = new OperatingEconomy(settings, 0);
+  const addresses = Array.from({ length: 6 }, (_, i) => `0x${String(i + 1).padStart(40, "0")}`);
+  const wallets = addresses.map((address) => ({ address, key: address }));
+  [economy.citizen, economy.midTerm, economy.savings] = wallets;
+  economy.businesses.forEach((firm, i) => { firm.wallet = wallets[i + 3]; });
+  economy.reserve = async () => {};
+  const balances = Object.fromEntries(addresses.map((address) => [address, 0n]));
+  const vendors = new HouseholdLivingVendors(addresses.slice(3));
+  const world = {
+    buck: "buck", usdc: "usdc", householdLivingVendors: vendors,
+    fiatIn: (address, amount) => { balances[address] += amount; },
+    session: { call: (token, _, [address]) => token === "usdc" ? balances[address] : 0n },
+    netSettlementOps: { payExact: (sender, recipient, amount) => {
+      assert.ok(amount <= balances[sender]);
+      balances[sender] -= amount;
+      balances[recipient] += amount;
+    } },
+  };
+  await economy.fund(world, economy.opening, "opening");
+  for (const [day, sale] of [10_000_000n, 20_000_000n].entries()) {
+    const firm = economy.businesses[day].wallet.address;
+    balances[firm] += sale;
+    vendors.record(firm, sale);
+    await economy.act(world, day, 0);
+    const frame = await economy.frame(world, day);
+    assert.deepEqual(await economy.frame(world, day), frame);
+    assert.equal(BigInt(frame.banked_usdc), economy.opening + BigInt(frame.household_sales_usdc));
+    assert.equal(BigInt(frame.daily_flows.household_sales_usdc), sale);
+    assert.equal(BigInt(frame.daily_flows.payroll_usdc), 10_000_000n);
+    assert.equal(BigInt(frame.daily_flows.spending_usdc), 9_000_000n);
+    assert.equal(BigInt(frame.protected_usdc), BigInt(day + 1) * 1_000_000n);
+    assert.equal(frame.business_cohorts.reduce((sum, firm) => sum + BigInt(firm.daily_flows.household_sales_usdc), 0n), sale);
   }
 });
 

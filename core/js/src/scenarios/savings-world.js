@@ -290,7 +290,7 @@ export class SavingsWorld {
           const opening = settings.initial_investors + settings.initial_debtors
             + settings.initial_retirees + named + Number(Boolean(this.pop.featured));
           this.operatingEconomy = new OperatingEconomy(this.operatingSettings, opening);
-          await this.operatingEconomy.setup(w);
+          await this.operatingEconomy.setup(w, this.artifacts);
         }
         await this.operatingEconomy.act(w, d, k);
       }
