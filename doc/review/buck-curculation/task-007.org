@@ -58,7 +58,7 @@ a guaranteed 2% annual coupon or immediate principal cancellation.
   redirected from modeled households. Reconcile BANK and outside-sector
   flows and record each use of income once. Do not finance the same
   collateral twice. Release liens against verified loan payoffs.
-- [-] Measure intended, quoted, refused and filled conversions on both
+- [X] Measure intended, quoted, refused and filled conversions on both
   sides. Separate cash shortages from impact limits and stalled approvals.
   Compare direct orders with routed orders sharing the same pool depth.
   Monitor executed BUCK sales, purchases, debt retirement, Jubilee relief,
@@ -233,3 +233,48 @@ No partial trades or operating sales in d-*. Forced routes ended
 with fewer BUCK. The higher-quote rule has no gas adjustment. Keep
 direct as the default. Check shrinking demand before drawing conclusions
 about sales. Four-tick comparisons use direct execution.
+
+On =--arm decline --adoption-days 8= without portfolio buying, the same
+16 closes included real operating sales. Direct sold 424,302 BUCK for
+416,661 USDC, best 424,464 for 418,711 (15 routed fills), and routed
+423,580 for 418,002 (21 routed fills). No refusals. The mean absolute
+errors were 0.579%, 0.609% and 0.599%. These are different resulting
+market paths. The route tests also exercise blocked approvals on each
+leg and refusal after commodity delivery.
+
+* 007.4 · Four ticks, independent stops and initial K
+=build/sim/conversion-007/e-*.jsonl= uses the 007.2 combined arm with
+=--ticks-per-day 4 --days 28=. Each tick samples basket cost after
+market activity. Error is mean absolute distance from one over the
+112 equally spaced samples. Signed error averages one minus cost.
+Growth adds =--citizens-per-year 3653 --debtor-rate 120=. Stop savings
+with =--conversion-days 8=. Day 8 and later preserve existing excess
+up to target but buy only ordinary reserves. Stop entries separately
+with =--citizen-stop-day 8 --household-stop-day 8=. That includes eight
+elapsed days of citizen entries and detailed arrivals on days 0–7.
+The four growth arms use K0 0.50.
+
+| Schedule           | Citizens | Liquid BUCK | Loans refinanced USD | Retired BUCK | K close | Error % | Signed % |
+|--------------------+----------+-------------+----------------------+--------------+---------+---------+----------|
+| Fixed, K0 0.35     |    1,600 |   1,436,927 |            1,448,087 |        4,224 | 0.35558 |   0.268 |    0.196 |
+| Fixed, K0 0.50     |    1,600 |   1,437,993 |            1,916,082 |        8,323 | 0.50473 |   0.272 |    0.158 |
+| Fixed, K0 0.65     |    1,600 |   1,439,831 |            2,219,056 |       36,495 | 0.65414 |   0.290 |    0.119 |
+| Fixed, stop saving |    1,600 |   1,168,518 |            1,981,323 |       15,965 | 0.50290 |   0.278 |    0.061 |
+| Grow both          |    1,870 |   1,619,379 |            2,170,725 |       66,072 | 0.50391 |   0.268 |    0.117 |
+| Stop saving        |    1,870 |   1,317,151 |            2,331,109 |       22,982 | 0.50146 |   0.336 |   -0.016 |
+| Stop arrivals      |    1,680 |   1,507,384 |            2,210,689 |       17,299 | 0.50411 |   0.266 |    0.099 |
+| Stop both          |    1,680 |   1,250,168 |            2,337,763 |       29,269 | 0.50258 |   0.298 |    0.038 |
+
+No overdue wages, BUCK spending misses or K rail hits. Funding checks
+refused one issue at fixed 0.50 and two in stop-arrivals. The larger
+K0 enabled more refinancing, but K stayed near its initial setting.
+With both stops, 5.69M USDC of bank debt remained. This is a test
+of the transition, and does not identify equilibrium after depletion.
+
+** Refinement prompted by the low-stock control
+At 1,000 USDC each, all convertible, no commercial borrowers and one
+tick per day, the first firm missed payroll on day 4 despite 529k USDC
+across firms. Protect each firm's own payroll before portfolio orders.
+Compare zero, one and three days protected, with and without a temporary
+15,000 USDC/day external customer stream. Check overdue wages in both
+currencies and whether BUCK spending was displaced.
