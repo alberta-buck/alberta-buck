@@ -37,3 +37,10 @@ openings, household books, savings, shocks and redemption. After sharing
 the v1 preset, rebuilt the sandbox and repeated the income test with
 the reserve preview and download checks. All 33 focused Node and 21
 Python tests passed. See [[file:task-002.org][002]] for the real pyrevm checks.
+
+* Conversion diagnostics
+[[file:task-007-results.org][007]] matched 32 closes of payroll and household vendor receipts in
+both runtimes and found material price differences. The aggregate
+now also reports opening mortgage, ordinary bank payments, refinancing,
+market purchases and sales and paid living costs where all actual
+statements are available. Missing historic totals remain unavailable.

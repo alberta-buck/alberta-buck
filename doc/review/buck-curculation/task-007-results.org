@@ -324,3 +324,77 @@ positive day because prefunding happened only on day zero. Both
 runtimes now also fund checking and emergency reserves before that
 first positive day of spending. The k-first-positive replay is the
 last row. No credit was created to erase a missed payment.
+
+** Switch off outside customers
+Repeat the funded j-* arms with =--external-budget-usd 450000
+--external-days 30=. The customer pays the same daily amount through
+day 29 and then stops. For each run, every daily field through day 29
+matched its 60-day counterpart except controls, the customer budget
+and its remaining balance. The following window covers days 30–59.
+
+| Wage buffer | First miss | Overdue USDC | Liquid BUCK | BUCK retired | K close | Error % |
+|-------------+------------+--------------+-------------+--------------+---------+---------|
+|       1 day |         31 |    1,152,803 |   1,001,871 |            0 | 0.50926 |   0.836 |
+|      3 days |         51 |      282,552 |     881,260 |          418 | 0.51174 |   0.826 |
+
+Operating citizens kept 10% of each paid USDC wage in checking.
+They spent nothing from this accumulated saving. In the three-day
+case they retained 859,416 USDC over 60 days. Outside customers and
+detailed households brought in 450,000 and 116,002 respectively.
+Thus firms lost 293,414 USDC to net payments even before market trades.
+A wage buffer delays cash exhaustion. The current economy lacks a
+domestic flow back from prior savings and investment into firm revenue.
+This failure can occur in either currency and does not test monetary
+stability in a fully funded economy. Local records are =l-*-stop.jsonl=.
+
+** Clear the last mortgage
+Keep the mature savers and investors and only the nearly paid-off
+borrower. Omit the featured household, commercial loans, new arrivals
+and outside customers. Reproduce the two m-payoff runs as follows.
+
+#+begin_src sh
+mkdir -p build/sim/conversion-check
+for pct in 0 5; do
+    node core/js/bin/savings-circulation.mjs --near-payoff --arm fixed-10 \
+        --days 36 --ticks-per-day 4 --citizens 1600 --wealth-usd 5000 \
+        --convert-pct 25 --senior-liens --usdc-flows --portfolio-pct "$pct" \
+        --portfolio-days 7 --conversion-days 8 --payroll-buffer-days 1 \
+        >"build/sim/conversion-check/m-payoff-$pct.jsonl"
+done
+python3 scripts/summarize-savings-circulation.py --from-day 17 build/sim/conversion-check/m-payoff-*.jsonl
+#+end_src
+
+In both arms, refinancing left less than a cent of the 35,000 USD
+mortgage on day 7. The scheduled bank payment cleared it on day 16.
+Over days 17–35 there were no overdue wages, missed BUCK purchases
+for consumption, further refinancing or BUCK principal retirements.
+The two trade columns show USDC exchanged by operating wallets in
+this window. Principal is the debtor's closing BUCK liability.
+
+| Portfolio % | Paid for BUCK | Received for BUCK | Principal | K close | Error % |
+|-------------+---------------+-------------------+-----------+---------+---------|
+|           0 |       136,808 |           149,773 |   107,182 | 0.51112 |   0.393 |
+|           5 |       113,063 |           125,131 |   107,558 | 0.51288 |   0.494 |
+
+The 18-close n-issue replay of the zero portfolio arm reproduced
+every existing daily field except the requested run length in controls.
+Confirmed issue receipts now split spendable refinancing, investment
+and insurance. By day 7 the borrower had issued 35,430.46 spendable
+BUCK and financed 51,450 BUCK of insurance. [[file:../../../src/lib/BuckFacilities.sol][BuckFacilities]] applies
+ten times the 84 bp annual rate to 612,500 of activated coverage.
+Financed principal includes the premium. The cost to the household
+also depends on any remaining refundable insurance value.
+
+The borrower paid 34,193.58 USDC to buy BUCK and received 35,340.40
+USDC from sales through day 7. The bank received 35,029.64 USDC.
+Using the bank receipt as net market sales would greatly overstate
+selling pressure. On day 17 the borrower issued another 19,355.33
+BUCK to invest. Mortgage payoff ends one source of issuance while
+the existing investment policy remains active. A single borrower and
+19 subsequent closes cannot establish long-run retirement demand.
+
+** Local verification
+Rebuilt with =make nix-sandbox-build=. All ten local Chromium tests
+passed, including the conversion controls. See the local log at
+=build/sim/conversion-007/full-local-browser.log=. The hosted browser
+test was outside this local run.

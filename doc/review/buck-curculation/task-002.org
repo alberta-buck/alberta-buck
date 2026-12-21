@@ -10,13 +10,13 @@ operating capital and receive 5. They also pay 40 in wages and earn
 * Checks
 - [X] Make intra-business invoices balance across funded groups. Record
   obligations, deliveries and arrears separately. Reconcile receipts.
-- [ ] Replace the detailed household's external living-expense settlement
+- [X] Replace the detailed household's external living-expense settlement
   where a modeled vendor receives the money. Preserve the conventional
   comparison and never count a payment twice.
 - [X] Give external customers an explicit finite budget and record cash
   received for delivered sales. Compare zero, partial and disappearing
   sales. Keep residual cash and unmet payroll visible.
-- [ ] Prove conservation in tagged receipts and balances in both agents.
+- [-] Prove conservation in tagged receipts and balances in both agents.
   Stress cash shortages, missed paydays, demurrage and partial delivery.
 
 * Accounting
@@ -77,3 +77,20 @@ All purchases ended on day 13. Sales then stayed at zero for 18 days.
 Most extra receipts stayed in USDC. Sales can support payroll without
 creating equivalent BUCK demand. None of the three cases missed payroll
 or spending through this close. Longer follow-up remains necessary.
+
+* Conversion follow-up
+[[file:task-007-results.org][007]] redirects real household living payments, pairs operating USDC
+wages with citizen purchases and checks the cash sources on every
+close. Matched withdrawals of outside customers exposed a remaining
+gap. USDC savings never return to operating activity.
+
+- [ ] Give existing saver cohorts finite emergency and planned spending
+  targets. Stagger drawdowns on prior savings across cohorts. Measure
+  savings stocks and vendor receipts before adding any borrowing.
+- [ ] Model reinvestment into firms only against an explicit ownership
+  claim or loan and a matching liability. Keep this separate from
+  non-repayable sales revenue. Avoid using the same cash twice.
+- [ ] Repeat the 60-day outside-customer stop with the same opening
+  wallets, income, adoption, portfolio choice and payroll reserve.
+  Track firm-level liquidity, total wages owed and stock of savings
+  beyond the last outside receipt. Include a no-BUCK control.

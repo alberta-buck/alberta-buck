@@ -13,6 +13,13 @@ liens, receipts, trading routes, independent stops, size and K tests.
 The experiments use one historical tape and seed. Preserve both the
 successful and failed settlement cases.
 
+After the last mortgage cleared, the debtor borrowed for investment
+and retired no BUCK over 19 more days. Operating wallets sold slightly
+more than they bought. At lower opening wealth, removing outside
+customers revealed that accumulated USDC savings never return to firms.
+Before a long campaign, test domestic spending from existing savings
+in [[file:task-002.org][002]] and isolate the price difference between engines in [[file:task-004.org][004]].
+
 * Two different starting conditions
 In a conversion, old-currency savings, insured assets, income and
 interest-bearing loans already exist. BUCK use expands over time.
@@ -114,7 +121,7 @@ a guaranteed 2% annual coupon or immediate principal cancellation.
   Compare direct orders with routed orders sharing the same pool depth.
   Monitor executed BUCK sales, purchases, debt retirement, Jubilee relief,
   basket issuance, K and time-weighted basket error by sector.
-- [-] Repeat at four ticks per day, vary K0 and stop conversion and
+- [X] Repeat at four ticks per day, vary K0 and stop conversion and
   arrivals separately. Compare ordinary demand, solvent payroll and
   debt retirement after the opening backlog has run down. Keep the
   controller unchanged during these comparisons.

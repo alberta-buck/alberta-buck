@@ -202,6 +202,8 @@ async function run() {
   const fundingSelector = toFunctionSelector("InsufficientMintFunding()");
   const creditSelector = toFunctionSelector("CreditExceeded()");
   let fundingRefusals = 0, creditRefusals = 0;
+  const eventOffsets = new Map();
+  let refinanceIssue = 0n, investmentIssue = 0n, premiums = 0n;
   for (let day = 0; day < days; day++) {
     const frame = await world.step(null, { sampleBasket: true });
     const { operating_economy: op, households, sv, market_diagnostics: market } = frame;
@@ -278,6 +280,16 @@ async function run() {
     // separate from sale proceeds and includes financed insurance.
     for (const m of debtors) {
       assert.equal(m.mortgage0 + m.externalInterest - m.externalPaid, m.mortgage, m.member);
+      const events = m.refinanceMachine.events;
+      for (const event of events.slice(eventOffsets.get(m) ?? 0)) {
+        if (event.status !== "confirmed" || event.operation !== "issue") continue;
+        const { spendable, premium, principal } = event.amounts;
+        assert.equal(BigInt(spendable) + BigInt(premium), BigInt(principal), m.member);
+        if (event.kind === "invest") investmentIssue += BigInt(spendable);
+        else refinanceIssue += BigInt(spendable);
+        premiums += BigInt(premium);
+      }
+      eventOffsets.set(m, events.length);
     }
     const total = (value) => Number(world.pop.members.reduce((sum, m) => sum + value(m), 0n)) / 1e6;
     const samples = frame.basket_samples.map((v) => scaled(v, "tick BVIB", 1e18));
@@ -323,6 +335,9 @@ async function run() {
       debtor_monthly_payment_usd: debtorsTotal((m) => m.payment),
       debtor_interest_usd: debtorsTotal((m) => m.externalInterest),
       debtor_refinanced_usdc: debtorsTotal((m) => m.calendarMachine.refinanced),
+      debtor_refinance_issued_buck: Number(refinanceIssue) / 1e6,
+      debtor_investment_issued_buck: Number(investmentIssue) / 1e6,
+      debtor_premium_issued_buck: Number(premiums) / 1e6,
       debtor_retired_buck: debtorsTotal((m) => m.unwound),
       debtor_relief_buck: debtors.some((m) => m.ledger.at(-1).jub == null) ? null : debtorsTotal((m) => m.ledger.at(-1).jub),
       debtor_mortgage_opening_usd: debtorsTotal((member) => member.mortgage0),

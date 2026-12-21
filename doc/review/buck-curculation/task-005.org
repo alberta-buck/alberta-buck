@@ -11,7 +11,7 @@
   unmet spending, arrears and time at the K rails.
 - [X] Independently vary arrivals and adoption. Compare 5%, 10% and 25%
   participation at common reserve days. Test shrinking adoption.
-- [ ] Stop arrivals and outside sales separately. Reject balance sheets
+- [X] Stop arrivals and outside sales separately. Reject balance sheets
   with unexplained funds, monitor wage stress and distinguish permanent
   demand from a one-off opening conversion.
 
@@ -127,3 +127,8 @@ household messages. The latter include decisions to reassess funding
 after terms change. Checks of the first 16 closes at fixed 10% and
 rapid found refinance refusals in that counter. Whole-world parity
 and long-horizon reconciliation remain open.
+
+* Conversion stops
+[[file:task-007-results.org][007]] separated arrival, portfolio and outside-customer cutoffs.
+Closing K alone missed unpaid wages above a million USDC when
+outside sales stopped. Retain these as stress controls.

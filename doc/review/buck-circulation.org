@@ -13,8 +13,11 @@ Compare both before interpreting equilibrium K.
 - [-] [[file:buck-curculation/task-002.org][002 · Payroll, supplier settlement and funded sales]]
 - [-] [[file:buck-curculation/task-003.org][003 · Mature opening balances and gradual adoption]]
 - [-] [[file:buck-curculation/task-004.org][004 · Wallet diagnostics and Python / JavaScript agreement]]
-- [-] [[file:buck-curculation/task-005.org][005 · Matched short runs measuring K and purchasing power]]
-- [-] [[file:buck-curculation/task-007.org][007 · Conversion of an existing USDC economy]]
+- [X] [[file:buck-curculation/task-005.org][005 · Matched short runs measuring K and purchasing power]]
+- [X] [[file:buck-curculation/task-007.org][007 · Conversion of an existing USDC economy]]
+
+Next, test how prior savings return to businesses in 002 and isolate
+the price divergence between engines in 004. See [[file:buck-curculation/task-007-results.org][007 measurements]].
 
 * After qualification
 - [ ] [[file:buck-curculation/task-006.org][006 · Pinned five-year campaigns and dashboard comparison]]
