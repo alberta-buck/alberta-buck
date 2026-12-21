@@ -8,7 +8,7 @@ const POPULATION_FIELDS = [
 const SETTINGS_FIELDS = [
   "scenario.seed", "scenario.ticks_per_day", "scenario.community",
   "scenario.citizens_per_household", "scenario.citizen_arrival_rate",
-  "scenario.operating_citizens", "scenario.operating_wealth_usd", "scenario.operating_convert_pct",
+  "scenario.operating_payroll_buffer_days", "scenario.operating_citizens", "scenario.operating_wealth_usd", "scenario.operating_convert_pct",
   "scenario.operating_arrival_days", "scenario.operating_usdc_flows", "scenario.senior_liens", "scenario.business_borrowers",
   "scenario.operating_portfolio_pct", "scenario.operating_portfolio_days", "scenario.operating_conversion_days",
   "scenario.operating_conversion_route", "scenario.operating_trade_diagnostics",
@@ -50,7 +50,7 @@ const OPERATING_FLOWS = [
 ];
 const OPERATING_FIELDS = [
   "protected_usdc", "convertible_usdc", "citizen_checking_usdc", "citizen_emergency_usdc", "business_usdc",
-  "portfolio_target_buck", "payroll_arrears_usdc", "spending_arrears_usdc", "spending_gap_usdc",
+  "payroll_buffer_usdc", "payroll_buffer_gap_usdc", "portfolio_target_buck", "payroll_arrears_usdc", "spending_arrears_usdc", "spending_gap_usdc",
   ...OPERATING_FLOWS, "external_budget_usdc", "external_remaining_usdc", "banked_usdc", "liquid_operating_buck", "pending_savings_buck",
   "basket_receipts", "citizens", "initial_citizens", "arrived_citizens", "businesses",
   "operating_income_usd", "adoption_bp", "annual_payroll_buck", "business_target_buck", "liquid_target_buck",

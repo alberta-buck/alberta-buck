@@ -51,6 +51,8 @@ test("wealth policy validates setting units", () => {
   for (const [field, value] of [
     ["operating_wealth_usd", 0], ["operating_wealth_usd", 2.5],
     ["operating_convert_pct", -1], ["operating_convert_pct", 100.01], ["operating_convert_pct", "0.125"],
+    ["operating_payroll_buffer_days", -1], ["operating_payroll_buffer_days", 365.01],
+    ["operating_payroll_buffer_days", "0.5"], ["operating_payroll_buffer_days", true],
   ]) {
     assert.throws(() => operatingSettings({ "scenario.citizen_arrival_rate": 0, [`scenario.${field}`]: value }, {}),
       new RegExp(field));
@@ -152,6 +154,127 @@ test("direct payroll and household sales reconcile cash by day", async () => {
     assert.equal(BigInt(frame.daily_flows.spending_usdc), 9_000_000n);
     assert.equal(BigInt(frame.protected_usdc), BigInt(day + 1) * 1_000_000n);
     assert.equal(frame.business_cohorts.reduce((sum, firm) => sum + BigInt(firm.daily_flows.household_sales_usdc), 0n), sale);
+  }
+});
+
+test("citizen reserves are funded before spending opens on a zero-adoption ramp", async () => {
+  for (const [start, firstSpendingDay] of [[0, 2], [1, 0]]) {
+    const settings = operatingSettings({ "scenario.operating_citizens": 10, "scenario.citizen_arrival_rate": 0,
+      "scenario.operating_income_usd": 365, "scenario.operating_adoption_start_pct": start,
+      "scenario.operating_adoption_end_pct": 1, "scenario.operating_adoption_days": 200 }, {});
+    const economy = new OperatingEconomy(settings, 0);
+    const accounts = ["short", "mid", "savings", "small", "medium", "large"];
+    const wallets = accounts.map((address) => ({ address }));
+    [economy.citizen, economy.midTerm, economy.savings] = wallets;
+    economy.businesses.forEach((firm, i) => { firm.wallet = wallets[i + 3]; });
+    const balances = Object.fromEntries(accounts.map((address) => [address, 0n]));
+    const trace = [];
+    economy.balance = async (_, wallet) => balances[wallet.address];
+    economy.reserve = async (_, wallet, target) => {
+      if (wallet !== economy.citizen && wallet !== economy.midTerm) return;
+      trace.push(wallet.address);
+      if (balances[wallet.address] < target) balances[wallet.address] = target;
+    };
+    economy.transfer = async (_, from, to, requested, tag) => {
+      if (tag === "spending") trace.push(tag);
+      const delivered = balances[from.address] < requested ? balances[from.address] : requested;
+      balances[from.address] -= delivered;
+      balances[to.address] += delivered;
+      return delivered;
+    };
+
+    for (let day = 0; day <= firstSpendingDay + 1; day++) {
+      trace.length = 0;
+      const spent = economy.flows.spending_buck;
+      await economy.act(null, day, 0);
+      assert.equal(economy.dailySpending > 0n, day >= firstSpendingDay);
+      const prefill = day === 0 || day === firstSpendingDay ? ["short", "mid"] : [];
+      assert.deepEqual(trace, [...prefill, "spending", "spending", "spending", "short", "mid"]);
+      assert.equal(economy.flows.spending_buck - spent, economy.dailySpending);
+      assert.equal(economy.flows.spending_gap_buck, 0n);
+    }
+  }
+});
+
+test("firm conversion protects the larger cash floor and exactly allocated payroll buffer", async () => {
+  const knobs = { "scenario.operating_citizens": 1, "scenario.citizen_arrival_rate": 0,
+    "scenario.operating_income_usd": 1, "scenario.operating_adoption_start_pct": 10,
+    "scenario.operating_adoption_end_pct": 50, "scenario.operating_adoption_days": 1,
+    "scenario.operating_convert_pct": 50, "scenario.operating_portfolio_pct": 5 };
+  const contract = (i) => ({ address: `0x${String(i).padStart(40, "0")}` });
+  const wallets = Array.from({ length: 6 }, (_, i) => contract(i + 1));
+  const [citizen, mid, savings, small, medium, large] = wallets;
+  const [buck, usdc, pool, guard, registry] = [7, 8, 9, 10, 11].map(contract);
+  const setup = (flows, days) => {
+    const settings = operatingSettings({ ...knobs, "scenario.operating_usdc_flows": flows,
+      "scenario.operating_payroll_buffer_days": days }, {});
+    const economy = new OperatingEconomy(settings, 0);
+    Object.assign(economy, { citizen, midTerm: mid, savings });
+    economy.businesses.forEach((firm, i) => { firm.wallet = wallets[i + 3]; });
+    economy.reserve = async () => {};
+    economy.markPortfolio = async () => {};
+    for (const [wallet, opening] of [[citizen, 1000n], [small, 3000n], [medium, 6000n]]) {
+      economy.endowments.set(wallet.address, opening);
+    }
+    return economy;
+  };
+  const economy = setup(true, 2);
+  const balances = Object.fromEntries(wallets.map((wallet, i) => [wallet.address, [1000n, 0n, 0n, 5000n, 8000n, 100n][i]]));
+  const buys = [];
+  const world = {
+    accounting: "net", buck, usdc, householdLivingVendors: new HouseholdLivingVendors([small, medium, large].map((w) => w.address)),
+    netMarket: { pool, guard, usdc, fee: 0, execute: (_, __, method, [address, amount, _minimum, buyer]) => {
+      assert.deepEqual([method, address], ["buyExactInput", pool.address]);
+      buys.push([buyer, amount]);
+      return { status: "reverted", transactionHash: "0x01" };
+    } },
+    session: {
+      call: (token, _, [address]) => token === usdc ? balances[address] : 0n,
+      contractAt: () => registry,
+      client: {
+        getBlock: () => ({ number: 7n }),
+        readContract: ({ functionName }) => ({
+          token0: buck.address, token1: usdc.address, fee: 0, identity: registry.address,
+          isVerified: true, isCarrying: true, slot0: [1n << 96n], liquidity: 4_000_000n,
+          accountBalancesScaled: [1_000_000n, 1_000_000n],
+        })[functionName],
+      },
+    },
+    netSettlementOps: { payExact: (sender, recipient, amount) => {
+      assert.ok(amount <= balances[sender]);
+      balances[sender] -= amount;
+      balances[recipient] += amount;
+    } },
+  };
+  await economy.act(world, 0, 0);
+  const day0 = await economy.frame(world, 0);
+  assert.equal(day0.payroll_usdc, "2235");
+  assert.deepEqual(day0.business_cohorts.map((firm) => firm.payroll_due_usdc), ["1314", "821", "330"]);
+  assert.equal(day0.payroll_buffer_usdc, "5160");
+  assert.equal(day0.payroll_buffer_gap_usdc, "621");
+  assert.equal(day0.protected_usdc, "6621");
+  assert.equal(economy.protectedCash(small, balances[small.address]), 2628n);
+  assert.equal(economy.protectedCash(medium, balances[medium.address]), 3000n);
+  assert.equal(economy.protectedCash(large, balances[large.address]), 269n);
+
+  economy.portfolioActive = true;
+  for (const firm of [small, medium, large]) {
+    economy.portfolioTargets.set(firm.address, 9000n);
+    await OperatingEconomy.prototype.reserve.call(economy, world, firm, 0n, { portfolio: true });
+  }
+  assert.deepEqual(buys, [[small.address, 2130n], [medium.address, 4849n]]);
+  await economy.act(world, 1, 0);
+  const day1 = await economy.frame(world, 1);
+  assert.equal(day1.payroll_buffer_usdc, "2882");
+  assert.equal(day1.payroll_buffer_gap_usdc, "334");
+  for (const [flows, days, expected] of [[true, 0, "2235"], [false, 2, undefined]]) {
+    const baseline = setup(flows, days);
+    for (const [i, wallet] of wallets.entries()) balances[wallet.address] = [1000n, 0n, 0n, 5000n, 8000n, 100n][i];
+    await baseline.act(world, 0, 0);
+    const frame = await baseline.frame(world, 0);
+    assert.equal(frame.payroll_usdc, expected);
+    assert.equal(frame.payroll_buffer_usdc, undefined);
+    assert.equal(baseline.protectedCash(small, balances[small.address]), 1500n);
   }
 });
 

@@ -16,6 +16,7 @@ const arms = {
   "fixed-10": { start: 10, end: 10, adoptionDays: 0 },
   "fixed-25": { start: 25, end: 25, adoptionDays: 0 },
   slow: { start: 2, end: 10, adoptionDays: 730 },
+  launch: { start: 0, end: 10, adoptionDays: 90 },
   rapid: { start: 2, end: 10, adoptionDays: 90 },
   decline: { start: 10, end: 2, adoptionDays: 90 },
 };
@@ -27,7 +28,7 @@ const { values: args } = parseArgs({
     "usdc-flows": { type: "boolean" },
     "senior-liens": { type: "boolean" },
     ...Object.fromEntries(["citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct",
-      "portfolio-days", "conversion-days", "business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
+      "portfolio-days", "conversion-days", "payroll-buffer-days", "business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
       .map((key) => [key, { type: "string" }])),
     arm: { type: "string" },
     days: { type: "string" },
@@ -45,6 +46,7 @@ if (args.help) {
   console.log("--no-featured omits the sandbox custom borrower to match the Python mature roster.");
   console.log("--route direct|routed|best selects market execution. Default is direct.");
   console.log("--citizens overrides opening headcount. --citizen-stop-day caps elapsed days of entries. --household-stop-day ends detailed arrivals.");
+  console.log("--payroll-buffer-days 0–365 protects each firm’s upcoming USDC wages before market purchases.");
   console.log("--usdc-flows settles complementary USDC payroll and consumption. --portfolio-pct 0–100 adds a separate BUCK reserve.");
   console.log("--portfolio-days sets the ramp, --conversion-days ends new portfolio buys. Omit stops for unlimited duration.");
   console.log("--business-borrowers 0–10000 adds one commercial cohort. --senior-liens reserves existing mortgage claims.");
@@ -116,6 +118,7 @@ async function run() {
     "scenario.operating_trade_diagnostics": true,
     "scenario.operating_conversion_route": args.route ?? "direct",
     "scenario.operating_usdc_flows": Boolean(args["usdc-flows"]),
+    "scenario.operating_payroll_buffer_days": integerOption("payroll-buffer-days", 0, 365, 0),
     "scenario.business_borrowers": businesses,
     "scenario.senior_liens": Boolean(args["senior-liens"]),
     "scenario.prices": "history",
@@ -325,8 +328,9 @@ async function run() {
       household_errors: households.errors, household_exits: households.exited,
     };
     if (day === 0) {
-      for (const field of ["pool_usdc", "pool_buck", "supply", "price", "bvib", "annual_payroll_buck",
-        "liquid_target_buck", ...(convert ? ["liquid_operating_buck", "bought_usdc"] : []), "payroll_accrual_buck"]) {
+      const funded = expectedAdoption && convert ? ["liquid_operating_buck", "bought_usdc"] : [];
+      const adopted = expectedAdoption ? ["annual_payroll_buck", "liquid_target_buck", "payroll_accrual_buck"] : [];
+      for (const field of ["pool_usdc", "pool_buck", "supply", "price", "bvib", ...funded, ...adopted]) {
         assert.ok(row[field] > 0, `day 0: no funded exposure for ${field}`);
       }
     }

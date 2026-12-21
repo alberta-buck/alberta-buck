@@ -116,6 +116,7 @@ test("USDC balance sheet controls start a conversion world and clear in legacy m
   await field("Opening community").selectOption("mature");
   assert.equal(await field("Opening wealth per citizen (USDC)").inputValue(), "5000");
   assert.equal(await field("Opening cash available to convert (%)").inputValue(), "25");
+  assert.equal(await field("USDC payroll reserve (days)").inputValue(), "1");
   assert.equal(await field("BUCK portfolio target (%)").inputValue(), "5");
   assert.equal(await field("Portfolio conversion ramp (days)").inputValue(), "30");
   await field("Opening commercial borrowers").fill("3");
@@ -134,7 +135,7 @@ test("USDC balance sheet controls start a conversion world and clear in legacy m
     null, { timeout: WORLD_MS });
   const { frame, sets } = await page.evaluate(() => ({ frame: globalThis.savings.rows[1].operatingEconomy, sets: globalThis.savings.sets }));
   const expected = {
-    "scenario.operating_wealth_usd": 5000, "scenario.operating_convert_pct": 25,
+    "scenario.operating_payroll_buffer_days": 1, "scenario.operating_wealth_usd": 5000, "scenario.operating_convert_pct": 25,
     "scenario.operating_portfolio_pct": 5, "scenario.operating_portfolio_days": 30,
     "scenario.operating_usdc_flows": true, "scenario.senior_liens": true, "scenario.operating_trade_diagnostics": true,
     "scenario.operating_citizens": 40, "scenario.business_borrowers": 3, "scenario.operating_conversion_days": 2,
@@ -146,6 +147,7 @@ test("USDC balance sheet controls start a conversion world and clear in legacy m
   assert.equal(frame.opening_usdc, "200000000000");
   assert.equal(frame.citizens, 40);
   assert.ok(BigInt(frame.payroll_usdc) > 0n);
+  assert.equal(BigInt(frame.payroll_buffer_usdc), BigInt(frame.daily_flows.payroll_due_usdc));
   assert.ok(BigInt(frame.household_sales_usdc) > 0n);
   assert.equal(BigInt(frame.payroll_due_usdc), BigInt(frame.payroll_usdc) + BigInt(frame.payroll_arrears_usdc));
   const operating = page.getByRole("region", { name: "Citizen and business economy" });

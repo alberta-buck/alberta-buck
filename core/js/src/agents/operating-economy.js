@@ -108,6 +108,7 @@ export function operatingSettings(sets, population) {
   }
   const usdcFlows = usdcSetting === true || usdcSetting === "true";
   if (usdcFlows && !policy) throw new Error("scenario.operating_usdc_flows requires scenario.operating_income_usd");
+  const payrollBufferDays = optionalWhole(sets, "operating_payroll_buffer_days", 0, 365) ?? 0;
   if (!perHousehold && !annualMicros && initialCitizens === null) return null;
   const startDay = Number(sets["scenario.operating_start_day"] ?? 0);
   if (!Number.isSafeInteger(startDay) || startDay < 0) {
@@ -120,7 +121,7 @@ export function operatingSettings(sets, population) {
   const farm = farmSetting === true || farmSetting === "true";
   const settings = { perHousehold, annualMicros, reserveCurrency, startDay, farm, wealthUsd, convertBp,
     portfolioBp, portfolioDays, conversionDays, arrivalDays, initialCitizens,
-    tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute };
+    tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -173,6 +174,8 @@ export class OperatingEconomy {
     this.ordinaryTargets = new Map();
     this.usdcFlows = settings.usdcFlows ? new OperatingUsdcFlows() : null;
     this.priorUsdc = this.usdcFlows?.frame();
+    this.payrollBufferDays = this.usdcFlows ? BigInt(settings.payrollBufferDays ?? 0) : 0n;
+    this.payrollBuffers = new Map();
     this.householdSalesDay = null;
     this.householdSalesClosing = this.householdSalesPrior = BUSINESSES.map(() => 0n);
     this.incomePolicy = settings.incomePolicy;
@@ -303,7 +306,8 @@ export class OperatingEconomy {
   protectedCash(wallet, cash) {
     const endowment = this.endowments.get(wallet.address) ?? 0n;
     const earned = this.usdcFlows && wallet === this.citizen ? this.usdcFlows.reservedCash : 0n;
-    return min(cash, endowment - endowment * this.convertBp / BP + earned);
+    const protectedOpening = endowment - endowment * this.convertBp / BP + earned;
+    return min(cash, max(protectedOpening, this.payrollBuffers.get(wallet.address) ?? 0n));
   }
 
   async admit(world, day) {
@@ -514,6 +518,17 @@ export class OperatingEconomy {
         (BP - BigInt(this.adoptionBp)) / (BP * 365n);
       await this.usdcFlows.act(world, this.businesses.map((firm) => firm.wallet), this.citizen,
         this.businesses.map((firm) => firm.capitalBp), dollars, elapsed);
+      if (this.payrollBufferDays) {
+        const { firms } = this.usdcFlows.frame();
+        let remaining = dollars;
+        for (const [i, firm] of this.businesses.entries()) {
+          // The last firm receives the payroll allocator's rounding remainder.
+          const dailyWage = i === firms.length - 1 ? remaining : dollars * firm.capitalBp / BUSINESS_BP;
+          remaining -= dailyWage;
+          this.payrollBuffers.set(firm.wallet.address,
+            BigInt(firms[i].payroll_arrears_usdc) + dailyWage * this.payrollBufferDays);
+        }
+      }
     }
     await this.markPortfolio(world, elapsed);
     const settlements = this.dailySettlements();
@@ -551,7 +566,7 @@ export class OperatingEconomy {
       vendor.supplierReceived += delivered;
       this.flows.supplier_buck += delivered;
     }
-    if (!elapsed && this.reserveCurrency === "BUCK") {
+    if (this.reserveCurrency === "BUCK" && (!elapsed || (!this.flows.planned_spending_buck && this.dailySpending > 0n))) {
       await this.reserve(world, this.citizen, this.shortTarget, { portfolio: true });
       await this.reserve(world, this.midTerm, this.midTarget, { portfolio: true });
     }
@@ -694,6 +709,11 @@ export class OperatingEconomy {
     }
     if (this.portfolioBp) {
       policy.portfolio_target_buck = String([...this.portfolioTargets.values()].reduce((sum, amount) => sum + amount, 0n));
+    }
+    if (this.payrollBufferDays) {
+      const desired = this.businesses.map((firm) => this.payrollBuffers.get(firm.wallet.address) ?? 0n);
+      policy.payroll_buffer_usdc = String(desired.reduce((sum, amount) => sum + amount, 0n));
+      policy.payroll_buffer_gap_usdc = String(desired.reduce((sum, amount, i) => sum + max(0n, amount - firms[i].usdc), 0n));
     }
     if (this.wealth !== null || this.convertBp < BP || this.usdcFlows) {
       const protectedCash = wallets.reduce((sum, wallet, i) => sum + this.protectedCash(wallet, balances[i].usdc), 0n);

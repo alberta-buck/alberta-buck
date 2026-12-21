@@ -58,6 +58,8 @@ def test_wealth_wallets_reconcile_opening_entrants_and_protected_cash():
 @pytest.mark.parametrize(("field", "value"), [
     ("operating_wealth_usd", 0), ("operating_wealth_usd", 2.5),
     ("operating_convert_pct", -1), ("operating_convert_pct", 100.01), ("operating_convert_pct", "0.125"),
+    ("operating_payroll_buffer_days", -1), ("operating_payroll_buffer_days", 365.01),
+    ("operating_payroll_buffer_days", "0.5"), ("operating_payroll_buffer_days", True),
 ])
 def test_wealth_policy_validates_setting_units(field, value):
     with pytest.raises(ValueError, match=field):
@@ -148,6 +150,110 @@ def test_direct_payroll_and_household_sales_reconcile_cash_by_day():
         assert int(frame["daily_flows"]["spending_usdc"]) == 9_000_000
         assert int(frame["protected_usdc"]) == (day + 1) * 1_000_000
         assert sum(int(cohort["daily_flows"]["household_sales_usdc"]) for cohort in frame["business_cohorts"]) == sale
+
+
+@pytest.mark.parametrize(("start", "first_spending_day"), [(0, 2), (1, 0)])
+def test_citizen_reserves_are_funded_before_spending_opens(start, first_spending_day):
+    settings = operating_settings(dict(operating_citizens=10, citizen_arrival_rate=0, operating_income_usd=365,
+                                       operating_adoption_start_pct=start, operating_adoption_end_pct=1,
+                                       operating_adoption_days=200), [])
+    economy = OperatingEconomy(settings)
+    economy.citizen, economy.mid_term, economy.savings = "short", "mid", "savings"
+    economy.firms = ("small", "medium", "large")
+    balances = dict.fromkeys((economy.citizen, economy.mid_term, economy.savings, *economy.firms), 0)
+    trace = []
+
+    def reserve(_, wallet, target, *, portfolio=False):
+        if wallet in (economy.citizen, economy.mid_term):
+            trace.append(wallet)
+            balances[wallet] = max(balances[wallet], target)
+
+    def transfer(_, sender, recipient, requested, tag):
+        if tag == "spending":
+            trace.append(tag)
+        delivered = min(balances[sender], requested)
+        balances[sender] -= delivered
+        balances[recipient] += delivered
+        return delivered
+
+    economy._balance = lambda _, wallet: balances[wallet]
+    economy._reserve = reserve
+    economy._transfer = transfer
+    for day in range(first_spending_day + 2):
+        trace.clear()
+        spent = economy.flows["spending_buck"]
+        economy.act(None, None, day, 0, None)
+        assert (economy.daily_spending > 0) == (day >= first_spending_day)
+        prefill = ["short", "mid"] if day in (0, first_spending_day) else []
+        assert trace == [*prefill, "spending", "spending", "spending", "short", "mid"]
+        assert economy.flows["spending_buck"] - spent == economy.daily_spending
+        assert economy.flows["spending_gap_buck"] == 0
+
+
+def test_firm_conversion_protects_larger_cash_floor_and_exactly_allocated_payroll_buffer(monkeypatch):
+    knobs = dict(operating_citizens=1, citizen_arrival_rate=0, operating_income_usd=1,
+                 operating_adoption_start_pct=10, operating_adoption_end_pct=50, operating_adoption_days=1,
+                 operating_convert_pct=50, operating_portfolio_pct=5)
+    wallets = [SimpleNamespace(address=f"0x{i:040x}") for i in range(1, 7)]
+    citizen, mid, savings, small, medium, large = wallets
+
+    def setup(flows, days):
+        settings = operating_settings(dict(knobs, operating_usdc_flows=flows, operating_payroll_buffer_days=days), [])
+        economy = OperatingEconomy(settings)
+        economy.citizen, economy.mid_term, economy.savings, *economy.firms = wallets
+        economy._balance = lambda *_: 0
+        economy._reserve = lambda *_, **__: None
+        economy._mark_portfolio = lambda *_: None
+        economy.endowments.update((wallet.address, amount) for wallet, amount in ((citizen, 1000), (small, 3000), (medium, 6000)))
+        return economy
+
+    economy = setup(True, 2)
+    opening = {wallet.address: amount for wallet, amount in zip(wallets, (1000, 0, 0, 5000, 8000, 100), strict=True)}
+    cash = opening.copy()
+    buys = []
+
+    def pay(sender, recipient, amount):
+        assert amount <= cash[sender]
+        cash[sender] -= amount
+        cash[recipient] += amount
+
+    def buy(owner, _pool, amount, _minimum, recipient):
+        assert owner == recipient
+        buys.append((owner, amount))
+        raise TransactionReverted("buy", "test refusal", {})
+
+    quote = NetMarketQuote(7, 4_000_000, 4_000_000, 4_000_000, 4_000_000, 0, 1, 1)
+    monkeypatch.setattr(operating_economy, "observe_net_market", lambda *_: quote)
+    world = SimpleNamespace(chain=None, buck=None, pool_ub=None, fee_ub=None,
+                            usdc=SimpleNamespace(functions=SimpleNamespace(
+                                balanceOf=lambda address: SimpleNamespace(call=lambda: cash[address]))),
+                            net_market_ops=SimpleNamespace(buy_exact_input=buy),
+                            net_settlement_ops=SimpleNamespace(pay_exact=pay),
+                            household_living_vendors=HouseholdLivingVendors(w.address for w in (small, medium, large)))
+
+    economy.act(world, None, 0, 0, None)
+    day0 = economy.frame(world, 0)
+    assert day0["payroll_usdc"] == "2235"
+    assert [firm["payroll_due_usdc"] for firm in day0["business_cohorts"]] == ["1314", "821", "330"]
+    assert (day0["payroll_buffer_usdc"], day0["payroll_buffer_gap_usdc"], day0["protected_usdc"]) == ("5160", "621", "6621")
+    assert [economy._protected_cash(w, cash[w.address]) for w in (small, medium, large)] == [2628, 3000, 269]
+
+    economy.portfolio_active = True
+    for firm in (small, medium, large):
+        economy.portfolio_targets[firm.address] = 9000
+        OperatingEconomy._reserve(economy, world, firm, 0, portfolio=True)
+    assert buys == [(small.address, 2130), (medium.address, 4849)]
+    economy.act(world, None, 1, 0, None)
+    day1 = economy.frame(world, 1)
+    assert (day1["payroll_buffer_usdc"], day1["payroll_buffer_gap_usdc"]) == ("2882", "334")
+    for flows, days, expected in ((True, 0, "2235"), (False, 2, None)):
+        baseline = setup(flows, days)
+        cash.update(opening)
+        baseline.act(world, None, 0, 0, None)
+        frame = baseline.frame(world, 0)
+        assert frame.get("payroll_usdc") == expected
+        assert "payroll_buffer_usdc" not in frame
+        assert baseline._protected_cash(small, cash[small.address]) == 1500
 
 
 def test_operating_settings_link_only_opening_debtors_investors_and_retirees():

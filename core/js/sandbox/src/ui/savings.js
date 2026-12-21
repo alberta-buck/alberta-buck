@@ -251,6 +251,7 @@ export function mountSavings(ctx) {
   const capitalSettings = [
     balanceSetting("scenario.operating_wealth_usd", "Opening wealth per citizen (USDC)", 1, Number.MAX_SAFE_INTEGER, 1, 5000),
     balanceSetting("scenario.operating_convert_pct", "Opening cash available to convert (%)", 0, 100, .01, 25),
+    balanceSetting("scenario.operating_payroll_buffer_days", "USDC payroll reserve (days)", 0, 365, 1, 1),
     balanceSetting("scenario.operating_citizens", "Opening citizens override", 1, 10000000, 1),
   ];
   const portfolioSettings = [
@@ -272,7 +273,7 @@ export function mountSavings(ctx) {
   const businessBorrowerOptions = h("div", { hidden: true }, h("div", { class: "row" }, businessBorrowers.field,
     h("p", { class: "hint" }, "Commercial borrowers share a secured owner account separate from operating firms.")));
   const balanceOptions = h("div", { hidden: true },
-    h("p", { class: "hint" }, "Per-citizen wealth funds checking, emergency savings and firms. The conversion limit protects their remaining opening cash. Payroll outside BUCK settles in USDC, and detailed households pay firms for living expenses. Outstanding bank mortgages reduce the collateral available for BUCK issuance."),
+    h("p", { class: "hint" }, "Per-citizen wealth funds checking, emergency savings and firms. The conversion limit protects their remaining opening cash. Firms can also reserve enough USDC for upcoming wages before buying BUCK. Payroll outside BUCK settles in USDC, and detailed households pay firms for living expenses. Outstanding bank mortgages reduce the collateral available for BUCK issuance."),
     h("div", { class: "row" }, capitalSettings.map(({ field }) => field)),
     h("p", { class: "hint" }, "The portfolio target sets intended BUCK holdings independently of the share of bills paid in BUCK. Blank cutoffs allow conversion and arrivals to continue. Zero stops them at opening."),
     h("div", { class: "row" }, portfolioSettings.map(({ field }) => field), priceField("Conversion route", conversionRoute)),
@@ -1389,6 +1390,8 @@ export function mountSavings(ctx) {
       ["Citizen checking", "citizen_checking_usdc", "USDC"],
       ["Citizen emergency savings", "citizen_emergency_usdc", "USDC"],
       ["Business cash", "business_usdc", "USDC"],
+      ["Payroll reserve target", "payroll_buffer_usdc", "USDC"],
+      ["Payroll reserve shortfall", "payroll_buffer_gap_usdc", "USDC"],
       ["Protected cash", "protected_usdc", "USDC"],
       ["Cash available for conversion", "convertible_usdc", "USDC"],
       ["BUCK portfolio target", "portfolio_target_buck", "BUCK"],

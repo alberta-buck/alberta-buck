@@ -80,6 +80,7 @@ class OperatingSettings:
     trade_diagnostics: bool = False
     usdc_flows: bool = False
     conversion_route: str = "direct"
+    payroll_buffer_days: int = 0
 
 
 @dataclass
@@ -172,6 +173,7 @@ def operating_settings(settings, populations):
     usdc_flows = usdc_flows is True or usdc_flows == "true"
     if usdc_flows and income_policy is None:
         raise ValueError("scenario.operating_usdc_flows requires scenario.operating_income_usd")
+    payroll_buffer_days = _optional_whole(settings, "operating_payroll_buffer_days", 0, 365) or 0
     if not per_household and not annual_micros and initial_citizens is None:
         return None
     if int(settings.get("day_step", 1)) != 1:
@@ -204,7 +206,7 @@ def operating_settings(settings, populations):
     return OperatingSettings(opening, annual_micros, capital, start_day, reserve,
                              farm is True or farm == "true", income_policy, wealth, convert_bp,
                              portfolio_bp, portfolio_days, conversion_days, arrival_days,
-                             diagnostics is True or diagnostics == "true", usdc_flows, conversion_route)
+                             diagnostics is True or diagnostics == "true", usdc_flows, conversion_route, payroll_buffer_days)
 
 
 class OperatingEconomy(Agent):
@@ -232,6 +234,8 @@ class OperatingEconomy(Agent):
         self.ordinary_targets = {}
         self.usdc_flows = OperatingUsdcFlows() if settings.usdc_flows else None
         self.prior_usdc = self.usdc_flows.frame() if self.usdc_flows else None
+        self.payroll_buffer_days = settings.payroll_buffer_days if self.usdc_flows else 0
+        self.payroll_buffers = {}
         self.household_sales_day = None
         self.household_sales_closing = self.household_sales_prior = (0,) * len(BUSINESSES)
         self.flows = dict(entrant_usdc=0, bought_usdc=0, sold_usdc=0, payroll_buck=0, spending_buck=0,
@@ -341,7 +345,8 @@ class OperatingEconomy(Agent):
     def _protected_cash(self, wallet, cash):
         endowment = self.endowments.get(wallet.address, 0)
         earned = self.usdc_flows.reserved_cash if self.usdc_flows and wallet == self.citizen else 0
-        return min(cash, endowment - endowment * self.settings.convert_bp // BP + earned)
+        protected_opening = endowment - endowment * self.settings.convert_bp // BP + earned
+        return min(cash, max(protected_opening, self.payroll_buffers.get(wallet.address, 0)))
 
     def _admit(self, d, day):
         # Cumulative schedule in integer microcitizens per 365.25-day year.
@@ -579,6 +584,14 @@ class OperatingEconomy(Agent):
             dollar_payroll = self.citizens * policy.income_usd * USD * (BP - self.adoption_bp) // (BP * 365)
             self.usdc_flows.act(d, self.firms, self.citizen, [share for _, share, *_ in BUSINESSES],
                                 dollar_payroll, elapsed)
+            if self.payroll_buffer_days:
+                settlements = self.usdc_flows.frame()["firms"]
+                remaining = dollar_payroll
+                for i, (firm, (_, share, *_), settlement) in enumerate(zip(self.firms, BUSINESSES, settlements, strict=True)):
+                    # The last firm receives the payroll allocator's rounding remainder.
+                    daily_wage = remaining if i == len(settlements) - 1 else dollar_payroll * share // BUSINESS_BP
+                    remaining -= daily_wage
+                    self.payroll_buffers[firm.address] = int(settlement["payroll_arrears_usdc"]) + daily_wage * self.payroll_buffer_days
         self._mark_portfolio(d, elapsed)
         settlements = self._daily_settlements()
         wages = 0
@@ -615,7 +628,8 @@ class OperatingEconomy(Agent):
             self.business_settlements[vendor_index].supplier_received_buck += delivered
             self.flows["supplier_buck"] += delivered
         spending = self.daily_spending
-        if elapsed == 0 and self.settings.reserve_currency == "BUCK":
+        if (self.settings.reserve_currency == "BUCK"
+                and (elapsed == 0 or (not self.flows["planned_spending_buck"] and spending > 0))):
             self._rebalance(d, self.citizen, spending * self.short_days)
             self._rebalance(d, self.mid_term, spending * self.mid_days)
         self._citizen_budget(d, spending, wages)
@@ -743,6 +757,10 @@ class OperatingEconomy(Agent):
             daily["household_sales_usdc"] = str(sum(self.household_sales_closing) - sum(self.household_sales_prior))
         if self.settings.portfolio_bp:
             targets["portfolio_target_buck"] = str(sum(self.portfolio_targets.values()))
+        if self.payroll_buffer_days:
+            desired = [self.payroll_buffers.get(firm.address, 0) for firm in self.firms]
+            targets.update(payroll_buffer_usdc=str(sum(desired)), payroll_buffer_gap_usdc=str(sum(
+                max(0, amount - cash) for amount, cash in zip(desired, firm_cash, strict=True))))
         if self.settings.wealth_usd is not None or self.settings.convert_bp < BP or self.usdc_flows:
             protected = sum(self._protected_cash(wallet, cash) for wallet, cash in zip(
                 wallets, (short_cash, mid_cash, savings_cash, *firm_cash), strict=True))
