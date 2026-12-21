@@ -209,3 +209,15 @@ def test_digest_decomposes_supply_and_summarises_households_from_recorded_frames
     text = digest.render("v", d)
     assert "supply +18 BUCK = basket lien +12 + household principal +6 + other +0" in text
     assert "held: BUCK/USDC pool 40 -> 39; TOKEN/BUCK pools 30 -> 39; basket 0 -> 3; everyone else 30 -> 37" in text
+
+
+def test_summary_preserves_complete_actual_household_totals():
+    members = [dict(member=str(i), role="debtor", active=True, basket=0,
+                    statement=dict(buck=dict(opening_mortgage=value, refinance="12"),
+                                   mortgage=dict(refinance="0")))
+               for i, value in enumerate(("123", "456"))]
+    summary = household_summary(members)
+    assert summary["opening_mortgage"] == 579 and summary["refinance"] == 24
+    assert "market_sales" not in summary
+    members[0]["statement"] = None
+    assert "refinance" not in household_summary(members)

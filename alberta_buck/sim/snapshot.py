@@ -73,6 +73,11 @@ def household_summary(states):
                                    "external_interest", "hypo_interest", "external_paid", "hypo_paid",
                                    "arrears", "hypo_arrears", "basket_receipts")
     out                         = {k: sum(a.get(k, 0) for a in active) for k in fields}
+    # Preserve missing statement data in legacy or partially marked archives.
+    books = [(a.get("statement") or {}).get("buck") or {} for a in active]
+    for field in ("opening_mortgage", "refinance", "normal_bank_paid", "market_buys", "market_sales", "living_paid"):
+        if books and all(book.get(field) is not None for book in books):
+            out[field] = sum(int(book[field]) for book in books)
     out.update(investors=sum(a["role"] == "investor" for a in active),
                exited=sum(bool(a.get("exited")) for a in active),
                withdrawn_usd=sum(a.get("withdrawn_usd", 0) for a in active))

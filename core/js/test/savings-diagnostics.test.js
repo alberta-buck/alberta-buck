@@ -182,3 +182,21 @@ test("conversion reports retain cash, routed approvals and order amounts without
   assert.equal(book.daily_flows.household_sales_usdc, "3000000");
   assert.ok(!JSON.stringify(report).includes("secret"));
 });
+
+test("loan summaries convert micro-units once and leave absent archive fields unavailable", () => {
+  const rows = [
+    row({ day: 0, households: { mortgage: "1200000" } }),
+    row({ day: 1, households: { mortgage: "800000", opening_mortgage: "1200000", refinance: "350000",
+      normal_bank_paid: "50000", market_buys: "80000", market_sales: "370000", living_paid: "300000",
+      unwound: "12345" } }),
+  ];
+  const [old, current] = savingsDiagnostics({ rows }).daily.map((entry) => entry.household);
+  assert.equal(old.refinance, null);
+  assert.equal(current.opening_mortgage, 1.2);
+  assert.equal(current.refinance, .35);
+  assert.equal(current.normal_bank_paid, .05);
+  assert.equal(current.market_sales, .37);
+  assert.equal(current.market_buys, .08);
+  assert.equal(current.living_paid, .3);
+  assert.equal(current.unwound, .012345);
+});

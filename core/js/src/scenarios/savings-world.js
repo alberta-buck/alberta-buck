@@ -525,6 +525,13 @@ export class SavingsWorld {
                          basket_mark: String(big(r.basketMark)), basket_roi: r.basketRoi ?? null });
       }
     }
+    // Mirror household_summary. A missing statement must not appear as zero debt.
+    const books = members.filter((m) => m.ledger?.length).map((m) => m.ledger.at(-1).statement?.buck);
+    for (const key of ["opening_mortgage", "refinance", "normal_bank_paid", "market_buys", "market_sales", "living_paid"]) {
+      if (books.length && books.every((book) => book?.[key] != null)) {
+        out[key] = books.reduce((sum, book) => sum + BigInt(book[key]), 0n);
+      }
+    }
     const aggregate = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, String(v)]));
     const roles = (role) => members.filter((m) => m.p.role === role && m.ledger?.length).length;
     Object.assign(aggregate, { active, exited, errors, scheduled: members.length,

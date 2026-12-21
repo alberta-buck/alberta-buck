@@ -134,3 +134,15 @@ test("secured business cohort and independent end to detailed arrivals", async (
   assert.deepEqual(arrivalsStep(s, 41404, "test", 1, 5, .8, .9, p), []);
   assert.deepEqual(s.intensity, past);
 });
+
+test("only complete actual statements contribute mortgage and market totals", () => {
+  const members = ["123", "456"].map((value) => ({ p: { role: "debtor" },
+    ledger: [{ statement: { buck: { opening_mortgage: value, refinance: "12" }, mortgage: { refinance: "0" } } }] }));
+  const sim = Object.assign(Object.create(SavingsWorld.prototype), { pop: { members } });
+  const { households } = sim.households();
+  assert.equal(households.opening_mortgage, "579");
+  assert.equal(households.refinance, "24");
+  assert.ok(!("market_sales" in households));
+  members[0].ledger[0].statement = null;
+  assert.ok(!("refinance" in sim.households().households));
+});

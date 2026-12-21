@@ -25,6 +25,7 @@ const SETTINGS_FIELDS = [
 ];
 const HOUSEHOLD_FIELDS = [
   "active", "scheduled", "exited", "errors", "debtors", "savers", "investors",
+  "opening_mortgage", "refinance", "normal_bank_paid", "market_buys", "market_sales", "living_paid", "unwound",
   "drawn", "mortgage", "external_paid", "external_interest", "invested_usd",
   "basket_at_risk", "basket_mark", "basket_mtm",
   "investor_wallet_buck", "investor_basket_count", "investor_wait_count",
@@ -141,6 +142,8 @@ const UNITS = {
   "borrower.markedDebtUsd": "USD",
   "borrower.deltaMarkedDebtUsd": "USD",
   "household.drawn": "BUCK",
+  "household.unwound": "BUCK",
+  "household.{opening_mortgage,refinance,normal_bank_paid,market_buys,market_sales,living_paid}": "USD",
   "household.{mortgage,external_paid,external_interest,invested_usd}": "USD",
   "household.{basket_at_risk,basket_mark,basket_mtm}": "BUCK",
   "household.investor_wallet_buck": "BUCK base units (6 decimals)",

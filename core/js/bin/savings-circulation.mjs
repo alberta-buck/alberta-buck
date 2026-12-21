@@ -24,6 +24,7 @@ const usage = `node core/js/bin/savings-circulation.mjs --arm ${Object.keys(arms
 const { values: args } = parseArgs({
   options: {
     route: { type: "string" },
+    "near-payoff": { type: "boolean" },
     "no-featured": { type: "boolean" },
     "usdc-flows": { type: "boolean" },
     "senior-liens": { type: "boolean" },
@@ -43,6 +44,7 @@ const { values: args } = parseArgs({
 });
 if (args.help) {
   console.log(usage);
+  console.log("--near-payoff retains only the nearly-paid cohort of opening borrowers. Requires --citizens.");
   console.log("--no-featured omits the sandbox custom borrower to match the Python mature roster.");
   console.log("--route direct|routed|best selects market execution. Default is direct.");
   console.log("--citizens overrides opening headcount. --citizen-stop-day caps elapsed days of entries. --household-stop-day ends detailed arrivals.");
@@ -84,6 +86,10 @@ async function run() {
   const householdStop = optionalDay("household-stop-day");
   const conversionDays = optionalDay("conversion-days");
   const citizens = args.citizens && integerOption("citizens", 0, 10_000_000);
+  const nearPayoff = args["near-payoff"];
+  if (nearPayoff && (!citizens || businesses)) {
+    throw new Error("--near-payoff requires --citizens and no commercial cohort");
+  }
   const debtorRate = integerOption("debtor-rate", 0, 1000, 0);
   if (args["wealth-usd"] && args["capital-usd"]) throw new Error("Specify only one source of opening funds");
   const wealth = args["wealth-usd"] && integerOption("wealth-usd", 0, 1_000_000);
@@ -126,7 +132,7 @@ async function run() {
     "scenario.ticks_per_day": ticks,
     ...(wealth && { "scenario.operating_wealth_usd": wealth }),
     "scenario.operating_convert_pct": convert,
-    "scenario.borrower": args["no-featured"] ? "" : "custom",
+    "scenario.borrower": args["no-featured"] || nearPayoff ? "" : "custom",
     "scenario.citizens_per_household": citizensPerHousehold,
     "scenario.citizen_arrival_rate": citizenRate,
     "scenario.operating_farm": true,
@@ -147,6 +153,10 @@ async function run() {
     "machine.sleeve_warmup_days": 60,
   });
   const rosterKey = "agents.HouseholdPopulationAgent.opening_members";
+  if (nearPayoff) {
+    sets[rosterKey] = sets[rosterKey].filter((m) => m.role !== "debtor" || m.id === "nearly-paid");
+    assert.equal(sets[rosterKey].filter((m) => m.role === "debtor").length, 1);
+  }
   if (debtorMultiplier !== 1) {
     sets[rosterKey] = sets[rosterKey].map((member) => {
       if (member.role !== "debtor" || member.id === "business-owners") return member;
@@ -211,7 +221,7 @@ async function run() {
     assert.equal(op.arrived_citizens, arrivals);
     assert.equal(BigInt(op.entrant_usdc), BigInt(op.opening_usdc) * BigInt(arrivals) / BigInt(openingCitizens));
     assert.equal(op.opening_usdc, String((wealth ? BigInt(openingCitizens) * BigInt(wealth) : BigInt(capitalUsd)) * 1_000_000n), `day ${day}: unexpected operating capital`);
-    if (!debtorRate) assert.equal(households?.scheduled, 9 + Number(businesses > 0) + Number(!args["no-featured"]), `day ${day}: unexpected household roster`);
+    if (!debtorRate) assert.equal(households?.scheduled, sets[rosterKey].length + Number(Boolean(world.pop.openingDebtor)), `day ${day}: unexpected household roster`);
     assert.equal(op.reserve_currency, "BUCK");
     // A quoted issue can fail the live funding or credit checks. Preserve
     // each revert in the journal and reject any other transaction mismatch.

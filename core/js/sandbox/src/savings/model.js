@@ -136,7 +136,9 @@ export function row(f) {
     borrower: f.borrower ? { mortgage: bk(f.borrower.mortgage), baseline: bk(f.borrower.baseline),
       buckPrincipal: bk(f.borrower.buck_principal), paid: bk(f.borrower.mortgage_paid),
       error: f.borrower.error, stale: f.borrower.stale, statement: f.borrower.statement } : null,
-    households: hh ? { ...hh, ...Object.fromEntries([
+    households: hh ? { ...hh, ...Object.fromEntries(
+      ["opening_mortgage", "refinance", "normal_bank_paid", "market_buys", "market_sales", "living_paid"]
+        .filter((key) => hh[key] != null).map((key) => [key, bk(hh[key])])), ...Object.fromEntries([
       "nw", "hypo", "mortgage", "hypo_mortgage", "cash", "hypo_cash", "drawn", "basket", "basket_mark",
       "basket_at_risk", "basket_mtm",
       "invested_usd", "issued_invest", "pending_usd", "unwound", "external_interest", "hypo_interest",
