@@ -14,15 +14,24 @@ function allocate(amount, shares) {
   });
 }
 
-/** Complementary payroll and consumer purchases funded by existing USDC. */
+/** Complementary payroll, consumer purchases and home improvements funded by existing USDC. */
 export class OperatingUsdcFlows {
+  #improvementPct;
+  #improvements = 0n;
   #firms = [];
   #terms;
   #day;
   #active = false;
   #pending;
 
-  get reservedCash() { return total(this.#firms, "payroll") - total(this.#firms, "spending"); }
+  constructor(improvementPct = 0) {
+    if (!Number.isInteger(improvementPct) || improvementPct < 0 || improvementPct > 100) {
+      throw new Error("USDC home improvement percentage must be a whole number from 0 to 100");
+    }
+    this.#improvementPct = BigInt(improvementPct);
+  }
+
+  get reservedCash() { return total(this.#firms, "payroll") - total(this.#firms, "spending") - this.#improvements; }
 
   async act(world, firms, citizen, shares, payrollDue, elapsed) {
     if (this.#active) throw new Error("USDC settlement is already active");
@@ -36,14 +45,23 @@ export class OperatingUsdcFlows {
     if (this.#terms !== undefined && this.#terms !== terms) throw new Error("USDC settlement wallets or shares changed");
     if (!this.#terms) {
       this.#terms = terms;
-      this.#firms = firms.map(() => ({ due: 0n, payroll: 0n, spendingDue: 0n, spending: 0n, payrollMisses: 0, spendingMisses: 0 }));
+      this.#firms = firms.map(() => ({
+        due: 0n, payroll: 0n, spendingDue: 0n, spending: 0n, payrollMisses: 0, spendingMisses: 0, improvements: 0n,
+      }));
     }
     if (this.#day && (elapsed < this.#day.elapsed || (elapsed === this.#day.elapsed && payrollDue !== this.#day.payrollDue)
         || (elapsed > this.#day.elapsed && this.#day.phase !== "complete"))) {
       throw new Error("USDC settlement day changed before completion or moved backwards");
     }
     if (this.#day?.elapsed !== elapsed) {
-      this.#day = { elapsed, payrollDue, phase: "payroll", nextFirm: 0 };
+      let improvementBudget = 0n;
+      if (this.#improvementPct && elapsed > 0 && elapsed % 30 === 0) {
+        // Earmark only earnings retained before today's payroll.
+        const priorPayroll = total(this.#firms, "payroll");
+        const retained = priorPayroll - spendingShare(priorPayroll);
+        improvementBudget = retained * this.#improvementPct / 100n - this.#improvements;
+      }
+      this.#day = { elapsed, payrollDue, improvementBudget, phase: "payroll", nextFirm: 0 };
       allocate(payrollDue, shares).forEach((amount, i) => { this.#firms[i].due += amount; });
     }
     this.#active = true;
@@ -62,12 +80,29 @@ export class OperatingUsdcFlows {
         day.nextFirm = 0;
       }
       if (day.phase === "spending") {
-        const payroll = total(this.#firms, "payroll"), saved = payroll - spendingShare(payroll);
+        const payroll = total(this.#firms, "payroll"), saved = payroll - spendingShare(payroll) - this.#improvements;
         for (; day.nextFirm < firms.length; day.nextFirm++) {
           const i = day.nextFirm, firm = this.#firms[i], due = firm.spendingDue - firm.spending;
           const paid = await this.#pay(world, citizen, firms[i], due, saved);
           firm.spending += paid;
           if (paid < due) firm.spendingMisses++;
+        }
+        if (day.improvementBudget > 0n) {
+          // Set aside unpaid regular bills and all savings outside this month's budget.
+          day.improvementReserve = this.reservedCash - day.improvementBudget;
+          day.improvementsDue = allocate(day.improvementBudget, shares);
+          day.phase = "improvements";
+          day.nextFirm = 0;
+        } else {
+          day.phase = "complete";
+        }
+      }
+      if (day.phase === "improvements") {
+        for (; day.nextFirm < firms.length; day.nextFirm++) {
+          const i = day.nextFirm;
+          const paid = await this.#pay(world, citizen, firms[i], day.improvementsDue[i], day.improvementReserve);
+          this.#firms[i].improvements += paid;
+          this.#improvements += paid;
         }
         day.phase = "complete";
       }
@@ -114,11 +149,13 @@ export class OperatingUsdcFlows {
       payroll_due_usdc: String(payrollDue), payroll_usdc: String(payroll), payroll_arrears_usdc: String(payrollDue - payroll),
       payroll_misses: count(this.#firms, "payrollMisses"), planned_spending_usdc: String(planned), spending_usdc: String(spending),
       spending_arrears_usdc: String(total(this.#firms, "spendingDue") - spending), spending_gap_usdc: String(planned - spending),
-      spending_misses: count(this.#firms, "spendingMisses"), saved_usdc: String(payroll - spendingShare(payroll)),
+      spending_misses: count(this.#firms, "spendingMisses"), saved_usdc: String(payroll - spendingShare(payroll) - this.#improvements),
+      ...(this.#improvementPct ? { improvements_usdc: String(this.#improvements) } : {}),
       firms: this.#firms.map((firm) => ({
         payroll_due_usdc: String(firm.due), payroll_usdc: String(firm.payroll), payroll_arrears_usdc: String(firm.due - firm.payroll),
         payroll_misses: firm.payrollMisses, spending_usdc: String(firm.spending),
         spending_arrears_usdc: String(firm.spendingDue - firm.spending), spending_misses: firm.spendingMisses,
+        ...(this.#improvementPct ? { improvements_usdc: String(firm.improvements) } : {}),
       })),
     };
   }

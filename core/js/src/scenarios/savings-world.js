@@ -25,6 +25,7 @@ import { readHouseholdWallet, actOnHouseholdWallet } from "./savings-household-w
 import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
 import { OperatingEconomy, operatingSettings } from "../agents/operating-economy.js";
+import { LegacyPropertyOwner, operatingOwnerReservePct } from "../agents/operating-owner.js";
 
 const E6 = 10n ** 6n;
 const E18 = 10n ** 18n;
@@ -218,6 +219,10 @@ export class SavingsWorld {
       else this.settings[m[1]] = v;
     }
     this.operatingSettings = operatingSettings(sets, this.population);
+    this.ownerReservePct = operatingOwnerReservePct(sets);
+    if (this.ownerReservePct && !this.operatingSettings?.matureOpening) {
+      throw new Error("A property owner retirement reserve requires a funded mature opening");
+    }
     this.enrolled = new Map();
   }
 
@@ -269,9 +274,13 @@ export class SavingsWorld {
     ];
     for (const a of this.cast) if (a.setup) await a.setup(w);
     this.operatingEconomy = null;
+    this.propertyOwner = null;
     if (this.operatingSettings?.matureOpening) {
       await this.setupOperatingEconomy();
-      await this.operatingEconomy.setupMatureOpening(w);
+      const { settlement } = await this.operatingEconomy.setupMatureOpening(w);
+      if (this.ownerReservePct && settlement.issuer) {
+        this.propertyOwner = new LegacyPropertyOwner(settlement, this.ownerReservePct);
+      }
     }
     this.frames = [];
     this.holdBasis = null;
@@ -299,6 +308,7 @@ export class SavingsWorld {
       if (!k && this.operatingSettings && d >= this.operatingSettings.startDay) {
         if (!this.operatingEconomy) await this.setupOperatingEconomy();
         await this.operatingEconomy.act(w, d, k);
+        if (this.propertyOwner && d > 0) await this.propertyOwner.step(w, d);
       }
       fills.push(...rebalanceFills(w, d, k));
       if (sampleBasket) basketSamples.push(String(await w.bvib()));
@@ -370,6 +380,13 @@ export class SavingsWorld {
       }
     } catch { /* Diagnostics are optional when a market read fails. */ }
     if (this.operatingEconomy) frame.operating_economy = await this.operatingEconomy.frame(w, day);
+    if (this.propertyOwner) {
+      // Publish daily balances and flows without proxy addresses or receipt internals.
+      const owner = this.propertyOwner.snapshot();
+      frame.operating_economy.property_owner = Object.fromEntries(Object.entries(owner)
+        .filter(([key]) => /_(usdc|buck|scaled)$/.test(key) || ["reserve_pct", "status"].includes(key))
+        .map(([key, value]) => [key, typeof value === "bigint" ? String(value) : value]));
+    }
     if (w.protectedCore) {
       const [custody, [coreDebt, overlayDebt], cash, target] = await Promise.all([
         w.protectedCore(), s.call(b, "protectedCoreDebts"), s.call(w.buck, "netBalanceOf", [b.address]),

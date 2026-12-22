@@ -1,0 +1,13 @@
+{
+  "improvement_pct": 50,
+  "opening_balances": [600, 400, 50],
+  "business_shares": [3, 2],
+  "days": [
+    {"day": 0, "payroll": 101, "balances": [594, 395, 61], "saved": 11, "ordinary_spending": 90, "improvements": [0, 0]},
+    {"day": 29, "payroll": 100, "balances": [588, 391, 71], "saved": 21, "ordinary_spending": 180, "improvements": [0, 0]},
+    {"day": 30, "payroll": 100, "balances": [588, 391, 71], "saved": 21, "ordinary_spending": 270, "improvements": [6, 4], "pending_after_citizen_payment": 3},
+    {"day": 31, "payroll": 100, "balances": [582, 387, 81], "saved": 31, "ordinary_spending": 360, "improvements": [6, 4]},
+    {"day": 60, "payroll": 0, "balances": [642, 387, 21], "saved": 29, "ordinary_spending": 360, "improvements": [8, 4], "prior_cash_draw": 58},
+    {"day": 90, "payroll": 100, "balances": [637, 374, 39], "saved": 39, "ordinary_spending": 441, "ordinary_arrears": 9, "improvements": [8, 4], "prior_cash_draw": 1}
+  ]
+}

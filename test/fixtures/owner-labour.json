@@ -1,0 +1,65 @@
+{
+  "inputs": {
+    "cash_usdc": "10000000",
+    "reserve_usdc": "6000000",
+    "materials_usdc": "4000000",
+    "forgone_wages_usdc": "6000000",
+    "added_value_usdc": "20000000",
+    "eligible_before_usdc": "100000000",
+    "principal_buck": "80000000",
+    "usd_per_buck": "1000000",
+    "k_bp": 7500,
+    "premium_bp": 200
+  },
+  "cases": [
+    {
+      "name": "delayed insurer acceptance preserves the gain without allowing new issuance",
+      "overrides": {"accepted_bp": 0},
+      "expected": {
+        "affordable": true, "remaining_cash_usdc": "6000000", "net_worth_delta_usdc": "10000000",
+        "added_credit_buck": "0", "premium_buck": "0", "spendable_buck": "0"
+      }
+    },
+    {
+      "name": "new value first covers existing credit shortfall",
+      "overrides": {},
+      "expected": {
+        "affordable": true, "remaining_cash_usdc": "6000000", "net_worth_delta_usdc": "10000000",
+        "added_credit_buck": "10000000", "premium_buck": "400000", "spendable_buck": "9600000"
+      }
+    },
+    {
+      "name": "previously available capacity belongs to the baseline",
+      "overrides": {"principal_buck": "70000000"},
+      "expected": {
+        "affordable": true, "remaining_cash_usdc": "6000000", "net_worth_delta_usdc": "10000000",
+        "added_credit_buck": "15000000", "premium_buck": "400000", "spendable_buck": "14600000"
+      }
+    },
+    {
+      "name": "future credit does not cover today's up-front cost",
+      "overrides": {"cash_usdc": "2000000"},
+      "expected": {
+        "affordable": false, "remaining_cash_usdc": "-2000000", "net_worth_delta_usdc": "10000000",
+        "added_credit_buck": "10000000", "premium_buck": "400000", "spendable_buck": "0"
+      }
+    },
+    {
+      "name": "zero approved value still incurs the cost and opportunity cost",
+      "overrides": {"added_value_usdc": "0"},
+      "expected": {
+        "affordable": true, "remaining_cash_usdc": "6000000", "net_worth_delta_usdc": "-10000000",
+        "added_credit_buck": "0", "premium_buck": "0", "spendable_buck": "0"
+      }
+    },
+    {
+      "name": "capacity rounds down and premium rounds up in micro-BUCK",
+      "overrides": {"eligible_before_usdc": "0", "principal_buck": "0", "added_value_usdc": "11",
+                    "usd_per_buck": "3000000", "k_bp": 5000, "premium_bp": 1},
+      "expected": {
+        "affordable": true, "remaining_cash_usdc": "6000000", "net_worth_delta_usdc": "-9999989",
+        "added_credit_buck": "1", "premium_buck": "1", "spendable_buck": "0"
+      }
+    }
+  ]
+}

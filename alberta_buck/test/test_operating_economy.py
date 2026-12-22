@@ -31,6 +31,22 @@ def test_disabling_mature_opening_keeps_existing_python_settings(disabled):
     assert operating_settings({**settings, "operating_mature_opening": disabled}, []) == operating_settings(settings, [])
 
 
+def test_owner_reserve_requires_mature_opening():
+    with pytest.raises(ValueError, match=r"operating_owner_reserve_pct requires scenario\.operating_mature_opening"):
+        operating_settings({"operating_owner_reserve_pct": 50}, [])
+
+
+@pytest.mark.parametrize("value", [-1, 101, "0.5", True])
+def test_home_improvement_requires_whole_percentage(value):
+    with pytest.raises(ValueError, match=r"operating_improvement_pct must be a whole number from 0 to 100"):
+        operating_settings({"operating_improvement_pct": value}, [])
+
+
+def test_home_improvement_requires_usdc_flows():
+    with pytest.raises(ValueError, match=r"operating_improvement_pct requires scenario\.operating_usdc_flows"):
+        operating_settings({"operating_improvement_pct": 50}, [])
+
+
 def test_wealth_wallets_reconcile_opening_entrants_and_protected_cash():
     households = population(dict(initial_debtors=75, initial_investors=0, initial_retirees=0))
     settings = operating_settings(dict(citizens_per_household=1, citizen_arrival_rate=5478.75,
@@ -127,10 +143,12 @@ def test_portfolio_marks_at_reference_parity_and_freezes_funded_target(monkeypat
     assert totals == {k: v for k, v in economy.flows.items() if k.startswith("buy_")}
 
 
-def test_direct_payroll_and_household_sales_reconcile_cash_by_day():
+@pytest.mark.parametrize("improvement_pct", [0, 50])
+def test_direct_payroll_and_household_sales_reconcile_cash_by_day(improvement_pct):
     settings = operating_settings(dict(operating_citizens=10, citizen_arrival_rate=0, operating_wealth_usd=1000,
                                        operating_income_usd=365, operating_adoption_start_pct=0,
-                                       operating_adoption_end_pct=0, operating_usdc_flows=True), [])
+                                       operating_adoption_end_pct=0, operating_usdc_flows=True,
+                                       operating_improvement_pct=improvement_pct), [])
     economy = OperatingEconomy(settings)
     addresses = [f"0x{i:040x}" for i in range(1, 7)]
     wallets = [SimpleNamespace(address=address) for address in addresses]
@@ -155,10 +173,13 @@ def test_direct_payroll_and_household_sales_reconcile_cash_by_day():
         net_settlement_ops=SimpleNamespace(pay_exact=pay),
     )
     economy._fund(world, settings.opening_usdc, "opening")
-    for day, sale in enumerate((10_000_000, 20_000_000)):
-        firm = economy.firms[day].address
-        balances[firm] += sale
-        vendors.record(firm, sale)
+    sales = {0: 10_000_000, 1: 20_000_000}
+    for day in range(32 if improvement_pct else 2):
+        sale = sales.get(day, 0)
+        if sale:
+            firm = economy.firms[day].address
+            balances[firm] += sale
+            vendors.record(firm, sale)
         economy.act(world, None, day, 0, None)
         frame = economy.frame(world, day)
         assert economy.frame(world, day) == frame
@@ -166,8 +187,16 @@ def test_direct_payroll_and_household_sales_reconcile_cash_by_day():
         assert int(frame["daily_flows"]["household_sales_usdc"]) == sale
         assert int(frame["daily_flows"]["payroll_usdc"]) == 10_000_000
         assert int(frame["daily_flows"]["spending_usdc"]) == 9_000_000
-        assert int(frame["protected_usdc"]) == (day + 1) * 1_000_000
+        improvements = 15_000_000 if day >= 30 else 0
+        assert int(frame["protected_usdc"]) == (day + 1) * 1_000_000 - improvements
         assert sum(int(cohort["daily_flows"]["household_sales_usdc"]) for cohort in frame["business_cohorts"]) == sale
+        if improvement_pct:
+            assert int(frame["improvements_usdc"]) == improvements
+            assert int(frame["daily_flows"]["improvements_usdc"]) == (improvements if day == 30 else 0)
+            assert sum(int(cohort["improvements_usdc"]) for cohort in frame["business_cohorts"]) == improvements
+        else:
+            assert "improvements_usdc" not in frame
+            assert "improvements_usdc" not in frame["daily_flows"]
 
 
 @pytest.mark.parametrize(("start", "first_spending_day"), [(0, 2), (1, 0)])

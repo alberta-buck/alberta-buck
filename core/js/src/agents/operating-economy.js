@@ -114,6 +114,8 @@ export function operatingSettings(sets, population) {
   }
   const usdcFlows = usdcSetting === true || usdcSetting === "true";
   if (usdcFlows && !policy) throw new Error("scenario.operating_usdc_flows requires scenario.operating_income_usd");
+  const improvementPct = policySetting(sets, "operating_improvement_pct", 0, 0, 100);
+  if (improvementPct && !usdcFlows) throw new Error("scenario.operating_improvement_pct requires scenario.operating_usdc_flows");
   const payrollBufferDays = optionalWhole(sets, "operating_payroll_buffer_days", 0, 365) ?? 0;
   if (!matureOpening && !perHousehold && !annualMicros && initialCitizens === null) return null;
   const startDay = Number(sets["scenario.operating_start_day"] ?? 0);
@@ -131,7 +133,7 @@ export function operatingSettings(sets, population) {
   const settings = { perHousehold, annualMicros, reserveCurrency, startDay, farm, wealthUsd, convertBp,
     portfolioBp, portfolioDays, conversionDays, arrivalDays, initialCitizens,
     tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays,
-    matureOpening };
+    matureOpening, improvementPct };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -183,8 +185,9 @@ export class OperatingEconomy {
     this.portfolioActive = false;
     this.portfolioFrozen = false;
     this.ordinaryTargets = new Map();
-    this.usdcFlows = settings.usdcFlows ? new OperatingUsdcFlows() : null;
+    this.usdcFlows = settings.usdcFlows ? new OperatingUsdcFlows(settings.improvementPct) : null;
     this.priorUsdc = this.usdcFlows?.frame();
+    this.priorUsdcDay = null;
     this.payrollBufferDays = this.usdcFlows ? BigInt(settings.payrollBufferDays ?? 0) : 0n;
     this.payrollBuffers = new Map();
     this.householdSalesDay = null;
@@ -633,7 +636,10 @@ export class OperatingEconomy {
     }
     if (!this.fundedCapital && (!this.incomePolicy || !this.citizens)) return;
     if (this.usdcFlows) {
-      this.priorUsdc = this.usdcFlows.frame();
+      if (day !== this.priorUsdcDay) {
+        this.priorUsdc = this.usdcFlows.frame();
+        this.priorUsdcDay = day;
+      }
       const dollars = this.dailyUsdcPayroll();
       await this.usdcFlows.act(world, this.businesses.map((firm) => firm.wallet), this.citizen,
         this.businesses.map((firm) => firm.capitalBp), dollars, elapsed);
@@ -800,6 +806,9 @@ export class OperatingEconomy {
       settlements.forEach((settled, i) => Object.assign(cohorts[i], settled));
       Object.assign(policy, usdc);
       for (const key of USDC_CUMULATIVE) daily[key] = String(BigInt(usdc[key]) - BigInt(this.priorUsdc[key]));
+      if (usdc.improvements_usdc !== undefined) {
+        daily.improvements_usdc = String(BigInt(usdc.improvements_usdc) - BigInt(this.priorUsdc.improvements_usdc));
+      }
       for (const key of USDC_MISSES) daily[key] = usdc[key] - this.priorUsdc[key];
       if (day !== this.householdSalesDay) {
         this.householdSalesDay = day;

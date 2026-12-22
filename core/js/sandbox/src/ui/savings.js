@@ -1,6 +1,7 @@
 // The Savings tab runs its own WebEVM worker or connects to a simulation server.
 
 import { lineChart } from "./chart.js";
+import { ownerLabourPanel } from "./owner-labour.js";
 import { addr, amount, download, fill, h, parseAmount, prefs } from "./dom.js";
 import { savingsDiagnostics } from "../savings/diagnostics.js";
 import { SimLink } from "../savings/link.js";
@@ -268,7 +269,9 @@ export function mountSavings(ctx) {
     balanceSetting("agents.HouseholdPopulationAgent.arrival_days", "Stop detailed household arrivals after day", 0, 36500, 1),
   ];
   const businessBorrowers = balanceSetting("scenario.business_borrowers", "Opening commercial borrowers", 0, 10000, 1, 0);
-  const balanceFields = [...capitalSettings, ...portfolioSettings, ...arrivalSettings, businessBorrowers];
+  const improvements = balanceSetting("scenario.operating_improvement_pct", "Saved wages for home improvements (%)", 0, 100, 1, 0);
+  const ownerReserve = balanceSetting("scenario.operating_owner_reserve_pct", "Opening proceeds for debt retirement (%)", 0, 100, 1, 0);
+  const balanceFields = [...capitalSettings, ...portfolioSettings, ...arrivalSettings, businessBorrowers, improvements, ownerReserve];
   const conversionRouteKey = "scenario.operating_conversion_route";
   const conversionRoute = h("select", { "aria-label": "Conversion route" },
     h("option", { value: "direct" }, "Direct BUCK/USDC"),
@@ -276,17 +279,22 @@ export function mountSavings(ctx) {
     h("option", { value: "best" }, "Best executable quote"));
   const businessBorrowerOptions = h("div", { hidden: true }, h("div", { class: "row" }, businessBorrowers.field,
     h("p", { class: "hint" }, "Commercial borrowers share a secured owner account separate from operating firms.")));
+  const ownerOptions = h("div", { class: "row" }, ownerReserve.field,
+    h("p", { class: "hint" }, "The pooled property owner can use this share of opening USDC proceeds to retire debt when BUCK costs at least 2% less than the commodity reference after trading costs. Reserve only money left over after other commitments. Zero keeps the owner passive."));
   const balanceOptions = h("div", { hidden: true },
     h("p", { class: "hint" }, "Per-citizen wealth funds checking, emergency savings and firms. The conversion limit protects their remaining opening cash. Firms can also reserve enough USDC for upcoming wages before buying BUCK. Payroll outside BUCK settles in USDC, and detailed households pay firms for living expenses. Outstanding bank mortgages reduce the collateral available for BUCK issuance."),
     h("div", { class: "row" }, capitalSettings.map(({ field }) => field)),
     h("p", { class: "hint" }, "The portfolio target sets intended BUCK holdings independently of the share of bills paid in BUCK. Blank cutoffs allow conversion and arrivals to continue. Zero stops them at opening."),
     h("div", { class: "row" }, portfolioSettings.map(({ field }) => field), priceField("Conversion route", conversionRoute)),
+    h("div", { class: "row" }, improvements.field, h("p", { class: "hint" },
+      "Every 30 days citizens can pay local firms for home improvements from the 10% of USDC wages they set aside. Zero leaves those savings in cash.")),
     h("label", { class: "inline" }, matureOpeningIn, "Fund mature operating balances at opening"),
     h("p", { class: "hint" }, "Opening citizens and firms buy BUCK at 1:1 with available USDC to fund their reserves and full portfolio targets. They buy directly from separate insured asset owners who take on BUCK debt before day zero. Later arrivals convert through the selected market route."),
-    h("div", { class: "row" }, arrivalSettings.map(({ field }) => field)), businessBorrowerOptions);
+    ownerOptions, h("div", { class: "row" }, arrivalSettings.map(({ field }) => field)), businessBorrowerOptions);
   const balanceSettings = h("div", {}, h("label", { class: "inline" }, balanceSheetIn, "Model USDC conversion balance sheets"), balanceOptions);
   const reserveHint = h("p", { class: "hint", "aria-live": "polite" });
   function drawReserveHint() {
+    ownerOptions.hidden = !matureOpeningIn.checked;
     const fields = [incomeSetting, ...adoptionFields, ...reserveFields];
     if (fields.some(({ input }) => !input.validity.valid)) {
       reserveHint.textContent = "";
@@ -514,7 +522,7 @@ export function mountSavings(ctx) {
         drawBorrowerSettings();
         customInputs.property.focus();
       } }, "Set up a custom household")),
-    booksStatus, reportBox);
+    booksStatus, reportBox, ownerLabourPanel(() => S));
   const forecastBox = h("div", { class: "card", hidden: true });
   const rebalancesBox = h("div", { class: "card", hidden: true });
   const operatingMode = h("p", { class: "hint" });
@@ -533,8 +541,9 @@ export function mountSavings(ctx) {
   const operatingFlows = h("dl", { class: "kv" });
   const openingRefusal = h("p", { class: "hint", hidden: true });
   const openingBalances = h("dl", { class: "kv" });
+  const ownerDecision = h("p", { class: "hint", hidden: true });
   const matureOpening = h("section", { hidden: true, "aria-labelledby": "mature-opening-title" },
-    h("h4", { id: "mature-opening-title" }, "Mature opening settlement"), openingRefusal, openingBalances);
+    h("h4", { id: "mature-opening-title" }, "Mature opening settlement"), openingRefusal, openingBalances, ownerDecision);
   const conversionRows = h("tbody");
   const routedConversionCounts = h("dl", { class: "kv" });
   const tradeDiagnostics = h("details", { hidden: true }, h("summary", {}, "Operating trade diagnostics"),
@@ -1087,6 +1096,7 @@ export function mountSavings(ctx) {
         if (balanceSheetIn.checked) {
           for (const { key, input } of balanceFields) {
             if (key === businessBorrowers.key && communitySel.value !== "mature") continue;
+            if (key === ownerReserve.key && !matureOpeningIn.checked) continue;
             if (!input.reportValidity()) return;
             if (input.value !== "") sets[key] = input.valueAsNumber;
           }
@@ -1413,6 +1423,9 @@ export function mountSavings(ctx) {
     matureOpening.hidden = !opening;
     if (opening) {
       const { issuer, funding, refusal } = opening.settlement ?? {};
+      const owner = economy.property_owner;
+      ownerDecision.hidden = !owner;
+      if (owner) ownerDecision.textContent = `Latest property owner decision — ${owner.status.replaceAll("-", " ")}.`;
       openingRefusal.hidden = !refusal;
       openingRefusal.textContent = refusal ? `Opening settlement refusal. ${refusal}` : "";
       fill(openingBalances, [
@@ -1428,6 +1441,14 @@ export function mountSavings(ctx) {
         ["Funding advanced", funding?.advanced_buck, "BUCK"],
         ["Funding returned", funding?.returned_buck, "BUCK"],
         ["Funding shortfall", funding?.shortfall_buck, "BUCK"],
+        ["Initial retirement reserve", owner?.initial_reserve_usdc, "USDC"],
+        ["Reserve remaining", owner?.remaining_reserve_usdc, "USDC"],
+        ["Spent on buybacks", owner?.spent_usdc, "USDC"],
+        ["BUCK bought", owner?.bought_buck, "BUCK"],
+        ["Principal retired", owner?.retired_buck, "BUCK"],
+        ["Principal remaining", owner?.principal_buck, "BUCK"],
+        ["Jubilee relief received", owner?.relief_scaled == null ? null : BigInt(owner.relief_scaled) / 10n ** 36n, "BUCK"],
+        ["Premium refunded", owner?.premium_refund_buck, "BUCK"],
       ].filter(([, value]) => value != null).flatMap(([label, value, unit]) => [
         h("dt", {}, label), h("dd", {}, walletCurrency(value, unit)),
       ]));
@@ -1506,7 +1527,8 @@ export function mountSavings(ctx) {
       ["USDC payroll shortfalls", "payroll_misses", "firm-days", count],
       ["Operating citizen purchases", "spending_usdc", "USDC"],
       ["Unmet USDC spending target", "spending_gap_usdc", "USDC"],
-      ["Citizen wages saved", "saved_usdc", "USDC"],
+      ["Home improvements paid to firms", "improvements_usdc", "USDC"],
+      ["Citizen wages still saved", "saved_usdc", "USDC"],
       ["Detailed household purchases", "household_sales_usdc", "USDC"],
     ].filter(([, key]) => economy[key] != null)));
     tradeDiagnostics.hidden = economy.buy_intended_usdc == null && economy.sell_intended_buck == null;

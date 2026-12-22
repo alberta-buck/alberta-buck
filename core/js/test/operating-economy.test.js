@@ -53,10 +53,14 @@ test("wealth policy validates setting units", () => {
     ["operating_convert_pct", -1], ["operating_convert_pct", 100.01], ["operating_convert_pct", "0.125"],
     ["operating_payroll_buffer_days", -1], ["operating_payroll_buffer_days", 365.01],
     ["operating_payroll_buffer_days", "0.5"], ["operating_payroll_buffer_days", true],
+    ["operating_improvement_pct", -1], ["operating_improvement_pct", 101],
+    ["operating_improvement_pct", "0.5"], ["operating_improvement_pct", true],
   ]) {
     assert.throws(() => operatingSettings({ "scenario.citizen_arrival_rate": 0, [`scenario.${field}`]: value }, {}),
       new RegExp(field));
   }
+  assert.throws(() => operatingSettings({ "scenario.citizen_arrival_rate": 0, "scenario.operating_improvement_pct": 50 }, {}),
+    /operating_improvement_pct requires scenario.operating_usdc_flows/);
 });
 
 test("the mature opening uses existing cash and prioritizes each wallet's reserves", async () => {
@@ -179,11 +183,12 @@ test("portfolio marks at reference parity and freezes the funded target", async 
   assert.equal(economy.portfolioTargets.get(citizen.address), 2250n);
 });
 
-test("direct payroll and household sales reconcile cash by day", async () => {
+for (const improvementPct of [0, 50]) test(`direct payroll and household sales reconcile cash by day (improvements ${improvementPct}%)`, async () => {
   const settings = operatingSettings({
     "scenario.operating_citizens": 10, "scenario.citizen_arrival_rate": 0, "scenario.operating_wealth_usd": 1000,
     "scenario.operating_income_usd": 365, "scenario.operating_adoption_start_pct": 0,
     "scenario.operating_adoption_end_pct": 0, "scenario.operating_usdc_flows": true,
+    "scenario.operating_improvement_pct": improvementPct,
   }, {});
   const economy = new OperatingEconomy(settings, 0);
   const addresses = Array.from({ length: 6 }, (_, i) => `0x${String(i + 1).padStart(40, "0")}`);
@@ -204,10 +209,14 @@ test("direct payroll and household sales reconcile cash by day", async () => {
     } },
   };
   await economy.fund(world, economy.opening, "opening");
-  for (const [day, sale] of [10_000_000n, 20_000_000n].entries()) {
-    const firm = economy.businesses[day].wallet.address;
-    balances[firm] += sale;
-    vendors.record(firm, sale);
+  const sales = [10_000_000n, 20_000_000n];
+  for (let day = 0; day < (improvementPct ? 32 : 2); day++) {
+    const sale = sales[day] ?? 0n;
+    if (sale) {
+      const firm = economy.businesses[day].wallet.address;
+      balances[firm] += sale;
+      vendors.record(firm, sale);
+    }
     await economy.act(world, day, 0);
     const frame = await economy.frame(world, day);
     assert.deepEqual(await economy.frame(world, day), frame);
@@ -215,8 +224,17 @@ test("direct payroll and household sales reconcile cash by day", async () => {
     assert.equal(BigInt(frame.daily_flows.household_sales_usdc), sale);
     assert.equal(BigInt(frame.daily_flows.payroll_usdc), 10_000_000n);
     assert.equal(BigInt(frame.daily_flows.spending_usdc), 9_000_000n);
-    assert.equal(BigInt(frame.protected_usdc), BigInt(day + 1) * 1_000_000n);
+    const improvements = day >= 30 ? 15_000_000n : 0n;
+    assert.equal(BigInt(frame.protected_usdc), BigInt(day + 1) * 1_000_000n - improvements);
     assert.equal(frame.business_cohorts.reduce((sum, firm) => sum + BigInt(firm.daily_flows.household_sales_usdc), 0n), sale);
+    if (improvementPct) {
+      assert.equal(frame.improvements_usdc, String(improvements));
+      assert.equal(frame.daily_flows.improvements_usdc, day === 30 ? String(improvements) : "0");
+      assert.equal(frame.business_cohorts.reduce((sum, firm) => sum + BigInt(firm.improvements_usdc), 0n), improvements);
+    } else {
+      assert.equal(frame.improvements_usdc, undefined);
+      assert.equal(frame.daily_flows.improvements_usdc, undefined);
+    }
   }
 });
 

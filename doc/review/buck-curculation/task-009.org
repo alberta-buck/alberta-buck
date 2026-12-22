@@ -1,0 +1,77 @@
+#+title: 009 · Owner labour, savings and reappraisal
+[[file:../buck-circulation.org][Circulation index]]
+
+* What work can change
+An owner with spare time can repair a roof, insulate a house, improve
+irrigation or refurbish a workshop. The return can take three forms.
+Separate the higher sale value, future cost savings or output, and the
+ability to draw against independently accepted collateral. Counting
+the present value of future savings as an appraisal gain and then adding
+the same stream to today's wealth would double count the return.
+
+Work without an employer can build wealth even while cash falls. The
+owner still needs tools, time, permission to alter the asset, materials
+and cash for bills until completion. A tenant or someone with no
+eligible asset may have no direct route. One alternative worth testing
+is a member-owned workshop where work earns a defined ownership share
+and the cooperative pledges the asset once.
+
+* Two experiments in Savings
+- [X] The operating population can spend a share of previously retained
+  USDC wages on home projects every 30 days. This is actual cash paid
+  to firms. There is no automatic revaluation. See [[file:task-008.org][008]].
+- [X] Household finances → What if I improve my own property? compares
+  an owner's work with external net wages. Edit the example or copy a
+  frozen household statement and matching market close. Grouped accounts
+  need group totals. Inputs remain editable while the world advances.
+  This illustration makes no transfers, changes no wages and issues
+  no credit. [[file:../../../core/js/src/agents/owner-labour.js][JavaScript]] and [[file:../../../alberta_buck/sim/owner_labour.py][Python]] share [[file:../../../test/fixtures/owner-labour.json][integer examples]].
+
+The example assumes full insurer acceptance. Reduce the accepted
+percentage to test a smaller collateral increase after senior claims.
+Zero acceptance models a delay or refusal while keeping the increase
+in sale value. Set the sale value increase to zero for failed work. Require
+cash for materials plus the reserve before credit is available. Include
+living costs through the appraisal date in the reserve. Compare wealth
+before financing at the same date, including forgone after-cost wages.
+
+| Example at 1 USDC/BUCK and K = 0.50      | Amount |
+|-----------------------------------------+--------|
+| Materials paid before completion (USDC)  |  4,000 |
+| External wages forgone (USDC)            |  5,000 |
+| Accepted increase in value (USDC)        | 15,000 |
+| Wealth ahead of paid work (USDC)         |  6,000 |
+| Incremental capacity (BUCK)              |  7,500 |
+| Assumed financed premium at 2.5% (BUCK)  |    375 |
+| Potential spendable proceeds (BUCK)      |  7,125 |
+
+The example starts with 200,000 eligible USDC and 50,000 BUCK of
+principal. At K = 0.18 the improved limit is only 38,700 BUCK.
+The same work can add 6,000 of relative wealth and zero spendable
+credit. With no external work available the relative gain rises to
+11,000 USDC. With a failed project and no added value the loss is
+4,000 USDC plus any wages forgone. A draw adds a liability, and any
+refundable premium needs its own asset entry.
+
+* Before enabling projects in the EVM
+- [ ] Compare paid work, idle time, owner work and hiring a firm on the
+  same project. Model available hours, expected value, a materials
+  quote, execution risk, completion time and subsequent appraisal delay.
+  The decision must use only information available at the start.
+- [ ] Pay vendors once. Reduce actual outside earnings for hours displaced.
+  If modeled payroll funds the job, reduce the employer payment as well.
+  Keep ordinary expenses due. Give the mortgage comparison the same
+  opportunity to improve property and the same resulting appraisal.
+- [ ] Account for market value and eligible collateral independently.
+  Model rejected, partial and delayed appraisals, depreciation and
+  senior liens. Apply the same K and price to the old and new collateral
+  when isolating incremental capacity. Include the existing shortfall.
+- [ ] Use the authorized renewal path for outstanding net issuance.
+  [[file:../../../src/BuckCredit.sol][BuckCredit.updateCredit]] restricts direct edits to active policies.
+  Check actual premium funding, old coverage and capacity at settlement.
+  Issue only for a stated use. Reconcile cash, relief, premiums, debt and
+  net worth before and after the draw. Never pledge the same addition twice.
+- [ ] Test the effect on circulation separately. Owner production can
+  improve household resilience while increased issuance or fewer wage
+  payments can weaken BUCK demand. Compare payroll, vendor balances,
+  outstanding principal, project failures and purchasing power.

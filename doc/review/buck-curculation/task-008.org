@@ -106,3 +106,96 @@ not recover those savings through ordinary consumer spending.
   holding one's own BUCK buys nothing from the market. [[file:../../../src/JubileeFund.sol][Jubilee relief]]
   depends on claim age, marked resources and settlement liquidity.
   Measure actual relief and demurrage separately.
+
+* First two independent controls
+Both default to zero. They apply when starting a new local world
+with Income and adoption and USDC conversion balance sheets.
+
+- [X] Opening proceeds for debt retirement (%) requires a funded mature
+  opening. [[file:../../../core/js/src/agents/operating-owner.js][The owner]] uses one actual insured facility and wallet.
+  The percentage is an assumption about proceeds still available after
+  refinancing and other obligations. Encumbered USDC stays unavailable.
+  Model this as an aggregate of borrowers already intending to retire
+  debt. It has no individual sale schedule or membership claims.
+- [X] Starting on day 1, bid once per day for net BUCK at least 2%
+  below the fresh commodity reference. Bound input by cash, remaining
+  reserve and 1/30 of the initial reserve. Bound output by outstanding
+  needs and 0.5% of active net depth. Try smaller exact-output quotes
+  including costs. Check liquidity for relief and premium return.
+  Verify actual principal reductions separately from purchases. A
+  delayed settlement leaves purchased BUCK for the next attempt.
+  Report these outside operating conversion totals. This is a simple
+  willingness-to-pay assumption, not a measured profit or optimum.
+- [X] Saved wages for home improvements (%) pays existing firms from
+  previously retained USDC wages on days 30, 60 and so on. Only
+  confirmed payments reduce saved_usdc. Protect ordinary bills and
+  track improvements_usdc separately in aggregate and vendor receipts.
+  This transfer stays within operating wallets. It creates no equity
+  claims or extra collateral. See [[file:task-009.org][009]] for owner labour.
+- [X] Python and JavaScript share bid and cash-flow examples. The
+  [[file:../../../alberta_buck/sim/operating_owner.py][Python bid calculator]] has no simulated opening owner yet. Keep
+  [[file:task-004.org][004]] as a prerequisite for pyrevm runs. The Python and JavaScript
+  operating actors both execute the home-improvement policy.
+
+** Public works and business investment
+Do not let the tape-setting SimLP spend its mock USDC or commodity
+balances. An issuer who spends BUCK on a road and an issuer whose
+BUCK supplies a market have different assets and cash flows.
+
+- [ ] First split the market fixture and a separately funded public
+  liquidity provider. Transfer the role at deployment, with the same
+  total principal, paid insurance terms, insured face, idle buffer,
+  pool ticks, active liquidity and positions. Keep the price-driving
+  proxy separate. Require matching passive prices and supply before
+  introducing any discretionary transactions. Record collected LP
+  fees and costs by currency. Do not count LP reserves as revenue.
+- [ ] Model actual public works independently. Commit finite project
+  funds to vendors, maintain the asset and track its accepted value.
+  Debit user fees or taxes from existing counterparties before adding
+  revenue to the public account. Reserve operating and renewal costs
+  before using a surplus for liability retirement. Compare keeping the
+  liability outstanding, planned retirement and earlier buybacks.
+- [ ] A citizen purchase of newly issued business shares can fund the
+  firm. Buying another citizen's existing shares pays the seller.
+  Track ownership, dilution, operating profit, distributions and losses
+  before treating either purchase as an investment return. Keep these
+  distinct from household consumption and contractor receipts.
+
+** First matched WebEVM runs
+Seed 41404, mature opening, K0 0.50, 8,000 arrivals/year. All four
+runs completed days 0–100 at one tick/day. The two switches are
+independent. Net operating purchases are USDC spent buying BUCK less
+USDC received selling it, excluding the owner. Mean absolute error
+is the average absolute daily difference of basketInBuck from one.
+
+| Owner reserve | Projects | Firms' USDC | Net purchases | Retired by owner | Mean abs error | End K   |
+|---------------+----------+-------------+---------------+------------------+----------------+---------|
+|            0% |       0% |  29,641,441 |     1,060,928 |                0 |        0.7264% | 0.50310 |
+|           10% |       0% |  29,641,292 |     1,060,674 |            4,636 |        0.7139% | 0.50323 |
+|            0% |      25% |  33,123,081 |     1,110,820 |                0 |        0.7375% | 0.50634 |
+|           10% |      25% |  33,122,964 |     1,110,729 |            4,636 |        0.7249% | 0.50584 |
+
+The owner first changed the path on day 13 and spent 4,586.96 USDC
+on its sole filled bid. Projects first changed it on day 30, paying
+3,531,443 USDC through day 100. In the projects-only arm, firms kept
+3,481,640 more USDC while net purchases rose 49,892 USDC. Unpaid
+USDC payroll stayed zero. All four saw the same seven household
+refinancing reassessments on six closes through day 14. None remained
+at the end. These are cash-flow checks. One seed and near-identical
+absolute deviations do not establish better parity. K never fell below
+0.50 in these runs. Repeat at four ticks/day before comparing to day 273.
+
+Reproduction from the repository root, with local Savings artifacts
+available. Set TICKS=1 and CLOSES=101 for the short runs. The follow-up
+uses TICKS=4 and CLOSES=274. Vary OWNER between 0 and 10 and PROJECTS
+between 0 and 25. Local outputs are in build/sim/circ-008/ and
+build/sim/circ-008-four-ticks/ respectively.
+
+#+begin_src sh
+node core/js/bin/savings-circulation.mjs --arm fixed-10 --mature-opening \
+  --usdc-flows --senior-liens --wealth-usd 5000 --convert-pct 25 \
+  --portfolio-pct 5 --portfolio-days 30 --payroll-buffer-days 1 \
+  --citizens-per-household 1000 --citizens-per-year 8000 --debtor-rate 2 \
+  --saver-rate 2 --investor-rate 6 --ticks-per-day "$TICKS" --days "$CLOSES" \
+  --owner-reserve-pct "$OWNER" --improvement-pct "$PROJECTS"
+#+end_src

@@ -30,7 +30,7 @@ const { values: args } = parseArgs({
     "mature-opening": { type: "boolean" },
     "maintenance-only": { type: "boolean" },
     "senior-liens": { type: "boolean" },
-    ...Object.fromEntries(["citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct", "saver-rate", "investor-rate",
+    ...Object.fromEntries(["owner-reserve-pct", "improvement-pct", "citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct", "saver-rate", "investor-rate",
       "portfolio-days", "conversion-days", "payroll-buffer-days", "business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
       .map((key) => [key, { type: "string" }])),
     arm: { type: "string" },
@@ -55,6 +55,8 @@ if (args.help) {
   console.log("--citizens overrides opening headcount. --citizen-stop-day caps elapsed days of entries. --household-stop-day ends detailed arrivals.");
   console.log("--payroll-buffer-days 0–365 protects each firm’s upcoming USDC wages before market purchases.");
   console.log("--usdc-flows settles complementary USDC payroll and consumption. --portfolio-pct 0–100 adds a separate BUCK reserve.");
+  console.log("--improvement-pct 0–100 spends a share of past USDC wage savings on local projects every 30 days.");
+  console.log("--owner-reserve-pct 0–100 reserves mature opening proceeds to buy discounted BUCK and retire debt.");
   console.log("--portfolio-days sets the ramp, --conversion-days ends new portfolio buys. Omit stops for unlimited duration.");
   console.log("--business-borrowers 0–10000 adds one commercial cohort. --senior-liens reserves existing mortgage claims.");
   console.log("--wealth-usd <per citizen> replaces --capital-usd, including business cash. --convert-pct 0–100 protects the rest.");
@@ -129,6 +131,8 @@ async function run() {
     "scenario.operating_trade_diagnostics": true,
     "scenario.operating_conversion_route": args.route ?? "direct",
     "scenario.operating_usdc_flows": Boolean(args["usdc-flows"]),
+    "scenario.operating_improvement_pct": integerOption("improvement-pct", 0, 100, 0),
+    "scenario.operating_owner_reserve_pct": integerOption("owner-reserve-pct", 0, 100, 0),
     ...(args["mature-opening"] && { "scenario.operating_mature_opening": true }),
     "scenario.operating_payroll_buffer_days": integerOption("payroll-buffer-days", 0, 365, 0),
     "scenario.business_borrowers": businesses,
@@ -266,6 +270,11 @@ async function run() {
     if (args["usdc-flows"]) {
       assert.equal(BigInt(op.payroll_due_usdc), BigInt(op.payroll_usdc) + BigInt(op.payroll_arrears_usdc));
       assert.equal(BigInt(op.planned_spending_usdc), BigInt(op.spending_usdc) + BigInt(op.spending_gap_usdc));
+      if (op.improvements_usdc != null) {
+        assert.equal(BigInt(op.improvements_usdc), op.business_cohorts.reduce((sum, f) => sum + BigInt(f.improvements_usdc), 0n));
+        assert.equal(BigInt(op.saved_usdc) + BigInt(op.improvements_usdc) + BigInt(op.spending_usdc)
+          + BigInt(op.spending_arrears_usdc), BigInt(op.payroll_usdc));
+      }
       assert.equal(vendors, op.business_cohorts.reduce((sum, f) => sum + BigInt(f.household_sales_usdc), 0n));
       assert.equal(BigInt(op.daily_flows.household_sales_usdc), op.business_cohorts.reduce((sum, f) => sum + BigInt(f.daily_flows.household_sales_usdc), 0n));
       assert.ok(vendors <= world.pop.members.reduce((sum, m) => sum + m.livingPaid, 0n));
@@ -278,6 +287,12 @@ async function run() {
         parts.reduce((sum, key) => sum + BigInt(op[side + "_" + key + "_" + unit]), 0n));
     }
     const opening = op.mature_opening;
+    if (op.property_owner) {
+      const owner = op.property_owner, issued = opening.settlement.issuer;
+      assert.equal(BigInt(owner.initial_reserve_usdc), BigInt(owner.spent_usdc) + BigInt(owner.remaining_reserve_usdc));
+      assert.equal(BigInt(issued.usdc_balance), BigInt(owner.cash_usdc) + BigInt(owner.spent_usdc));
+      assert.equal(BigInt(issued.liability_buck), BigInt(owner.principal_buck) + BigInt(owner.retired_buck));
+    }
     assert.equal(Boolean(opening), Boolean(args["mature-opening"]));
     if (opening) {
       assert.equal(opening.opening_usdc, op.opening_usdc);
@@ -312,6 +327,7 @@ async function run() {
       tick_signed_error: samples.reduce((n, v) => n + 1 - v, 0) / ticks,
       arm: args.arm, day, ...(day === 0 && { controls }),
       ...(opening && day === 0 && { mature_opening: opening }),
+      ...(op.property_owner && { property_owner: op.property_owner }),
       k, k_at_floor: BigInt(frame.buckK) === kMin, k_at_ceiling: BigInt(frame.buckK) === kMax,
       price: scaled(frame.buck_usd, "USD/BUCK"),
       bvib: scaled(frame.basketVal, "BVIB", 1e18),

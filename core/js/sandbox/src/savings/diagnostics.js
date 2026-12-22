@@ -12,6 +12,7 @@ const SETTINGS_FIELDS = [
   "scenario.operating_arrival_days", "scenario.operating_usdc_flows", "scenario.senior_liens", "scenario.business_borrowers",
   "scenario.operating_portfolio_pct", "scenario.operating_portfolio_days", "scenario.operating_conversion_days",
   "scenario.operating_conversion_route", "scenario.operating_trade_diagnostics", "scenario.operating_mature_opening",
+  "scenario.operating_owner_reserve_pct", "scenario.operating_improvement_pct",
   "scenario.operating_capital_usd", "scenario.operating_farm", "scenario.borrower",
   "scenario.operating_external_budget_usd", "scenario.operating_external_days",
   "scenario.operating_income_usd", "scenario.operating_adoption_start_pct", "scenario.operating_adoption_end_pct",
@@ -37,6 +38,7 @@ const MARKET_FIELDS = [
   "basket_cash", "basket_relief", "sleeve_value",
 ];
 const OPERATING_FLOWS = [
+  "improvements_usdc",
   "payroll_due_usdc", "payroll_usdc", "planned_spending_usdc", "spending_usdc", "saved_usdc", "household_sales_usdc",
   "payroll_misses", "spending_misses", "buy_cash_limited_usdc", "buy_quoted_buck", "sell_quoted_usdc",
   "buy_received_buck", "sell_received_usdc",
@@ -57,6 +59,11 @@ const OPERATING_FIELDS = [
   "operating_income_usd", "adoption_bp", "annual_payroll_buck", "business_target_buck", "liquid_target_buck",
   "citizen_short_buck", "citizen_mid_buck", "citizen_short_target_buck", "citizen_mid_target_buck",
   "citizen_mid_shortfall_buck", "business_buck", "supplier_arrears_buck", "payroll_arrears_buck", "payroll_accrued_unpaid_buck",
+];
+const OWNER_FIELDS = [
+  "reserve_pct", "status", "initial_reserve_usdc", "remaining_reserve_usdc", "spent_usdc", "cash_usdc",
+  "encumbered_usdc", "credit_limit_buck", "activated_buck", "owner_cost_scaled",
+  "bought_buck", "working_buck", "retired_buck", "principal_buck", "premium_refund_buck", "relief_scaled",
 ];
 const OPENING_FIELDS = [
   "opening_usdc", "protected_usdc", "payroll_floor_usdc", "convertible_usdc",
@@ -193,6 +200,9 @@ const UNITS = {
   "operating.adoption_bp": "basis points of recurring payments in BUCK",
   "operating.operating_income_usd": "reference USD per citizen per year",
   "operating.*_usdc": "USDC base units (6 decimals)",
+  "operating.property_owner.*_usdc": "USDC base units (6 decimals)",
+  "operating.property_owner.*_buck": "BUCK base units (6 decimals)",
+  "operating.property_owner.*_scaled": "BUCK base units multiplied by 10^36",
   "operating.daily_flows.*_buck": "BUCK base units (6 decimals)",
   "operating.daily_flows.*_usdc": "USDC base units (6 decimals)",
   "operating.mature_opening.**.*_buck": "BUCK base units (6 decimals)",
@@ -256,6 +266,7 @@ export function savingsDiagnostics({ rows = [], sets = {}, info, books, priceMod
       operating: {
         ...pick(row.operatingEconomy, OPERATING_FIELDS),
         daily_flows: pick(row.operatingEconomy?.daily_flows, OPERATING_FLOWS),
+        property_owner: row.operatingEconomy?.property_owner ? pick(row.operatingEconomy.property_owner, OWNER_FIELDS) : null,
         mature_opening: i === openingIndex ? openingSummary(row.operatingEconomy.mature_opening) : null,
       },
       markets: pick(row.marketDiagnostics, MARKET_FIELDS),

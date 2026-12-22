@@ -1,4 +1,4 @@
-"""Complementary payroll and consumer purchases funded by existing USDC."""
+"""Complementary payroll, consumer purchases and home improvements funded by existing USDC."""
 
 from dataclasses import dataclass
 
@@ -27,6 +27,7 @@ class FirmUsdcFlows:
     spending: int = 0
     payroll_misses: int = 0
     spending_misses: int = 0
+    improvements: int = 0
 
 
 @dataclass
@@ -35,10 +36,17 @@ class SettlementDay:
     payroll_due: int
     phase: str = "payroll"
     next_firm: int = 0
+    improvement_budget: int = 0
+    improvement_reserve: int = 0
+    improvements_due: tuple[int, ...] = ()
 
 
 class OperatingUsdcFlows:
-    def __init__(self):
+    def __init__(self, improvement_pct=0):
+        if type(improvement_pct) is not int or not 0 <= improvement_pct <= 100:
+            raise ValueError("USDC home improvement percentage must be a whole number from 0 to 100")
+        self._improvement_pct = improvement_pct
+        self._improvements = 0
         self._firms = []
         self._terms = None
         self._day = None
@@ -46,7 +54,7 @@ class OperatingUsdcFlows:
 
     @property
     def reserved_cash(self):
-        return sum(firm.payroll - firm.spending for firm in self._firms)
+        return sum(firm.payroll - firm.spending for firm in self._firms) - self._improvements
 
     def act(self, d, firms, citizen, shares, payroll_due, elapsed):
         if (type(elapsed) is not int or elapsed < 0 or type(payroll_due) is not int or payroll_due < 0
@@ -67,6 +75,11 @@ class OperatingUsdcFlows:
             raise ValueError("USDC settlement day changed before completion or moved backwards")
         if day is None or day.elapsed != elapsed:
             self._day = day = SettlementDay(elapsed, payroll_due)
+            if self._improvement_pct and elapsed > 0 and elapsed % 30 == 0:
+                # Earmark only earnings retained before today's payroll.
+                prior_payroll = sum(firm.payroll for firm in self._firms)
+                retained = prior_payroll - _spending_share(prior_payroll)
+                day.improvement_budget = retained * self._improvement_pct // 100 - self._improvements
             for firm, amount in zip(self._firms, _allocate(payroll_due, shares), strict=True):
                 firm.due += amount
 
@@ -85,7 +98,7 @@ class OperatingUsdcFlows:
             day.phase, day.next_firm = "spending", 0
         if day.phase == "spending":
             payroll = sum(firm.payroll for firm in self._firms)
-            saved = payroll - _spending_share(payroll)
+            saved = payroll - _spending_share(payroll) - self._improvements
             while day.next_firm < len(firms):
                 i = day.next_firm
                 firm = self._firms[i]
@@ -93,6 +106,20 @@ class OperatingUsdcFlows:
                 paid = self._pay(d, citizen, firms[i], due, saved)
                 firm.spending += paid
                 firm.spending_misses += paid < due
+                day.next_firm += 1
+            if day.improvement_budget > 0:
+                # Set aside unpaid regular bills and all savings outside this month's budget.
+                day.improvement_reserve = self.reserved_cash - day.improvement_budget
+                day.improvements_due = tuple(_allocate(day.improvement_budget, shares))
+                day.phase, day.next_firm = "improvements", 0
+            else:
+                day.phase = "complete"
+        if day.phase == "improvements":
+            while day.next_firm < len(firms):
+                i = day.next_firm
+                paid = self._pay(d, citizen, firms[i], day.improvements_due[i], day.improvement_reserve)
+                self._firms[i].improvements += paid
+                self._improvements += paid
                 day.next_firm += 1
             day.phase = "complete"
 
@@ -134,13 +161,16 @@ class OperatingUsdcFlows:
         payroll = sum(firm.payroll for firm in self._firms)
         planned = _spending_share(payroll_due)
         spending = sum(firm.spending for firm in self._firms)
+        improvement = dict(improvements_usdc=str(self._improvements)) if self._improvement_pct else {}
         return dict(payroll_due_usdc=str(payroll_due), payroll_usdc=str(payroll),
                     payroll_arrears_usdc=str(payroll_due - payroll), payroll_misses=sum(firm.payroll_misses for firm in self._firms),
                     planned_spending_usdc=str(planned), spending_usdc=str(spending),
                     spending_arrears_usdc=str(sum(firm.spending_due for firm in self._firms) - spending),
                     spending_gap_usdc=str(planned - spending), spending_misses=sum(firm.spending_misses for firm in self._firms),
-                    saved_usdc=str(payroll - _spending_share(payroll)),
+                    saved_usdc=str(payroll - _spending_share(payroll) - self._improvements),
                     firms=[dict(payroll_due_usdc=str(firm.due), payroll_usdc=str(firm.payroll),
                                 payroll_arrears_usdc=str(firm.due - firm.payroll), payroll_misses=firm.payroll_misses,
                                 spending_usdc=str(firm.spending), spending_arrears_usdc=str(firm.spending_due - firm.spending),
-                                spending_misses=firm.spending_misses) for firm in self._firms])
+                                spending_misses=firm.spending_misses,
+                                **(dict(improvements_usdc=str(firm.improvements)) if self._improvement_pct else {}))
+                           for firm in self._firms], **improvement)

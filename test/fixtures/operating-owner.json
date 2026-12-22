@@ -1,0 +1,58 @@
+{
+  "base": {
+    "initial_reserve_usdc": "2940000000",
+    "spent_usdc": "0",
+    "cash_usdc": "2940000000",
+    "principal_buck": "2000000000",
+    "depth_net_buck": "100000000000",
+    "working_buck": "0",
+    "fair_num": "1",
+    "fair_den": "1",
+    "marginal_num": "9",
+    "marginal_den": "10"
+  },
+  "cases": [
+    {
+      "name": "daily reserve ceiling",
+      "overrides": {},
+      "first": { "purchase_buck": "100000000", "max_usdc": "98000000", "principal_buck": "99999999" },
+      "count": 5
+    },
+    {
+      "name": "passive",
+      "overrides": { "initial_reserve_usdc": "0" },
+      "first": null,
+      "count": 0
+    },
+    {
+      "name": "fee-adjusted marginal hurdle",
+      "overrides": { "marginal_num": "98", "marginal_den": "100" },
+      "first": null,
+      "count": 0
+    },
+    {
+      "name": "accounts for spent cash and uses prior BUCK",
+      "overrides": { "spent_usdc": "2930200000", "working_buck": "1000000" },
+      "first": { "purchase_buck": "10000000", "max_usdc": "9800000", "principal_buck": "10999999" },
+      "count": 5
+    },
+    {
+      "name": "actual unencumbered cash",
+      "overrides": { "cash_usdc": "4900000" },
+      "first": { "purchase_buck": "5000000", "max_usdc": "4900000", "principal_buck": "4999999" },
+      "count": 4
+    },
+    {
+      "name": "thin depth",
+      "overrides": { "depth_net_buck": "800000000" },
+      "first": { "purchase_buck": "4000000", "max_usdc": "3920000", "principal_buck": "3999999" },
+      "count": 4
+    },
+    {
+      "name": "only finances the principal that remains",
+      "overrides": { "principal_buck": "5000000", "working_buck": "1500000" },
+      "first": { "purchase_buck": "3500001", "max_usdc": "3430000", "principal_buck": "5000000" },
+      "count": 3
+    }
+  ]
+}

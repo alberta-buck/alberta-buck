@@ -130,6 +130,9 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(initialSettlement.received_buck, "13764383561464");
   assert.equal(initialSettlement.paid_usdc, initialSettlement.received_buck);
   assert.equal(fresh.daily_flows.opening_usdc, "0");
+  assert.equal(fresh.property_owner, undefined);
+  assert.equal(await field("Saved wages for home improvements (%)").inputValue(), "0");
+  assert.equal(await field("Opening proceeds for debt retirement (%)").inputValue(), "0");
   assert.ok(BigInt(fresh.bought_usdc) < BigInt(initialSettlement.paid_usdc));
   await demand.selectOption("legacy");
   await field("Opening community").selectOption("");
@@ -153,6 +156,8 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(await field("BUCK portfolio target (%)").inputValue(), "5");
   assert.equal(await field("Portfolio conversion ramp (days)").inputValue(), "30");
   await field("Opening commercial borrowers").fill("3");
+  await field("Saved wages for home improvements (%)").fill("25");
+  await field("Opening proceeds for debt retirement (%)").fill("10");
   await field("Opening citizens override").fill("40");
   await field("Stop portfolio conversion after day").fill("2");
   await field("Stop citizen arrivals after day").fill("0");
@@ -172,6 +177,7 @@ test("fresh local worlds use the established opening and conversion controls cle
     sets: globalThis.savings.sets,
   }));
   const expected = {
+    "scenario.operating_improvement_pct": 25, "scenario.operating_owner_reserve_pct": 10,
     "scenario.operating_payroll_buffer_days": 1, "scenario.operating_wealth_usd": 5000, "scenario.operating_convert_pct": 25,
     "scenario.operating_portfolio_pct": 5, "scenario.operating_portfolio_days": 30,
     "scenario.operating_usdc_flows": true, "scenario.senior_liens": true, "scenario.operating_trade_diagnostics": true,
@@ -189,6 +195,8 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(BigInt(frame.payroll_due_usdc), BigInt(frame.payroll_usdc) + BigInt(frame.payroll_arrears_usdc));
   assert.ok(BigInt(opening.received_buck) > 0n);
   assert.equal(opening.paid_usdc, opening.received_buck);
+  assert.equal(frame.property_owner.initial_reserve_usdc, String(BigInt(opening.paid_usdc) / 10n));
+  assert.equal(frame.improvements_usdc, "0");
   const operating = page.getByRole("region", { name: "Citizen and business economy" });
   const openingSettlement = operating.getByRole("region", { name: "Mature opening settlement" });
   assert.ok(await operating.getByText("Established opening.", { exact: true }).isVisible());
@@ -209,6 +217,8 @@ test("fresh local worlds use the established opening and conversion controls cle
   const report = JSON.parse(readFileSync(await (await download).path(), "utf8"));
   assert.equal(report.settings["scenario.operating_mature_opening"], true);
   assert.equal(report.daily[0].operating.mature_opening.paid_usdc, opening.paid_usdc);
+  assert.equal(report.daily[1].operating.property_owner.principal_buck, frame.property_owner.principal_buck);
+  assert.equal(report.daily[1].operating.improvements_usdc, "0");
 
   await demand.selectOption("legacy");
   assert.equal(await balanceSheet.isVisible(), false);
@@ -466,6 +476,20 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   await page.waitForFunction((sid) => globalThis.savings.sid !== sid && globalThis.savings.holdings?.owner,
     original[0], { timeout: WORLD_MS });
   const replacementWallet = await page.evaluate(() => globalThis.savings.holdings.owner);
+  const project = financeCard.getByText("What if I improve my own property?", { exact: true });
+  await project.click();
+  const estimate = financeCard.locator("details").filter({ hasText: "What if I improve" });
+  assert.equal(await estimate.locator("dd .num").last().textContent(), "7,125.000000");
+  await estimate.getByLabel("Forgone net wages (USDC)").fill("0");
+  await estimate.getByLabel("Insurer acceptance of increase (%)").fill("0");
+  assert.equal(await estimate.locator("dd .num").last().textContent(), "0.000000");
+  assert.equal(await estimate.locator("dd .num").nth(1).textContent(), "11,000.000000");
+  await estimate.getByLabel("Cash before work (USDC)").fill("3000");
+  await estimate.getByText(/Savings cannot fund the work/).waitFor();
+  await estimate.getByRole("button", { name: "Copy selected household and market" }).click();
+  await estimate.getByText(/Copied Custom household, day/).waitFor();
+  assert.equal(await estimate.getByLabel("Forgone net wages (USDC)").inputValue(), "0");
+  await project.click();
   assert.equal(await financeCard.getByRole("link", { name: "View financial statements" }).count(), 0);
   await financeCard.getByText("Financial statements", { exact: true }).click();
   await page.getByText("USD mortgage reconciliation", { exact: true }).waitFor();

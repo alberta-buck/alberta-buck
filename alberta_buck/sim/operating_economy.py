@@ -81,6 +81,7 @@ class OperatingSettings:
     usdc_flows: bool = False
     conversion_route: str = "direct"
     payroll_buffer_days: int = 0
+    improvement_pct: int = 0
 
 
 @dataclass
@@ -147,6 +148,9 @@ def validate_operating_opening(settings):
         raise ValueError("scenario.operating_mature_opening is only supported by the JavaScript simulator")
     if enabled is not None and enabled is not False and enabled != "false":
         raise ValueError("scenario.operating_mature_opening must be true or false")
+    owner_reserve_pct = _policy_setting(settings, "operating_owner_reserve_pct", 0, 0, 100, 100)
+    if owner_reserve_pct:
+        raise ValueError("scenario.operating_owner_reserve_pct requires scenario.operating_mature_opening")
 
 
 def operating_settings(settings, populations):
@@ -182,6 +186,9 @@ def operating_settings(settings, populations):
     usdc_flows = usdc_flows is True or usdc_flows == "true"
     if usdc_flows and income_policy is None:
         raise ValueError("scenario.operating_usdc_flows requires scenario.operating_income_usd")
+    improvement_pct = _policy_setting(settings, "operating_improvement_pct", 0, 0, 100)
+    if improvement_pct and not usdc_flows:
+        raise ValueError("scenario.operating_improvement_pct requires scenario.operating_usdc_flows")
     payroll_buffer_days = _optional_whole(settings, "operating_payroll_buffer_days", 0, 365) or 0
     if not per_household and not annual_micros and initial_citizens is None:
         return None
@@ -215,7 +222,8 @@ def operating_settings(settings, populations):
     return OperatingSettings(opening, annual_micros, capital, start_day, reserve,
                              farm is True or farm == "true", income_policy, wealth, convert_bp,
                              portfolio_bp, portfolio_days, conversion_days, arrival_days,
-                             diagnostics is True or diagnostics == "true", usdc_flows, conversion_route, payroll_buffer_days)
+                             diagnostics is True or diagnostics == "true", usdc_flows, conversion_route, payroll_buffer_days,
+                             improvement_pct)
 
 
 class OperatingEconomy(Agent):
@@ -241,8 +249,9 @@ class OperatingEconomy(Agent):
         self.portfolio_active = False
         self.portfolio_frozen = False
         self.ordinary_targets = {}
-        self.usdc_flows = OperatingUsdcFlows() if settings.usdc_flows else None
+        self.usdc_flows = OperatingUsdcFlows(settings.improvement_pct) if settings.usdc_flows else None
         self.prior_usdc = self.usdc_flows.frame() if self.usdc_flows else None
+        self.prior_usdc_day = None
         self.payroll_buffer_days = settings.payroll_buffer_days if self.usdc_flows else 0
         self.payroll_buffers = {}
         self.household_sales_day = None
@@ -589,7 +598,9 @@ class OperatingEconomy(Agent):
         if not self.capital and (not policy or not self.citizens):
             return
         if self.usdc_flows:
-            self.prior_usdc = self.usdc_flows.frame()
+            if day != self.prior_usdc_day:
+                self.prior_usdc = self.usdc_flows.frame()
+                self.prior_usdc_day = day
             dollar_payroll = self.citizens * policy.income_usd * USD * (BP - self.adoption_bp) // (BP * 365)
             self.usdc_flows.act(d, self.firms, self.citizen, [share for _, share, *_ in BUSINESSES],
                                 dollar_payroll, elapsed)
@@ -752,6 +763,8 @@ class OperatingEconomy(Agent):
                 cohort.update(settled)
             targets.update(usdc)
             daily.update({key: str(int(usdc[key]) - int(self.prior_usdc[key])) for key in USDC_CUMULATIVE})
+            if "improvements_usdc" in usdc:
+                daily["improvements_usdc"] = str(int(usdc["improvements_usdc"]) - int(self.prior_usdc["improvements_usdc"]))
             daily.update({key: usdc[key] - self.prior_usdc[key] for key in USDC_MISSES})
             vendors = d.household_living_vendors
             if day != self.household_sales_day:
