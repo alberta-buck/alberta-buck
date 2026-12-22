@@ -5,7 +5,7 @@ import { addr, amount, download, fill, h, parseAmount, prefs } from "./dom.js";
 import { savingsDiagnostics } from "../savings/diagnostics.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
-import { circulationDefaults, communitySettings, matureCapital, maturePopulation } from "../savings/community.js";
+import { circulationDefaults, communitySettings, establishedOperatingSettings, matureCapital, maturePopulation } from "../savings/community.js";
 import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
 import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
@@ -244,21 +244,25 @@ export function mountSavings(ctx) {
   const demandFields = [incomeSetting, ...adoptionFields, ...reserveFields, ...customerFields];
   const usdcFlowsKey = "scenario.operating_usdc_flows";
   const balanceSheetIn = h("input", { type: "checkbox", onchange: () => drawOperatingSettings() });
-  function balanceSetting(key, label, min, max, step, initial = "") {
+  const matureOpeningKey = "scenario.operating_mature_opening";
+  const matureOpeningIn = h("input", { type: "checkbox" });
+  function balanceSetting(key, label, min, max, step, initial = establishedOperatingSettings[key] ?? "") {
     const input = h("input", { type: "number", "aria-label": label, min, max, step, value: initial, required: initial !== "" });
     return { key, initial, input, field: priceField(label, input) };
   }
   const capitalSettings = [
-    balanceSetting("scenario.operating_wealth_usd", "Opening wealth per citizen (USDC)", 1, Number.MAX_SAFE_INTEGER, 1, 5000),
-    balanceSetting("scenario.operating_convert_pct", "Opening cash available to convert (%)", 0, 100, .01, 25),
-    balanceSetting("scenario.operating_payroll_buffer_days", "USDC payroll reserve (days)", 0, 365, 1, 1),
+    balanceSetting("scenario.operating_wealth_usd", "Opening wealth per citizen (USDC)", 1, Number.MAX_SAFE_INTEGER, 1),
+    balanceSetting("scenario.operating_convert_pct", "Opening cash available to convert (%)", 0, 100, .01),
+    balanceSetting("scenario.operating_payroll_buffer_days", "USDC payroll reserve (days)", 0, 365, 1),
     balanceSetting("scenario.operating_citizens", "Opening citizens override", 1, 10000000, 1),
   ];
+  const [wealthSetting] = capitalSettings;
   const portfolioSettings = [
-    balanceSetting("scenario.operating_portfolio_pct", "BUCK portfolio target (%)", 0, 100, .01, 5),
-    balanceSetting("scenario.operating_portfolio_days", "Portfolio conversion ramp (days)", 0, 36500, 1, 30),
+    balanceSetting("scenario.operating_portfolio_pct", "BUCK portfolio target (%)", 0, 100, .01),
+    balanceSetting("scenario.operating_portfolio_days", "Portfolio conversion ramp (days)", 0, 36500, 1),
     balanceSetting("scenario.operating_conversion_days", "Stop portfolio conversion after day", 0, 36500, 1),
   ];
+  const [portfolioSetting] = portfolioSettings;
   const arrivalSettings = [
     balanceSetting("scenario.operating_arrival_days", "Stop citizen arrivals after day", 0, 36500, 1),
     balanceSetting("agents.HouseholdPopulationAgent.arrival_days", "Stop detailed household arrivals after day", 0, 36500, 1),
@@ -277,6 +281,8 @@ export function mountSavings(ctx) {
     h("div", { class: "row" }, capitalSettings.map(({ field }) => field)),
     h("p", { class: "hint" }, "The portfolio target sets intended BUCK holdings independently of the share of bills paid in BUCK. Blank cutoffs allow conversion and arrivals to continue. Zero stops them at opening."),
     h("div", { class: "row" }, portfolioSettings.map(({ field }) => field), priceField("Conversion route", conversionRoute)),
+    h("label", { class: "inline" }, matureOpeningIn, "Fund mature operating balances at opening"),
+    h("p", { class: "hint" }, "Opening citizens and firms buy BUCK at 1:1 with available USDC to fund their reserves and full portfolio targets. They buy directly from separate insured asset owners who take on BUCK debt before day zero. Later arrivals convert through the selected market route."),
     h("div", { class: "row" }, arrivalSettings.map(({ field }) => field)), businessBorrowerOptions);
   const balanceSettings = h("div", {}, h("label", { class: "inline" }, balanceSheetIn, "Model USDC conversion balance sheets"), balanceOptions);
   const reserveHint = h("p", { class: "hint", "aria-live": "polite" });
@@ -289,9 +295,16 @@ export function mountSavings(ctx) {
     const [income, start, end, days, ...buffers] = fields.map(({ input }) => input.valueAsNumber);
     const target = (share) => reservePerCitizen(income, share, ...buffers).toFixed(2);
     const path = days && start !== end ? `from ${target(start)} to ${target(end)}` : target(end);
-    reserveHint.textContent = `Citizens and businesses together aim to hold about ${path} BUCK per citizen. `
-      + "Actual balances depend on cash available and how much the market can sell.";
+    const portfolio = wealthSetting.input.valueAsNumber * portfolioSetting.input.valueAsNumber / 100;
+    reserveHint.textContent = `Citizens and businesses together aim to hold about ${path} BUCK in reserves per citizen. `
+      + (matureOpeningIn.checked
+        ? (Number.isFinite(portfolio) ? `The opening also targets ${usd(portfolio)} per citizen for the full BUCK portfolio. ` : "")
+          + "Opening purchases depend on available cash and insured credit."
+        : "Actual balances depend on available cash and how much the market can sell.");
   }
+  matureOpeningIn.addEventListener("change", drawReserveHint);
+  wealthSetting.input.addEventListener("input", drawReserveHint);
+  portfolioSetting.input.addEventListener("input", drawReserveHint);
   for (const { input } of demandFields) input.addEventListener("input", drawReserveHint);
   function setAdoption(start, end, days) {
     adoptionStart.input.value = start;
@@ -347,10 +360,31 @@ export function mountSavings(ctx) {
     const income = demandSel.value === "income";
     incomeSetting.field.hidden = adoptionSettings.hidden = !income;
     if (!income) balanceSheetIn.checked = false;
+    if (!balanceSheetIn.checked) matureOpeningIn.checked = false;
     balanceOptions.hidden = !balanceSheetIn.checked;
     capitalIn.disabled = balanceSheetIn.checked;
     drawReserveHint();
     drawCommunity();
+  }
+  function loadOperatingSettings(sets) {
+    communitySel.value = sets["scenario.community"] ?? "";
+    const farm = sets["scenario.operating_farm"] ?? (communitySel.value === "mature");
+    farmIn.checked = farm === true || farm === "true";
+    demandSel.value = S.local && Number(sets[incomeSetting.key]) > 0 ? "income" : "legacy";
+    for (const { key, initial, input } of demandFields) input.value = sets[key] ?? initial;
+    balanceSheetIn.checked = [true, "true"].includes(sets[usdcFlowsKey]);
+    matureOpeningIn.checked = [true, "true"].includes(sets[matureOpeningKey]);
+    for (const { key, initial, input } of balanceFields) input.value = sets[key] ?? initial;
+    conversionRoute.value = sets[conversionRouteKey] ?? "direct";
+    citizensIn.value = sets["scenario.citizens_per_household"] ?? 10;
+    citizenArrivalsIn.value = sets["scenario.citizen_arrival_rate"] ?? "";
+    capitalIn.value = sets["scenario.operating_capital_usd"] ?? "";
+    drawOperatingSettings();
+  }
+  function applyEstablishedSettings() {
+    loadOperatingSettings(establishedOperatingSettings);
+    for (const role of ["debtor", "saver", "investor"]) householdSelects[`${role}_rate`].value = "0";
+    drawCitizenArrivalDefault();
   }
   communitySel.addEventListener("change", () => {
     farmIn.checked = communitySel.value === "mature";
@@ -369,6 +403,7 @@ export function mountSavings(ctx) {
   }
   const operatingSettings = h("fieldset", {},
     h("legend", {}, "Citizen and business economy"),
+    h("button", { type: "button", onclick: applyEstablishedSettings }, "Use established economy settings"),
     h("div", { class: "row" },
       priceField("Opening citizens per investor or debtor", citizensIn),
       priceField("New citizens per year", citizenArrivalsIn),
@@ -492,6 +527,10 @@ export function mountSavings(ctx) {
   const circulationCharts = h("div", { class: "chart-grid", hidden: true }, balancesChart.el, adoptionChart.el);
   const operatingBalances = h("dl", { class: "kv" });
   const operatingFlows = h("dl", { class: "kv" });
+  const openingRefusal = h("p", { class: "hint", hidden: true });
+  const openingBalances = h("dl", { class: "kv" });
+  const matureOpening = h("section", { hidden: true, "aria-labelledby": "mature-opening-title" },
+    h("h4", { id: "mature-opening-title" }, "Mature opening settlement"), openingRefusal, openingBalances);
   const conversionRows = h("tbody");
   const routedConversionCounts = h("dl", { class: "kv" });
   const tradeDiagnostics = h("details", { hidden: true }, h("summary", {}, "Operating trade diagnostics"),
@@ -506,7 +545,7 @@ export function mountSavings(ctx) {
     h("p", { class: "hint" }, "Each account covers the whole group. Payments and receipts are cumulative."), firmLedger);
   const operatingCard = h("section", { class: "card operating-economy", hidden: true, "aria-labelledby": "operating-economy-title" },
     h("h3", { id: "operating-economy-title" }, "Citizen and business economy"),
-    operatingPopulation,
+    operatingPopulation, matureOpening,
     h("h4", {}, "Operating balances"), operatingBalances,
     h("h4", {}, "Cumulative flows"), operatingFlows, tradeDiagnostics,
     h("details", {}, h("summary", {}, "Business groups"),
@@ -726,7 +765,8 @@ export function mountSavings(ctx) {
     serverIn.value = S.local ? "" : S.base;
     S.sid = q.get("world") || prefs.get("savings:sid", "") || newSid();
     prefs.set("savings:sid", S.sid);
-    S.sets = { ...(worldSettings ?? jsonPref("savings:sets", {})) };
+    const defaults = S.local && !q.has("world") ? establishedOperatingSettings : {};
+    S.sets = { ...(worldSettings ?? jsonPref("savings:sets", null) ?? defaults) };
     if (S.local) S.sets["scenario.borrower"] ||= "custom";
     if (S.local && !worldSettings) {
       // Opening the tab starts with the historical tape even after a previous experiment.
@@ -740,18 +780,7 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.community"];
       delete S.sets["scenario.operating_farm"];
     }
-    communitySel.value = S.sets["scenario.community"] ?? "";
-    const farm = S.sets["scenario.operating_farm"] ?? (communitySel.value === "mature");
-    farmIn.checked = farm === true || farm === "true";
-    demandSel.value = S.local && Number(S.sets[incomeSetting.key]) > 0 ? "income" : "legacy";
-    for (const { key, initial, input } of demandFields) input.value = S.sets[key] ?? initial;
-    balanceSheetIn.checked = [true, "true"].includes(S.sets[usdcFlowsKey]);
-    for (const { key, initial, input } of balanceFields) input.value = S.sets[key] ?? initial;
-    conversionRoute.value = S.sets[conversionRouteKey] ?? "direct";
-    drawOperatingSettings();
-    citizensIn.value = S.sets["scenario.citizens_per_household"] ?? 10;
-    citizenArrivalsIn.value = S.sets["scenario.citizen_arrival_rate"] ?? "";
-    capitalIn.value = S.sets["scenario.operating_capital_usd"] ?? "";
+    loadOperatingSettings(S.sets);
     accumulationField.hidden = !S.local;
     kField.hidden = !S.local;
     tokenField.hidden = S.local;
@@ -789,15 +818,18 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.operating_capital_usd"];
       for (const { key } of demandFields) delete S.sets[key];
       for (const { key } of balanceFields) delete S.sets[key];
-      for (const key of [usdcFlowsKey, conversionRouteKey, "scenario.senior_liens", "scenario.operating_trade_diagnostics"]) delete S.sets[key];
+      for (const key of [usdcFlowsKey, matureOpeningKey, conversionRouteKey, "scenario.senior_liens", "scenario.operating_trade_diagnostics"]) delete S.sets[key];
       if (["three-phase", "sine"].includes(S.sets["scenario.prices"])) delete S.sets["scenario.prices"];
       for (const key of Object.keys(S.sets)) {
         if (/^scenario\.(price_noise_pct|usd_inflation_pct|sine_)/.test(key)) delete S.sets[key];
       }
     }
+    const resolvedSettings = S.local ? communitySettings(S.sets) : S.sets;
     for (const [key, select] of Object.entries(householdSelects)) {
       const fallback = (S.local ? SAVINGS_POPULATION[key] : undefined) ?? householdDefaults[key];
-      select.value = String(S.sets[`agents.HouseholdPopulationAgent.${key}`] ?? fallback);
+      const value = resolvedSettings[`agents.HouseholdPopulationAgent.${key}`];
+      select.value = value == null || value === "" ? String(fallback)
+        : key === "surplus_policy" ? String(value) : String(Number(value));
     }
     drawCitizenArrivalDefault();
     pricesSel.value = S.sets["scenario.prices"] || "history";
@@ -815,7 +847,7 @@ export function mountSavings(ctx) {
     const Link = S.local ? LocalLink : SimLink;
     S.link = new Link({
       urls: S.local ? undefined : channels(S.base, S.sid, S.sets),
-      sets: S.local ? communitySettings(S.sets) : S.sets,
+      sets: resolvedSettings,
       onState: (state, detail) => {
         if (state === "building") S.rows = [];          // the replay redraws from day 0
         stateChip.textContent = STATES[state] ?? state;
@@ -863,17 +895,16 @@ export function mountSavings(ctx) {
           if (!S.local) {
             S.saver = new Saver({ link, info, key: prefs.get("savings:key", "") });
             prefs.set("savings:key", S.saver.key);
+            for (const [key, select] of Object.entries(householdSelects)) {
+              select.value = String(info.households?.[key] ?? householdDefaults[key]);
+            }
+            drawCitizenArrivalDefault();
           }
           fill(howLine, info.protected_core ? HOW.protectedCore : S.local
             ? "Manual deposits use the household’s existing cash above its reserve. You control those receipts. "
               + "Account balances and statements update after a transaction. Charts show daily closes."
             : HOW.equity);
           drawTreatment();
-          for (const [key, select] of Object.entries(householdSelects)) {
-            if (S.sets["scenario.community"] && key.startsWith("initial_")) continue;
-            select.value = String(info.households?.[key] ?? householdDefaults[key]);
-          }
-          drawCitizenArrivalDefault();
           ticksSel.value = String(info.ticks_per_day ?? S.sets["scenario.ticks_per_day"] ?? (S.local ? 4 : 2));
           if (prefs.get("savings:seconds", "") !== "") setPace();
           buildCommodities();
@@ -1053,6 +1084,7 @@ export function mountSavings(ctx) {
             if (input.value !== "") sets[key] = input.valueAsNumber;
           }
           sets[usdcFlowsKey] = sets["scenario.senior_liens"] = sets["scenario.operating_trade_diagnostics"] = true;
+          sets[matureOpeningKey] = matureOpeningIn.checked;
           if (conversionRoute.value !== "direct") sets[conversionRouteKey] = conversionRoute.value;
         }
       }
@@ -1359,6 +1391,29 @@ export function mountSavings(ctx) {
   function drawOperatingEconomy(economy, supply, market) {
     operatingCard.hidden = !economy;
     if (!economy) return;
+    const opening = economy.mature_opening;
+    matureOpening.hidden = !opening;
+    if (opening) {
+      const { issuer, funding, refusal } = opening.settlement ?? {};
+      openingRefusal.hidden = !refusal;
+      openingRefusal.textContent = refusal ?? "";
+      fill(openingBalances, [
+        ["Paid to asset owners", opening.paid_usdc, "USDC"],
+        ["Opening BUCK received", opening.received_buck, "BUCK"],
+        ["Opening reserve target", opening.reserve_target_buck, "BUCK"],
+        ["Opening reserve shortfall", opening.reserve_shortfall_buck, "BUCK"],
+        ["Opening portfolio target", opening.portfolio_target_buck, "BUCK"],
+        ["Opening portfolio shortfall", opening.portfolio_shortfall_buck, "BUCK"],
+        ["Insured collateral reference value", issuer?.collateral_usdc, "USDC"],
+        ["Opening BUCK debt", issuer?.liability_buck, "BUCK"],
+        ["Insurance premium", issuer?.premium_buck, "BUCK"],
+        ["Funding advanced", funding?.advanced_buck, "BUCK"],
+        ["Funding returned", funding?.returned_buck, "BUCK"],
+        ["Funding shortfall", funding?.shortfall_buck, "BUCK"],
+      ].filter(([, value]) => value != null).flatMap(([label, value, unit]) => [
+        h("dt", {}, label), h("dd", {}, walletCurrency(value, unit)),
+      ]));
+    }
     const count = (value) => Number(value).toLocaleString("en-US");
     operatingPopulation.textContent = `${count(economy.citizens)} citizens and `
       + `${count(economy.businesses)} businesses represented by shared wallets.`

@@ -183,6 +183,34 @@ test("conversion reports retain cash, routed approvals and order amounts without
   assert.ok(!JSON.stringify(report).includes("secret"));
 });
 
+test("mature opening diagnostics preserve amounts and omit wallet addresses", () => {
+  const mature_opening = {
+    paid_usdc: "2100000", received_buck: 2100000n, reserve_shortfall_buck: "0", portfolio_shortfall_buck: "200000",
+    wallets: [{ name: "Citizens", address: "secret", protected_usdc: "9000000" }],
+    settlement: {
+      issued_buck: "2120000", settled_buck: "2100000",
+      issuer: { address: "secret", collateral_usdc: "4000000", liability_buck: "2120000", premium_buck: "20000" },
+      funding: { source_address: "secret", advanced_buck: "1000000", returned_buck: "1000000", shortfall_buck: "0" },
+      settlements: [{ wallet: "Citizens", address: "secret", buck: "2100000", usdc: "2100000" }],
+    },
+  };
+  const report = savingsDiagnostics({
+    sets: { "scenario.operating_mature_opening": true },
+    rows: [{ day: 0, operatingEconomy: { mature_opening } }, { day: 1, operatingEconomy: { mature_opening } }, { day: 2 }],
+  });
+  const opening = report.daily[0].operating.mature_opening;
+  assert.equal(report.settings["scenario.operating_mature_opening"], true);
+  assert.equal(opening.received_buck, "2100000");
+  assert.equal(opening.portfolio_shortfall_buck, "200000");
+  assert.equal(opening.wallets[0].protected_usdc, "9000000");
+  assert.equal(opening.settlement.issuer.liability_buck, "2120000");
+  assert.equal(opening.settlement.funding.advanced_buck, "1000000");
+  assert.equal(opening.settlement.settlements[0].usdc, "2100000");
+  assert.equal(report.daily[1].operating.mature_opening, null);
+  assert.equal(report.daily[2].operating.mature_opening, null);
+  assert.ok(!JSON.stringify(report).includes("secret"));
+});
+
 test("loan summaries convert micro-units once and leave absent archive fields unavailable", () => {
   const rows = [
     row({ day: 0, households: { mortgage: "1200000" } }),

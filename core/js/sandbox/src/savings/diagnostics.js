@@ -11,7 +11,7 @@ const SETTINGS_FIELDS = [
   "scenario.operating_payroll_buffer_days", "scenario.operating_citizens", "scenario.operating_wealth_usd", "scenario.operating_convert_pct",
   "scenario.operating_arrival_days", "scenario.operating_usdc_flows", "scenario.senior_liens", "scenario.business_borrowers",
   "scenario.operating_portfolio_pct", "scenario.operating_portfolio_days", "scenario.operating_conversion_days",
-  "scenario.operating_conversion_route", "scenario.operating_trade_diagnostics",
+  "scenario.operating_conversion_route", "scenario.operating_trade_diagnostics", "scenario.operating_mature_opening",
   "scenario.operating_capital_usd", "scenario.operating_farm", "scenario.borrower",
   "scenario.operating_external_budget_usd", "scenario.operating_external_days",
   "scenario.operating_income_usd", "scenario.operating_adoption_start_pct", "scenario.operating_adoption_end_pct",
@@ -58,6 +58,37 @@ const OPERATING_FIELDS = [
   "citizen_short_buck", "citizen_mid_buck", "citizen_short_target_buck", "citizen_mid_target_buck",
   "citizen_mid_shortfall_buck", "business_buck", "supplier_arrears_buck", "payroll_arrears_buck", "payroll_accrued_unpaid_buck",
 ];
+const OPENING_FIELDS = [
+  "opening_usdc", "protected_usdc", "payroll_floor_usdc", "convertible_usdc",
+  "reserve_target_buck", "portfolio_target_buck", "paid_usdc", "received_buck",
+  "reserve_shortfall_buck", "portfolio_shortfall_buck",
+];
+
+function openingSummary(opening) {
+  if (!opening) return null;
+  const { settlement, wallets } = opening;
+  return {
+    ...pick(opening, OPENING_FIELDS),
+    wallets: Array.isArray(wallets) ? wallets.map((wallet) => pick(wallet, ["name", ...OPENING_FIELDS])) : null,
+    settlement: settlement ? {
+      ...pick(settlement, [
+        "reference_num", "reference_den", "reference_basis", "requested_buck", "requested_usdc",
+        "issued_buck", "settled_buck", "settled_usdc", "unfilled_buck", "supply_before_buck", "supply_after_buck", "refusal",
+      ]),
+      issuer: settlement.issuer ? pick(settlement.issuer, [
+        "credit_id", "collateral_description", "collateral_usdc", "collateral_value_basis", "k_wad",
+        "face_buck", "activated_buck", "liability_buck", "premium_buck", "premium_rate_bp", "buck_balance", "usdc_balance",
+      ]) : null,
+      funding: settlement.funding ? pick(settlement.funding, [
+        "source_description", "factor_wad", "required_buck", "advanced_buck", "returned_buck",
+        "source_before_buck", "source_after_buck", "shortfall_buck",
+      ]) : null,
+      settlements: Array.isArray(settlement.settlements) ? settlement.settlements.map((sale) => pick(sale, [
+        "wallet", "buck", "usdc", "buck_before", "buck_after", "usdc_before", "usdc_after",
+      ])) : null,
+    } : null,
+  };
+}
 
 function scalar(value) {
   if (typeof value === "bigint") return String(value);
@@ -164,6 +195,14 @@ const UNITS = {
   "operating.*_usdc": "USDC base units (6 decimals)",
   "operating.daily_flows.*_buck": "BUCK base units (6 decimals)",
   "operating.daily_flows.*_usdc": "USDC base units (6 decimals)",
+  "operating.mature_opening.**.*_buck": "BUCK base units (6 decimals)",
+  "operating.mature_opening.**.*_usdc": "USDC base units (6 decimals)",
+  "operating.mature_opening.settlement.issuer.buck_balance": "BUCK base units (6 decimals)",
+  "operating.mature_opening.settlement.issuer.usdc_balance": "USDC base units (6 decimals)",
+  "operating.mature_opening.settlement.settlements.*.{buck,buck_before,buck_after}": "BUCK base units (6 decimals)",
+  "operating.mature_opening.settlement.settlements.*.{usdc,usdc_before,usdc_after}": "USDC base units (6 decimals)",
+  "operating.mature_opening.settlement.{issuer.k_wad,funding.factor_wad}": "ratio (18 decimals)",
+  "operating.mature_opening.settlement.issuer.premium_rate_bp": "basis points",
   "shock.{shockBought,shockSold}": "USD",
   "wheel.{credited,callers,gasUsd}": "USD",
   "selectedHousehold.history.{debt,buckDebt,baselineDebt,worth,baselineWorth}": "USD base units (6 decimals)",
@@ -183,6 +222,7 @@ export function savingsDiagnostics({ rows = [], sets = {}, info, books, priceMod
     ? Object.fromEntries(Object.keys(CUSTOM_BORROWER_FIELDS).map((key) => [key, number(custom[key])]))
     : null;
 
+  const openingIndex = rows.findIndex((row) => row.operatingEconomy?.mature_opening);
   const daily = rows.map((row, i) => {
     const day = number(row.day);
     const previous = rows[i - 1];
@@ -216,6 +256,7 @@ export function savingsDiagnostics({ rows = [], sets = {}, info, books, priceMod
       operating: {
         ...pick(row.operatingEconomy, OPERATING_FIELDS),
         daily_flows: pick(row.operatingEconomy?.daily_flows, OPERATING_FLOWS),
+        mature_opening: i === openingIndex ? openingSummary(row.operatingEconomy.mature_opening) : null,
       },
       markets: pick(row.marketDiagnostics, MARKET_FIELDS),
       rebalances: rebalanceSummary(row.rebalanceFills),

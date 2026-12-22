@@ -7,6 +7,25 @@ import circulationDefaults from "../../../../../alberta_buck/sim/experiments/cir
 export { circulationDefaults };
 export const maturePopulation = mature.agents.HouseholdPopulationAgent;
 export const matureCapital = mature.scenario.operating_capital_usd;
+export const establishedOperatingSettings = {
+  ...Object.fromEntries(Object.entries(circulationDefaults).map(([key, value]) => [`scenario.${key}`, value])),
+  "scenario.community": "mature",
+  "scenario.citizens_per_household": 1000,
+  "scenario.citizen_arrival_rate": 0,
+  "scenario.operating_farm": true,
+  "scenario.operating_usdc_flows": true,
+  "scenario.operating_mature_opening": true,
+  "scenario.operating_wealth_usd": 5000,
+  "scenario.operating_convert_pct": 25,
+  "scenario.operating_payroll_buffer_days": 1,
+  "scenario.operating_portfolio_pct": 5,
+  "scenario.operating_portfolio_days": 30,
+  "scenario.operating_trade_diagnostics": true,
+  "scenario.senior_liens": true,
+  "agents.HouseholdPopulationAgent.debtor_rate": 0,
+  "agents.HouseholdPopulationAgent.saver_rate": 0,
+  "agents.HouseholdPopulationAgent.investor_rate": 0,
+};
 
 export function communitySettings(sets) {
   if (!sets["scenario.community"]) return sets;

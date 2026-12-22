@@ -54,6 +54,8 @@ for (const mode of ["true", "core", "timed", "timed365"]) {
     assert.equal(await treatment.inputValue(), "false");
     await treatment.selectOption(mode);
     await page.getByLabel("ticks per day", { exact: true }).selectOption("1");
+    await page.getByLabel("Opening community", { exact: true }).selectOption("");
+    await page.getByLabel("Operating demand", { exact: true }).selectOption("legacy");
     for (const role of ["debtors", "savers", "investors"]) {
       await page.getByLabel(`Opening ${role}`, { exact: true }).selectOption("0");
     }
@@ -94,7 +96,7 @@ for (const mode of ["true", "core", "timed", "timed365"]) {
   });
 }
 
-test("USDC balance sheet controls start a conversion world and clear in legacy mode", { skip, timeout: 360_000 }, async (t) => {
+test("fresh local worlds use the established opening and conversion controls clear in legacy mode", { skip, timeout: 360_000 }, async (t) => {
   const server = await serve();
   t.after(() => server.close());
   const browser = await chromium.launch();
@@ -106,11 +108,42 @@ test("USDC balance sheet controls start a conversion world and clear in legacy m
   await page.getByText("World settings", { exact: true }).click();
   const field = (name) => page.getByLabel(name, { exact: true });
   const demand = field("Operating demand"), balanceSheet = field("Model USDC conversion balance sheets");
+  const matureOpening = field("Fund mature operating balances at opening");
   const capital = field("Opening operating capital (USD)");
+  assert.equal(await demand.inputValue(), "income");
+  assert.equal(await field("Opening community").inputValue(), "mature");
+  assert.equal(await field("Opening citizens per investor or debtor").inputValue(), "1000");
+  for (const label of ["New citizens per year", "New debtors / year", "New savers / year", "New investors / year"]) {
+    assert.equal(await field(label).inputValue(), "0", label);
+  }
+  assert.equal(await balanceSheet.isChecked(), true);
+  assert.equal(await matureOpening.isChecked(), true);
+  assert.ok(await page.getByText(/The opening also targets \$250\.00 per citizen for the full BUCK portfolio/).isVisible());
+  await page.waitForFunction(() => globalThis.savings?.rows[0]?.operatingEconomy?.mature_opening,
+    null, { timeout: WORLD_MS });
+  const fresh = await page.evaluate(() => globalThis.savings.rows[0].operatingEconomy);
+  assert.equal(fresh.initial_citizens, 16000);
+  assert.equal(fresh.adoption_bp, 1000);
+  const initialSettlement = fresh.mature_opening;
+  assert.equal(initialSettlement.reserve_shortfall_buck, "0");
+  assert.equal(initialSettlement.portfolio_shortfall_buck, "0");
+  assert.equal(initialSettlement.received_buck, "13764383561464");
+  assert.equal(initialSettlement.paid_usdc, initialSettlement.received_buck);
+  assert.equal(fresh.daily_flows.opening_usdc, "0");
+  assert.ok(BigInt(fresh.bought_usdc) < BigInt(initialSettlement.paid_usdc));
+  await demand.selectOption("legacy");
+  await field("Opening community").selectOption("");
   assert.equal(await balanceSheet.isVisible(), false);
   await demand.selectOption("income");
   assert.equal(await balanceSheet.isChecked(), false);
   await balanceSheet.check();
+  assert.equal(await matureOpening.isChecked(), false);
+  await matureOpening.check();
+  await balanceSheet.uncheck();
+  assert.equal(await matureOpening.isVisible(), false);
+  await balanceSheet.check();
+  assert.equal(await matureOpening.isChecked(), false);
+  await matureOpening.check();
   assert.equal(await capital.isDisabled(), true);
   assert.equal(await field("Opening commercial borrowers").isVisible(), false);
   await field("Opening community").selectOption("mature");
@@ -133,14 +166,18 @@ test("USDC balance sheet controls start a conversion world and clear in legacy m
   await newWorld();
   await page.waitForFunction(() => globalThis.savings?.rows[1]?.operatingEconomy?.payroll_due_usdc != null,
     null, { timeout: WORLD_MS });
-  const { frame, sets } = await page.evaluate(() => ({ frame: globalThis.savings.rows[1].operatingEconomy, sets: globalThis.savings.sets }));
+  const { opening, frame, sets } = await page.evaluate(() => ({
+    opening: globalThis.savings.rows[0].operatingEconomy.mature_opening,
+    frame: globalThis.savings.rows[1].operatingEconomy,
+    sets: globalThis.savings.sets,
+  }));
   const expected = {
     "scenario.operating_payroll_buffer_days": 1, "scenario.operating_wealth_usd": 5000, "scenario.operating_convert_pct": 25,
     "scenario.operating_portfolio_pct": 5, "scenario.operating_portfolio_days": 30,
     "scenario.operating_usdc_flows": true, "scenario.senior_liens": true, "scenario.operating_trade_diagnostics": true,
     "scenario.operating_citizens": 40, "scenario.business_borrowers": 3, "scenario.operating_conversion_days": 2,
     "scenario.operating_arrival_days": 0, "agents.HouseholdPopulationAgent.arrival_days": 0,
-    "scenario.operating_conversion_route": "best",
+    "scenario.operating_conversion_route": "best", "scenario.operating_mature_opening": true,
   };
   for (const [key, value] of Object.entries(expected)) assert.equal(sets[key], value, key);
   assert.equal(sets["scenario.operating_capital_usd"], undefined);
@@ -150,19 +187,40 @@ test("USDC balance sheet controls start a conversion world and clear in legacy m
   assert.equal(BigInt(frame.payroll_buffer_usdc), BigInt(frame.daily_flows.payroll_due_usdc));
   assert.ok(BigInt(frame.household_sales_usdc) > 0n);
   assert.equal(BigInt(frame.payroll_due_usdc), BigInt(frame.payroll_usdc) + BigInt(frame.payroll_arrears_usdc));
+  assert.ok(BigInt(opening.received_buck) > 0n);
+  assert.equal(opening.paid_usdc, opening.received_buck);
   const operating = page.getByRole("region", { name: "Citizen and business economy" });
+  const openingSettlement = operating.getByRole("region", { name: "Mature opening settlement" });
+  for (const label of ["Opening reserve shortfall", "Opening portfolio shortfall", "Opening BUCK debt", "Funding advanced"]) {
+    assert.ok(await openingSettlement.getByText(label, { exact: true }).isVisible(), label);
+  }
   for (const label of ["Citizen checking", "Citizen emergency savings", "Protected cash", "Overdue USDC wages", "Detailed household purchases"]) {
     assert.ok(await operating.getByText(label, { exact: true }).filter({ visible: true }).isVisible(), label);
   }
   await operating.getByText("Operating trade diagnostics", { exact: true }).click();
   assert.ok(await operating.getByRole("table", { name: "Operating conversion orders" }).isVisible());
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download diagnostics" }).click();
+  const report = JSON.parse(readFileSync(await (await download).path(), "utf8"));
+  assert.equal(report.settings["scenario.operating_mature_opening"], true);
+  assert.equal(report.daily[0].operating.mature_opening.paid_usdc, opening.paid_usdc);
 
   await demand.selectOption("legacy");
   assert.equal(await balanceSheet.isVisible(), false);
+  assert.equal(await matureOpening.isChecked(), false);
   assert.equal(await capital.isEnabled(), true);
+  await field("New debtors / year").selectOption("2");
   await newWorld();
   const legacy = await page.evaluate(() => globalThis.savings.sets);
   for (const key of Object.keys(expected)) assert.equal(legacy[key], undefined, key);
+  await field("Starting K").fill("0.55");
+  await page.getByRole("button", { name: "Use established economy settings" }).click();
+  assert.equal(await field("Starting K").inputValue(), "0.55");
+  assert.equal(await field("Opening citizens override").inputValue(), "");
+  assert.equal(await matureOpening.isChecked(), true);
+  assert.deepEqual(await page.evaluate(() => globalThis.savings.sets), legacy);
+  await page.waitForFunction(() => globalThis.savings?.info?.local, null, { timeout: WORLD_MS });
+  assert.equal(await field("New debtors / year").inputValue(), "0");
   assert.deepEqual(errors, []);
 });
 
@@ -174,6 +232,7 @@ test("income and adoption controls drive funded operating wallets and the K char
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", "{}"));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   const field = (name) => page.getByLabel(name, { exact: true });
   const button = (name) => page.getByRole("button", { name, exact: true }).click();
@@ -187,7 +246,7 @@ test("income and adoption controls drive funded operating wallets and the K char
     .map(async (label) => Number(await field(label).inputValue())));
   await button("Slow adoption");
   assert.deepEqual(await policy(), [2, 10, 730]);
-  assert.ok(await page.getByText(/from 122\.05 to 610\.27 BUCK per citizen/).isVisible());
+  assert.ok(await page.getByText(/from 122\.05 to 610\.27 BUCK in reserves per citizen/).isVisible());
   await button("Zero growth");
   assert.deepEqual(await policy(), [10, 10, 0]);
   for (const label of ["New debtors / year", "New savers / year", "New investors / year", "New citizens per year"]) {
@@ -247,6 +306,7 @@ test("settings fund a local citizen and business economy", { skip, timeout: 360_
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", "{}"));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   await page.getByText("World settings", { exact: true }).click();
   const citizens = page.getByLabel("Opening citizens per investor or debtor", { exact: true });
@@ -481,6 +541,7 @@ test("mature community keeps grouped households, the featured wallet and farm bo
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", "{}"));
     await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
     await page.getByText("World settings", { exact: true }).click();
     const chooser = page.getByLabel("Opening community", { exact: true });
