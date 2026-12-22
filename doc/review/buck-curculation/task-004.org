@@ -44,3 +44,14 @@ both runtimes and found material price differences. The aggregate
 now also reports opening mortgage, ordinary bank payments, refinancing,
 market purchases and sales and paid living costs where all actual
 statements are available. Missing historic totals remain unavailable.
+
+* Established opening parity
+- [ ] Port [[file:task-003.org][003]] into the Python setup phase before the first measured
+  tick and before opening capital marks. Keep the old conversion
+  schedule available. Python currently rejects the established flag
+  before deployment to prevent accidental comparisons to conversion.
+- [ ] Run the same cash allocation, payroll floor, collateral and
+  funding checks against the Python EVM. Match exact balances at the
+  common opening instant. Require unchanged pool depth, an equal return
+  of the temporary advance and explicit recording of funding shortages.
+  Compare day-zero orders independently of these opening transfers.

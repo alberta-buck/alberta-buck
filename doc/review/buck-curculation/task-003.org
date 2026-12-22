@@ -1,17 +1,158 @@
 #+title: 003 · Opening balance sheets
 [[file:../buck-circulation.org][Circulation index]]
 
+* Local Savings default
+Fresh local worlds use Income and adoption with a mature community,
+1,000 operating citizens per investor or debtor (16,000 initially),
+37,500 USD annual income per citizen, 10% BUCK payments, 5,000 USDC
+opening wealth each including firm cash, 25% available for conversion,
+one day of USDC payroll protected and 5% additional portfolio demand.
+The 14/7/27-day reserve targets cover checking, emergencies and firms.
+Set all arrival rates to zero for a stationary population. Keep the
+existing K and basket settings independent of the operating preset.
+
+For saved settings use World settings, Use established economy settings,
+then New world. To measure adoption from USDC, uncheck Fund mature
+operating balances at opening. To measure growth, change the new citizen
+rate or leave it blank to follow investor and debtor arrivals.
+
+** Why the two openings matter
+The day-101 export from the original conversion had 16,000 operating
+citizens at day zero and 18,212 at day 101. Its implied arrival rate was
+8,000/year. The 10% payment share required 9.764M BUCK of reserves on
+day zero. At the close wallets held only 173k. The portfolio target
+then rose to 4.182M by day 30. BUCK was dear at 100 of 102 closes.
+The worst closing basket cost was 0.974204 BUCK on day 60. K rose
+from 0.50 to 0.5746. By day 101 the basket cost was back to 1.0001.
+
+| Days   | Mean signed closing error % | Spent buying BUCK (USDC) |
+|--------+-----------------------------+--------------------------|
+|   0–29 |                       0.583 |                3,825,022 |
+|  30–59 |                       1.704 |                3,084,568 |
+|  60–79 |                       1.852 |                1,094,476 |
+| 80–101 |                       0.620 |                  355,737 |
+
+Daily intended orders summed to 926.13M USDC including retries.
+8.36M actually traded and sales returned 24,960 USDC. Closing ordinary
+and portfolio targets totalled 15.50M BUCK against 7.83M held. Citizens
+held more than their ordinary targets while firms held just 2.40M
+against 7.58M of ordinary reserves. Aggregate USDC availability cannot
+be applied to another wallet's bills.
+
+** Funded opening
+Before the first measured WebEVM tick, assign operating wealth among
+the five ordinary wallets. Within the existing 48M firm endowment,
+257,534 USDC moves from the small to large firm allocation in the
+16,000-person case so each can afford its reserve and portfolio. No
+post-opening transfers between firms are implied by that allocation.
+
+[[file:../../../core/js/src/agents/operating-opening.js][The settlement]] exchanges available USDC for BUCK at assumed opening
+parity with a separate property owner. The owner pledges modeled
+unencumbered commercial property through the existing insured credit
+facility. A 25 bp annual rate finances a 2.5% premium on coverage.
+The owner borrows the funding gate balance from idle SimLP cash and
+repays it within the same simulated instant. Actual payment receipts,
+debt, insurance and supply changes reconcile. The settlement does not
+trade through or deepen the AMMs. Report any remaining shortfall.
+
+At K0 0.50 the opening bought 13,764,383.561464 BUCK from 80M USDC
+and left the full 60M protected. The owner incurred 14,488,824.575044
+BUCK of principal including 724,441.013580 BUCK of insurance against
+28,977,640.543214 of coverage. The temporary advance was 363,470.081317
+BUCK. This counterparty holds its USDC and has no subsequent trading
+policy. The collateral is an explicit assumption about earlier issuers.
+Sizing it at effective K changes the assumed collateral between K runs.
+
+Only operating checking, emergency, business and liquid portfolio
+balances are initialized. Detailed households retain their lifecycle
+books and decisions. Future entrants pay market prices. USDC wages
+still have the savings recirculation issue in [[file:task-002.org][002]]. The Python backend
+rejects the new switch until its startup can perform the same settlement.
+
+** Reproduce the opening check
+Use the first 28 closes to include all three pay periods and the
+first common payday. Compare four evenly spaced basket cost readings
+per day, the stock held, actual market purchases, wages and spending.
+Keep the opening settlement out of measured market flow.
+
+#+begin_src sh
+mkdir -p build/sim/opening-check
+for mode in conversion established; do
+    flags=()
+    if [ "$mode" = established ]; then flags+=(--mature-opening); fi
+    node core/js/bin/savings-circulation.mjs --arm fixed-10 --days 28 \
+        --ticks-per-day 4 --citizens-per-household 1000 --wealth-usd 5000 \
+        --convert-pct 25 --payroll-buffer-days 1 --portfolio-pct 5 \
+        --portfolio-days 30 --usdc-flows --senior-liens --maintenance-only \
+        --k0-pct 75 "${flags[@]}" >"build/sim/opening-check/$mode.jsonl"
+done
+python3 scripts/summarize-savings-circulation.py build/sim/opening-check/*.jsonl
+#+end_src
+
+To reproduce the exported world, remove =--maintenance-only= and
+=--k0-pct 75= and add =--debtor-rate 2 --saver-rate 2 --investor-rate 6
+--citizens-per-year 8000=. The CLI defaults to K0 0.50 and accumulation.
+The first 32 conversion closes exactly matched the supplied browser
+trace on K, closing basket cost, supply and cumulative operating buys.
+The replay stopped there. The full 102-close observations above use
+the original export. Keep the private household export outside Git.
+
+** First 28 closes
+Local files are in =build/sim/opening-003/=. All rows cover days 0–27
+on the same tape and seed, with 112 samples each. Net buys measure
+operating USDC paid less received on the market. The last two columns
+are peak overdue BUCK payroll and cumulative missed BUCK spending.
+Positive signed error means a dear BUCK. USDC payroll was current in
+every case. All runs included some household refinancing refusals
+when quoted terms changed. No credit or funding reverts were counted.
+
+| Run               |   K0 | Closing K | Net buys USDC | Abs % | Signed % | Overdue |  Missed |
+|-------------------+------+-----------+---------------+-------+----------+---------+---------|
+| conversion-prefix | 0.50 |    0.5131 |     3,572,621 | 0.620 |    0.614 | 284,227 | 827,748 |
+| established       | 0.50 |    0.5019 |       776,341 | 0.171 |   -0.026 |       0 |       0 |
+| stationary        | 0.50 |    0.5017 |       588,082 | 0.188 |   -0.045 |       0 |       0 |
+| convertdefault    | 0.75 |    0.7618 |     3,568,827 | 0.565 |    0.556 | 264,712 | 811,413 |
+| default           | 0.75 |    0.7511 |       586,890 | 0.205 |   -0.088 |       0 |       0 |
+| reserves          | 0.75 |    0.7498 |       425,636 | 0.238 |   -0.141 |       0 |       0 |
+| small             | 0.75 |    0.7486 |        91,112 | 0.302 |   -0.242 |       0 |       0 |
+
+The first two rows use the exported growth rates. Stationary removes
+arrivals. All three use accumulation during its warmup. The last four
+use the sandbox maintenance default and no arrivals. Compare the two
+openings within each group. Reserves sets the portfolio to zero and
+small uses 1,600 citizens with the 5% portfolio. The funded 16,000
+case with a 5% portfolio had the lowest absolute error of these three
+maintenance alternatives. Its issuer incurred 14.239M BUCK against
+18.985M of coverage. This is a startup comparison on a single tape.
+It establishes neither a preferred K nor long-term solvency.
+
+** Interpreting changes in demand
+Measure each wallet's change in target separately from yesterday's
+unfilled order. An entrant brings new wealth and payment obligations.
+Adoption changes both BUCK and USDC payroll. A change in K affects the
+amount an owner could borrow. It causes no purchase on its own.
+Look for a confirmed loan, trade or change in planned spending.
+
+Even under fixed adoption and population, firms pay together every
+7, 14 and 28 days. Consumers spend daily, buy below target and only
+sell above 125% of target. In the default world, BUCK payroll paid on
+day 27 was 1.995M. Citizen balances rose from 3.881M to 5.642M while
+business balances fell from 10.399M to 8.552M. This is mostly a
+transfer within the sector. Compare complete pay cycles. For a future
+test, stagger payroll phases or explicitly account for cash needed
+until the next payday before buying, and measure the resulting turnover.
+
 * Checks
 - [X] Preserve an adoption case. Start with finite USDC and place
   depth-limited purchases through actual markets. Track unfilled targets.
-- [ ] Define a distinct mature monetary opening. Inventory every
+- [-] Define a distinct mature monetary opening. Inventory every
   outstanding insured issuance, its collateral and its corresponding
   holders. Transfer or sell existing money with real consideration.
   Quantify any extra issuance explicitly and keep pool depth independent.
 - [ ] Reconcile total supply to every wallet and pool before day zero.
   Separate ordinary balances, pool inventories, LP wallets, treasury,
   desk, basket and detailed households. Avoid duplicate ownership.
-- [ ] Finish any funded opening transfers and market warmup before ROI
+- [-] Finish any funded opening transfers and market warmup before ROI
   measurements. Show shortages instead of forcing requested holdings.
 
 The mature community roster describes family stages. It alone establishes

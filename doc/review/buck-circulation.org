@@ -6,7 +6,8 @@ grows and then stops? Start in the local Savings sandbox. Hold contracts,
 K parameters and commodity inputs fixed within each experiment.
 
 Distinguish [[file:buck-curculation/task-007.org][conversion from USDC]] from [[file:buck-curculation/task-003.org][an established BUCK opening]].
-Compare both before interpreting equilibrium K.
+Fresh local Savings worlds start with established operating balances.
+Compare both openings before interpreting equilibrium K.
 
 * Sandbox first
 - [X] [[file:buck-curculation/task-001.org][001 · Income, adoption and population controls]]
@@ -16,8 +17,9 @@ Compare both before interpreting equilibrium K.
 - [X] [[file:buck-curculation/task-005.org][005 · Matched short runs measuring K and purchasing power]]
 - [X] [[file:buck-curculation/task-007.org][007 · Conversion of an existing USDC economy]]
 
-Next, test how prior savings return to businesses in 002 and isolate
-the price divergence between engines in 004. See [[file:buck-curculation/task-007-results.org][007 measurements]].
+Next, test how prior savings return to businesses in 002. In 004,
+match the Python opening and isolate the price divergence between
+engines. See [[file:buck-curculation/task-007-results.org][007 measurements]].
 
 * After qualification
 - [ ] [[file:buck-curculation/task-006.org][006 · Pinned five-year campaigns and dashboard comparison]]
