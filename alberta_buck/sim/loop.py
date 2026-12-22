@@ -21,7 +21,7 @@ from alberta_buck.sim.direct_mint import (
     BootstrapDMAgent, DirectMintAgent, DirectMintBuckAgent,
 )
 from alberta_buck.sim.snapshot import Snapshotter
-from alberta_buck.sim.operating_economy import OperatingEconomy, operating_settings
+from alberta_buck.sim.operating_economy import OperatingEconomy, operating_settings, validate_operating_opening
 from alberta_buck.sim.timeline import DAY_SECONDS, tick_timestamp
 from alberta_buck.sim.wheel_revenue import WheelRevenue
 from alberta_buck.sim.markout import MarkoutLedger, PoolProbe, actor_tag  # WP-1
@@ -136,6 +136,9 @@ def run(scenario, anvil, out_path=None, verbose=True, basket_impl="equity-machin
     on_bootstrap(d): called after agent setup, before the opening deposits.
     on_startup(d): called after seed liquidity is placed, before demurrage accrual.
     record_only: skip vector and PDF output while keeping callbacks and run records."""
+    exp = getattr(scenario, "experiment", None)
+    if exp is not None:
+        validate_operating_opening(exp.scenario)
     from alberta_buck.sim import report
     out_path = None if record_only else report.output_path(out_path, scenario.days)
     if out_path and scenario.days >= report.FIVE_YEARS:
@@ -239,7 +242,6 @@ def run(scenario, anvil, out_path=None, verbose=True, basket_impl="equity-machin
     # interventions can overlay multipliers (the whale then re-pins pools to
     # the shocked reference), and stand up the Interventions engine over the
     # LIVE agent/arb lists (population changes mutate them in place).
-    exp = getattr(scenario, "experiment", None)
     iv = None
     operating = None
     if exp is not None:

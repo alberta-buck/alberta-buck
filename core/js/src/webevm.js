@@ -59,6 +59,7 @@ export async function webevmSession({ accountIndex = 0, journal = null, engine =
     .extend(publicActions);
   const session = new Session(client, { account: devAccount(accountIndex), journal });
   session.webevm = node;
+  session.blockSeconds = blockSeconds;
   return session;
 }
 

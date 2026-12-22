@@ -27,8 +27,10 @@ const { values: args } = parseArgs({
     "near-payoff": { type: "boolean" },
     "no-featured": { type: "boolean" },
     "usdc-flows": { type: "boolean" },
+    "mature-opening": { type: "boolean" },
+    "maintenance-only": { type: "boolean" },
     "senior-liens": { type: "boolean" },
-    ...Object.fromEntries(["citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct",
+    ...Object.fromEntries(["citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct", "saver-rate", "investor-rate",
       "portfolio-days", "conversion-days", "payroll-buffer-days", "business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
       .map((key) => [key, { type: "string" }])),
     arm: { type: "string" },
@@ -46,6 +48,9 @@ if (args.help) {
   console.log(usage);
   console.log("--near-payoff retains only the nearly-paid cohort of opening borrowers. Requires --citizens.");
   console.log("--no-featured omits the sandbox custom borrower to match the Python mature roster.");
+  console.log("--mature-opening settles opening reserves and portfolio before day 0. Requires --usdc-flows.");
+  console.log("--maintenance-only uses the local sandbox's default basket without accumulation.");
+  console.log("--investor-rate and --saver-rate set annual detailed household arrivals, independently of --citizens-per-year.");
   console.log("--route direct|routed|best selects market execution. Default is direct.");
   console.log("--citizens overrides opening headcount. --citizen-stop-day caps elapsed days of entries. --household-stop-day ends detailed arrivals.");
   console.log("--payroll-buffer-days 0–365 protects each firm’s upcoming USDC wages before market purchases.");
@@ -124,6 +129,7 @@ async function run() {
     "scenario.operating_trade_diagnostics": true,
     "scenario.operating_conversion_route": args.route ?? "direct",
     "scenario.operating_usdc_flows": Boolean(args["usdc-flows"]),
+    ...(args["mature-opening"] && { "scenario.operating_mature_opening": true }),
     "scenario.operating_payroll_buffer_days": integerOption("payroll-buffer-days", 0, 365, 0),
     "scenario.business_borrowers": businesses,
     "scenario.senior_liens": Boolean(args["senior-liens"]),
@@ -144,11 +150,11 @@ async function run() {
     "scenario.operating_adoption_end_pct": end,
     "scenario.operating_adoption_days": adoptionDays,
     "agents.HouseholdPopulationAgent.debtor_rate": debtorRate,
-    "agents.HouseholdPopulationAgent.saver_rate": 0,
-    "agents.HouseholdPopulationAgent.investor_rate": 0,
+    "agents.HouseholdPopulationAgent.saver_rate": integerOption("saver-rate", 0, 1000, 0),
+    "agents.HouseholdPopulationAgent.investor_rate": integerOption("investor-rate", 0, 1000, 0),
     "agents.HouseholdPopulationAgent.surplus_policy": "adaptive",
     "deploy.k0": k0Pct / 100,
-    "machine.accumulation_enabled": true,
+    "machine.accumulation_enabled": !args["maintenance-only"],
     "machine.protected_core": false,
     "machine.sleeve_warmup_days": 60,
   });
@@ -189,7 +195,7 @@ async function run() {
   ]);
   assert.equal(k0, BigInt(k0Pct) * 10n ** 16n);
   assert.equal(info.genesis_timestamp, String(SAVINGS_NODE_OPTIONS.genesisTimestamp));
-  assert.equal(info.accumulation, true, "expected deployed accumulation sleeve");
+  assert.equal(info.accumulation, !args["maintenance-only"], "unexpected accumulation setting");
   assert.equal(info.protected_core, false, "expected unprotected basket");
   const controls = {
     settings: sets, featured_borrower: world.openingDebtor, genesis_timestamp: info.genesis_timestamp,
@@ -271,8 +277,15 @@ async function run() {
       assert.equal(BigInt(op[side + "_intended_" + unit]),
         parts.reduce((sum, key) => sum + BigInt(op[side + "_" + key + "_" + unit]), 0n));
     }
+    const opening = op.mature_opening;
+    assert.equal(Boolean(opening), Boolean(args["mature-opening"]));
+    if (opening) {
+      assert.equal(opening.opening_usdc, op.opening_usdc);
+      assert.equal(BigInt(opening.reserve_target_buck) + BigInt(opening.portfolio_target_buck),
+        BigInt(opening.received_buck) + BigInt(opening.reserve_shortfall_buck) + BigInt(opening.portfolio_shortfall_buck));
+    }
     assert.equal(BigInt(op.opening_usdc) + BigInt(op.entrant_usdc) + BigInt(op.sold_usdc) + sales + vendors,
-      BigInt(op.banked_usdc) + BigInt(op.bought_usdc) + BigInt(op.buy_partial_usdc ?? 0));
+      BigInt(op.banked_usdc) + BigInt(op.bought_usdc) + BigInt(op.buy_partial_usdc ?? 0) + BigInt(opening?.paid_usdc ?? 0));
     assert.equal(BigInt(frame.supply), BigInt(market.pooled_net_buck) + BigInt(market.outside_pools_buck));
     const debtors = world.pop.members.filter((member) => member.p.role === "debtor");
     const debtorsTotal = (value) => Number(debtors.reduce((sum, member) => sum + value(member), 0n)) / 1e6;
@@ -298,6 +311,7 @@ async function run() {
       tick_abs_error: samples.reduce((n, v) => n + Math.abs(1 - v), 0) / ticks,
       tick_signed_error: samples.reduce((n, v) => n + 1 - v, 0) / ticks,
       arm: args.arm, day, ...(day === 0 && { controls }),
+      ...(opening && day === 0 && { mature_opening: opening }),
       k, k_at_floor: BigInt(frame.buckK) === kMin, k_at_ceiling: BigInt(frame.buckK) === kMax,
       price: scaled(frame.buck_usd, "USD/BUCK"),
       bvib: scaled(frame.basketVal, "BVIB", 1e18),
@@ -307,7 +321,7 @@ async function run() {
       net_issued_buck: scaled(frame.eq_net_issued, "LOW net issuance"),
       book_net_issued_buck: scaled(frame.book_net_issued, "TWAP net issuance"),
       book_ceiling_buck: scaled(frame.book_ceiling, "TWAP issuance ceiling"),
-      sleeve_value_buck: scaled(frame.sleeve_value, "sleeve value"),
+      sleeve_value_buck: info.accumulation ? scaled(frame.sleeve_value, "sleeve value") : 0,
       pooled_net_buck: scaled(market.pooled_net_buck, "BUCK across all pools"),
       outside_pools_buck: scaled(market.outside_pools_buck, "BUCK outside pools"),
       pool_usdc: scaled(market?.pool_usdc, "USDC pool balance"),
@@ -353,7 +367,7 @@ async function run() {
       household_errors: households.errors, household_exits: households.exited,
     };
     if (day === 0) {
-      const funded = expectedAdoption && convert ? ["liquid_operating_buck", "bought_usdc"] : [];
+      const funded = expectedAdoption && convert && !opening ? ["liquid_operating_buck", "bought_usdc"] : [];
       const adopted = expectedAdoption ? ["annual_payroll_buck", "liquid_target_buck", "payroll_accrual_buck"] : [];
       for (const field of ["pool_usdc", "pool_buck", "supply", "price", "bvib", ...funded, ...adopted]) {
         assert.ok(row[field] > 0, `day 0: no funded exposure for ${field}`);

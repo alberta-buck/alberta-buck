@@ -3,6 +3,7 @@
 import { OperatingCustomers } from "./operating-customers.js";
 import { bestConversionRoute, setupConversionRoutes } from "./conversion-routes.js";
 import { HouseholdLivingVendors } from "./household-calendar.js";
+import { settleOperatingOpening } from "./operating-opening.js";
 import { OperatingUsdcFlows } from "./operating-usdc.js";
 import { fairUsdc } from "./net-household.js";
 import { buyBuck, openTrading, sellBuck } from "../market.js";
@@ -93,7 +94,12 @@ export function operatingSettings(sets, population) {
   const portfolioDays = policySetting(sets, "operating_portfolio_days", 0, 0, 36_500);
   const conversionDays = optionalWhole(sets, "operating_conversion_days", 0, 36_500);
   const arrivalDays = optionalWhole(sets, "operating_arrival_days", 0, 36_500);
-  const initialCitizens = optionalWhole(sets, "operating_citizens", 1, 10_000_000);
+  const openingSetting = sets["scenario.operating_mature_opening"] ?? false;
+  if (![true, false, "true", "false"].includes(openingSetting)) {
+    throw new Error("scenario.operating_mature_opening must be true or false");
+  }
+  const matureOpening = openingSetting === true || openingSetting === "true";
+  const initialCitizens = optionalWhole(sets, "operating_citizens", matureOpening ? 0 : 1, 10_000_000);
   const diagnostics = sets["scenario.operating_trade_diagnostics"] ?? false;
   if (![true, false, "true", "false"].includes(diagnostics)) {
     throw new Error("scenario.operating_trade_diagnostics must be true or false");
@@ -109,19 +115,23 @@ export function operatingSettings(sets, population) {
   const usdcFlows = usdcSetting === true || usdcSetting === "true";
   if (usdcFlows && !policy) throw new Error("scenario.operating_usdc_flows requires scenario.operating_income_usd");
   const payrollBufferDays = optionalWhole(sets, "operating_payroll_buffer_days", 0, 365) ?? 0;
-  if (!perHousehold && !annualMicros && initialCitizens === null) return null;
+  if (!matureOpening && !perHousehold && !annualMicros && initialCitizens === null) return null;
   const startDay = Number(sets["scenario.operating_start_day"] ?? 0);
   if (!Number.isSafeInteger(startDay) || startDay < 0) {
     throw new Error("The operating economy start day must be a nonnegative integer");
   }
   const reserveCurrency = sets["scenario.operating_reserve_currency"] ?? "BUCK";
   if (!["BUCK", "USDC"].includes(reserveCurrency)) throw new Error("Operating reserves must use BUCK or USDC");
+  if (matureOpening && (!usdcFlows || startDay !== 0 || reserveCurrency !== "BUCK")) {
+    throw new Error("scenario.operating_mature_opening requires funded USDC books, BUCK reserves, and operating start day zero");
+  }
   const farmSetting = sets["scenario.operating_farm"] ?? false;
   if (![true, false, "true", "false"].includes(farmSetting)) throw new Error("Operating farm must be true or false");
   const farm = farmSetting === true || farmSetting === "true";
   const settings = { perHousehold, annualMicros, reserveCurrency, startDay, farm, wealthUsd, convertBp,
     portfolioBp, portfolioDays, conversionDays, arrivalDays, initialCitizens,
-    tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays };
+    tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays,
+    matureOpening };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -169,6 +179,7 @@ export class OperatingEconomy {
     this.conversionDays = settings.conversionDays;
     this.arrivalDays = settings.arrivalDays;
     this.portfolioTargets = new Map();
+    this.matureOpeningEnabled = settings.matureOpening ?? false;
     this.portfolioActive = false;
     this.portfolioFrozen = false;
     this.ordinaryTargets = new Map();
@@ -255,6 +266,23 @@ export class OperatingEconomy {
     return (wage + invoice) * BigInt(firm.reserveDays);
   }
 
+  dailyUsdcPayroll() {
+    return BigInt(this.citizens) * BigInt(this.incomePolicy.incomeUsd) * USD *
+      (BP - BigInt(this.adoptionBp)) / (BP * 365n);
+  }
+
+  markPayrollBuffers(dollars) {
+    if (!this.payrollBufferDays) return;
+    const { firms } = this.usdcFlows.frame();
+    let remaining = dollars;
+    for (const [i, firm] of this.businesses.entries()) {
+      const dailyWage = i === this.businesses.length - 1 ? remaining : dollars * firm.capitalBp / BUSINESS_BP;
+      remaining -= dailyWage;
+      this.payrollBuffers.set(firm.wallet.address,
+        BigInt(firms[i]?.payroll_arrears_usdc ?? 0) + dailyWage * this.payrollBufferDays);
+    }
+  }
+
   async setup(world, artifacts) {
     // Public ordinary proxies take part in the same market as the household wallets.
     // They have no BuckCredit facilities and cannot issue BUCKs.
@@ -278,6 +306,92 @@ export class OperatingEconomy {
     await this.setupRoutes(world, artifacts);
   }
 
+  balanceOpeningFirmEndowments(firms) {
+    // Reassign opening cash only within the firm sector. Entrant endowments
+    // and the allocation of wages and sales still use their original shares.
+    const reserveShare = this.convertBp - this.portfolioBp;
+    if (reserveShare <= 0n) return;
+    const cashShare = BP - this.portfolioBp;
+    const cashFor = (amount, share) => (amount * BP + share - 1n) / share;
+    this.markPayrollBuffers(this.dailyUsdcPayroll());
+    const minimums = this.dailySettlements().map(({ wage, invoice }, i) => {
+      const firm = this.businesses[i];
+      const reserve = this.businessTarget(firm, wage, invoice);
+      const payroll = this.payrollBuffers.get(firm.wallet.address) ?? 0n;
+      return max(cashFor(reserve, reserveShare), cashFor(reserve + payroll, cashShare));
+    });
+    if (firms.reduce((surplus, cash, i) => surplus + cash - minimums[i], 0n) < 0n) return;
+    for (const [i, minimum] of minimums.entries()) {
+      for (const [j, floor] of minimums.entries()) {
+        const transfer = min(max(0n, minimum - firms[i]), max(0n, firms[j] - floor));
+        firms[j] -= transfer;
+        firms[i] += transfer;
+      }
+    }
+  }
+
+  async matureOpeningPlan(world) {
+    this.markPayrollBuffers(this.dailyUsdcPayroll());
+    const firms = this.dailySettlements().map(({ wage, invoice }, i) => {
+      const firm = this.businesses[i];
+      return { name: firm.wallet.key.address, wallet: firm.wallet, reserve: this.businessTarget(firm, wage, invoice) };
+    });
+    const wallets = [...firms,
+      { name: this.citizen.key.address, wallet: this.citizen, reserve: this.shortTarget },
+      { name: this.midTerm.key.address, wallet: this.midTerm, reserve: this.midTarget }];
+    return Promise.all(wallets.map(async ({ name, wallet, reserve }) => {
+      const opening = this.endowments.get(wallet.address) ?? 0n;
+      const cash = await this.balance(world, wallet, world.usdc);
+      const protectedCash = this.protectedCash(wallet, cash);
+      const convertible = cash - protectedCash;
+      // At 1 USDC per BUCK the two currencies share the same micro-unit size.
+      const portfolio = opening * this.portfolioBp / BP;
+      return { name, wallet, opening, cash, reserve, portfolio, priorBuck: await this.balance(world, wallet),
+        protectedCash, convertible, amount: min(reserve + portfolio, convertible) };
+    }));
+  }
+
+  async setupMatureOpening(world) {
+    if (!this.matureOpeningEnabled || this.matureOpening) return this.matureOpening;
+    if (!this.citizen || (this.opening && !this.endowments.size)) {
+      throw new Error("Fund the operating wallets before settling the mature opening");
+    }
+    const plan = await this.matureOpeningPlan(world);
+    const orders = plan.filter(({ amount }) => amount > 0n)
+      .map(({ wallet, amount }) => ({ wallet, buck: amount, usdc: amount }));
+    const settlement = await settleOperatingOpening(world, orders, {
+      reference: { num: 1n, den: 1n, basis: "Opening reference of 1 USDC per BUCK" },
+    });
+    const amounts = await Promise.all(plan.map(async (row) => {
+      const { wallet, amount } = row;
+      const paid = row.cash - await this.balance(world, wallet, world.usdc);
+      const received = await this.balance(world, wallet) - row.priorBuck;
+      if (paid < 0n || paid > amount || received !== paid) {
+        throw new Error("Mature operating opening wallet settlement mismatch");
+      }
+      const reserveGap = max(0n, row.reserve - received);
+      const portfolioGap = max(0n, row.portfolio - max(0n, received - row.reserve));
+      return { opening_usdc: row.opening, protected_usdc: row.protectedCash,
+        payroll_floor_usdc: this.payrollBuffers.get(wallet.address) ?? 0n, convertible_usdc: row.convertible,
+        reserve_target_buck: row.reserve, portfolio_target_buck: row.portfolio, paid_usdc: paid, received_buck: received,
+        reserve_shortfall_buck: reserveGap, portfolio_shortfall_buck: portfolioGap };
+    }));
+    this.portfolioOpeningEndowments = new Map(this.endowments);
+    this.portfolioActive = this.portfolioBp > 0n;
+    plan.forEach(({ wallet, reserve, portfolio }) => {
+      this.ordinaryTargets.set(wallet.address, reserve);
+      this.portfolioTargets.set(wallet.address, portfolio);
+    });
+    const totals = Object.fromEntries(Object.keys(amounts[0]).map((key) =>
+      [key, String(amounts.reduce((sum, row) => sum + row[key], 0n))]));
+    const wallets = plan.map(({ name, wallet }, i) => ({
+      name, address: wallet.address,
+      ...Object.fromEntries(Object.entries(amounts[i]).map(([key, amount]) => [key, String(amount)])),
+    }));
+    this.matureOpening = { ...totals, wallets, settlement };
+    return this.matureOpening;
+  }
+
   async fund(world, capital, reason) {
     const tag = `operating:${reason}`;
     let firms, citizens, mid;
@@ -292,6 +406,7 @@ export class OperatingEconomy {
       firms = this.businesses.map((firm) => business * firm.capitalBp / BUSINESS_BP);
       firms[firms.length - 1] += business - firms.reduce((sum, amount) => sum + amount, 0n);
     }
+    if (this.matureOpeningEnabled && reason === "opening-capital") this.balanceOpeningFirmEndowments(firms);
     const amounts = [...firms, mid, citizens - mid];
     const wallets = [...this.businesses.map((firm) => firm.wallet), this.midTerm, this.citizen];
     for (const [i, wallet] of wallets.entries()) {
@@ -347,6 +462,7 @@ export class OperatingEconomy {
     }
     const duration = this.portfolioDays || 1;
     const progress = this.portfolioDays ? Math.min(Math.max(0, elapsed), duration) : 1;
+    if (this.matureOpening && !elapsed) return;
     if (!progress || !this.endowments.size) return;
     const { session, netMarket, buck, usdc } = world;
     const quote = await observeNetMarket(session, buck, usdc, netMarket.pool, netMarket.fee);
@@ -354,7 +470,10 @@ export class OperatingEconomy {
       (contract, method, args) => session.call(contract, method, args, { blockNumber: quote.block_number }), quote);
     if (num <= 0n) throw new Error("Operating portfolio requires a positive reference parity price");
     for (const [address, endowment] of this.endowments) {
-      this.portfolioTargets.set(address, endowment * this.portfolioBp * BigInt(progress) * den /
+      // Only wealth arriving after the opening follows the acquisition ramp.
+      const opening = this.portfolioOpeningEndowments?.get(address) ?? 0n;
+      const capital = opening * BigInt(duration) + (endowment - opening) * BigInt(progress);
+      this.portfolioTargets.set(address, capital * this.portfolioBp * den /
         (BP * BigInt(duration) * num));
     }
   }
@@ -501,6 +620,7 @@ export class OperatingEconomy {
 
   async act(world, day, tick) {
     if (tick) return;
+    if (this.matureOpeningEnabled && !this.matureOpening) throw new Error("Settle the mature opening before operating activity");
     this.priorFlows = { ...this.flows };
     if (this.conversionRoutes) this.conversionTrades = [];
     const elapsed = day - this.startDay;
@@ -514,21 +634,10 @@ export class OperatingEconomy {
     if (!this.fundedCapital && (!this.incomePolicy || !this.citizens)) return;
     if (this.usdcFlows) {
       this.priorUsdc = this.usdcFlows.frame();
-      const dollars = BigInt(this.citizens) * BigInt(this.incomePolicy.incomeUsd) * USD *
-        (BP - BigInt(this.adoptionBp)) / (BP * 365n);
+      const dollars = this.dailyUsdcPayroll();
       await this.usdcFlows.act(world, this.businesses.map((firm) => firm.wallet), this.citizen,
         this.businesses.map((firm) => firm.capitalBp), dollars, elapsed);
-      if (this.payrollBufferDays) {
-        const { firms } = this.usdcFlows.frame();
-        let remaining = dollars;
-        for (const [i, firm] of this.businesses.entries()) {
-          // The last firm receives the payroll allocator's rounding remainder.
-          const dailyWage = i === firms.length - 1 ? remaining : dollars * firm.capitalBp / BUSINESS_BP;
-          remaining -= dailyWage;
-          this.payrollBuffers.set(firm.wallet.address,
-            BigInt(firms[i].payroll_arrears_usdc) + dailyWage * this.payrollBufferDays);
-        }
-      }
+      this.markPayrollBuffers(dollars);
     }
     await this.markPortfolio(world, elapsed);
     const settlements = this.dailySettlements();
@@ -669,7 +778,7 @@ export class OperatingEconomy {
     const businessBuck = firms.reduce((sum, firm) => sum + firm.buck, 0n);
     const spending = this.dailySpending;
     const midReserve = this.reserveCurrency === "USDC" ? await this.operatingBalance(world, this.midTerm) : mid.buck;
-    daily.opening_usdc = String(day === this.startDay ? this.opening : 0n);
+    daily.opening_usdc = String(day === this.startDay && !this.matureOpening ? this.opening : 0n);
     let policy = {};
     if (this.incomePolicy) {
       const businessTarget = this.dailySettlements().reduce((sum, { wage, invoice }, i) =>
@@ -727,6 +836,7 @@ export class OperatingEconomy {
     }
     return {
       ...policy,
+      ...(this.matureOpening ? { mature_opening: this.matureOpening } : {}),
       ...(this.conversionRoutes ? {
         conversion_route: this.conversionRoute,
         conversion_trades: this.conversionTrades,

@@ -269,9 +269,25 @@ export class SavingsWorld {
     ];
     for (const a of this.cast) if (a.setup) await a.setup(w);
     this.operatingEconomy = null;
+    if (this.operatingSettings?.matureOpening) {
+      await this.setupOperatingEconomy();
+      await this.operatingEconomy.setupMatureOpening(w);
+    }
     this.frames = [];
     this.holdBasis = null;
     return this.cast.length;
+  }
+
+  async setupOperatingEconomy() {
+    // The featured wallet is created by the first morning. Count its configured
+    // borrower even when settling the opening books before that first tick.
+    const settings = this.pop.pop;
+    const named = settings.opening_members.reduce((count, member) =>
+      count + (member.role === "saver" ? 0 : member.represented), 0);
+    const opening = settings.initial_investors + settings.initial_debtors
+      + settings.initial_retirees + named + Number(Boolean(this.pop.openingDebtor));
+    this.operatingEconomy = new OperatingEconomy(this.operatingSettings, opening);
+    await this.operatingEconomy.setup(this.world, this.artifacts);
   }
 
   /** One simulated day: act on each tick, then mark household books at the close. */
@@ -281,17 +297,7 @@ export class SavingsWorld {
     for (let k = 0; k < this.ticksPerDay; k++) {
       for (const a of this.cast) await a.act(w, d, k);
       if (!k && this.operatingSettings && d >= this.operatingSettings.startDay) {
-        if (!this.operatingEconomy) {
-          // Use the opening investor and debtor wallets. Retirees enter as
-          // investors and the optional featured household is a distinct debtor.
-          const settings = this.pop.pop;
-          const named = settings.opening_members.reduce((count, member) =>
-            count + (member.role === "saver" ? 0 : member.represented), 0);
-          const opening = settings.initial_investors + settings.initial_debtors
-            + settings.initial_retirees + named + Number(Boolean(this.pop.featured));
-          this.operatingEconomy = new OperatingEconomy(this.operatingSettings, opening);
-          await this.operatingEconomy.setup(w, this.artifacts);
-        }
+        if (!this.operatingEconomy) await this.setupOperatingEconomy();
         await this.operatingEconomy.act(w, d, k);
       }
       fills.push(...rebalanceFills(w, d, k));

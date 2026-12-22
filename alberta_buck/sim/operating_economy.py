@@ -141,8 +141,17 @@ def _optional_whole(settings, name, low, high):
     return _policy_setting(settings, name, None, low, high)
 
 
+def validate_operating_opening(settings):
+    enabled = settings.get("operating_mature_opening")
+    if enabled is True or enabled == "true":
+        raise ValueError("scenario.operating_mature_opening is only supported by the JavaScript simulator")
+    if enabled is not None and enabled is not False and enabled != "false":
+        raise ValueError("scenario.operating_mature_opening must be true or false")
+
+
 def operating_settings(settings, populations):
     """Resolve the opt-in schedule from configured opening households and base arrival rates."""
+    validate_operating_opening(settings)
     per_household = settings.get("citizens_per_household", 0)
     if type(per_household) is not int or not 0 <= per_household <= 100_000:
         raise ValueError("scenario.citizens_per_household must be a whole number from 0 to 100,000")

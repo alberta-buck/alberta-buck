@@ -59,6 +59,59 @@ test("wealth policy validates setting units", () => {
   }
 });
 
+test("the mature opening uses existing cash and prioritizes each wallet's reserves", async () => {
+  const knobs = {
+    "scenario.operating_citizens": 16_000, "scenario.citizen_arrival_rate": 0,
+    "scenario.operating_mature_opening": true, "scenario.operating_usdc_flows": true,
+    "scenario.operating_wealth_usd": 5000, "scenario.operating_income_usd": 37_500,
+    "scenario.operating_convert_pct": 25, "scenario.operating_portfolio_pct": 5,
+    "scenario.operating_portfolio_days": 30, "scenario.operating_payroll_buffer_days": 1,
+  };
+  for (const [key, value] of [
+    ["operating_mature_opening", "yes"], ["operating_usdc_flows", false],
+    ["operating_start_day", 1], ["operating_reserve_currency", "USDC"],
+  ]) {
+    assert.throws(() => operatingSettings({ ...knobs, [`scenario.${key}`]: value }, {}), /operating_mature_opening/);
+  }
+  for (const [percent, citizens] of [[25, 16_000], [0, 16_000], [0, 0]]) {
+    const settings = operatingSettings({ ...knobs, "scenario.operating_convert_pct": percent,
+      "scenario.operating_citizens": citizens, "scenario.citizen_arrival_rate": 365.25 }, {});
+    const economy = new OperatingEconomy(settings, 0);
+    const names = ["short", "emergency", "savings", "small", "medium", "large"];
+    const wallets = names.map((address) => ({ address, key: { address } }));
+    [economy.citizen, economy.midTerm, economy.savings] = wallets;
+    economy.businesses.forEach((firm, i) => { firm.wallet = wallets[i + 3]; });
+    const cash = Object.fromEntries(names.map((name) => [name, 0n]));
+    const world = {
+      buck: "buck", usdc: "usdc", householdLivingVendors: { received: () => 0n },
+      fiatIn: ({ address }, amount) => { cash[address] += amount; },
+      session: { call: (token, _, [address]) => token === "usdc" ? cash[address] : 0n },
+    };
+    await economy.fund(world, economy.opening, "opening-capital");
+    const plan = await economy.matureOpeningPlan(world);
+    assert.equal(plan.reduce((sum, row) => sum + row.portfolio, 0n), citizens ? 4_000_000_000_000n : 0n);
+    assert.equal(plan.reduce((sum, row) => sum + row.reserve, 0n), citizens ? 9_764_383_561_464n : 0n);
+    assert.equal(plan.reduce((sum, row) => sum + row.convertible, 0n), BigInt(percent) * 800_000_000_000n);
+    assert.ok(plan.every((row) => row.amount === (percent ? row.reserve + row.portfolio : 0n)));
+    if (!percent) {
+      const opening = await economy.setupMatureOpening(world);
+      assert.equal(opening.reserve_shortfall_buck, opening.reserve_target_buck);
+      assert.equal(opening.portfolio_shortfall_buck, opening.portfolio_target_buck);
+      assert.equal(opening.received_buck, "0");
+      assert.equal(opening.paid_usdc, "0");
+      assert.equal(economy.flows.bought_usdc, 0n);
+      const frame = await economy.frame(world, 0);
+      assert.equal(frame.daily_flows.opening_usdc, "0");
+      assert.deepEqual(frame.mature_opening, opening);
+    }
+    if (!citizens) {
+      await economy.admit(world, 1);
+      assert.equal(economy.citizens, 1);
+      assert.equal(economy.flows.entrant_usdc, 5_000_000_000n);
+    }
+  }
+});
+
 test("portfolio marks at reference parity and freezes the funded target", async () => {
   const settings = operatingSettings({
     "scenario.operating_citizens": 75, "scenario.citizen_arrival_rate": 365.25,
@@ -114,6 +167,16 @@ test("portfolio marks at reference parity and freezes the funded target", async 
   assert.equal(economy.portfolioActive, false);
   assert.equal(economy.portfolioTargets.get(citizen.address), 750n);
   assert.deepEqual(buyTotals(), totals);
+
+  // Existing capital starts fully invested. The ramp applies to entrant wealth.
+  economy.matureOpening = {};
+  economy.portfolioOpeningEndowments = new Map([[citizen.address, 8000n]]);
+  economy.portfolioFrozen = false;
+  economy.portfolioTargets.set(citizen.address, 4000n);
+  await economy.markPortfolio(world, 0);
+  assert.equal(economy.portfolioTargets.get(citizen.address), 4000n);
+  await economy.markPortfolio(world, 1);
+  assert.equal(economy.portfolioTargets.get(citizen.address), 2250n);
 });
 
 test("direct payroll and household sales reconcile cash by day", async () => {

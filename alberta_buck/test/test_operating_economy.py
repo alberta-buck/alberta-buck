@@ -9,8 +9,26 @@ from buck_core.net_market_quote import NetMarketQuote
 from alberta_buck.sim import operating_economy
 from alberta_buck.sim.household_calendar import HouseholdLivingVendors
 from alberta_buck.sim.household_policy import population
+from alberta_buck.sim.loop import run
 from alberta_buck.sim.operating_economy import OperatingEconomy, operating_settings
 from alberta_buck.sim.runrecord import frame_record
+
+
+@pytest.mark.parametrize("enabled", [True, "true"])
+def test_mature_opening_requires_javascript_simulator(enabled):
+    settings = {"operating_mature_opening": enabled}
+    scenario = SimpleNamespace(experiment=SimpleNamespace(scenario=settings))
+    message = r"scenario\.operating_mature_opening is only supported by the JavaScript simulator"
+    with pytest.raises(ValueError, match=message):
+        operating_settings(settings, [])
+    with pytest.raises(ValueError, match=message):
+        run(scenario, None)
+
+
+@pytest.mark.parametrize("disabled", [False, "false"])
+def test_disabling_mature_opening_keeps_existing_python_settings(disabled):
+    settings = {"operating_citizens": 100}
+    assert operating_settings({**settings, "operating_mature_opening": disabled}, []) == operating_settings(settings, [])
 
 
 def test_wealth_wallets_reconcile_opening_entrants_and_protected_cash():
