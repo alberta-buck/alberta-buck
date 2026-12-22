@@ -517,6 +517,10 @@ export function mountSavings(ctx) {
     booksStatus, reportBox);
   const forecastBox = h("div", { class: "card", hidden: true });
   const rebalancesBox = h("div", { class: "card", hidden: true });
+  const operatingMode = h("p", { class: "hint" });
+  const openingGuide = h("p", { class: "hint", hidden: true },
+    "To keep your settings and start with existing balances, open World settings, check ",
+    h("strong", {}, "Fund mature operating balances at opening"), " and select New world. This resets the run.");
   const operatingPopulation = h("p", { class: "hint" });
   const adoptionChart = lineChart({ title: "BUCK adoption and K", fmt: pct2, series: [
     { label: "Payroll in BUCK", color: S1 }, { label: "K", color: S3 }],
@@ -534,8 +538,11 @@ export function mountSavings(ctx) {
   const conversionRows = h("tbody");
   const routedConversionCounts = h("dl", { class: "kv" });
   const tradeDiagnostics = h("details", { hidden: true }, h("summary", {}, "Operating trade diagnostics"),
+    h("p", { class: "hint" }, "Requests count the same shortfall again on each retry. "
+      + "Cash and pool depth limit the amount quoted. Only fills count toward completed trades. "
+      + "All rows except today’s fills are cumulative."),
     h("div", { class: "table-wrap" }, h("table", { "aria-label": "Operating conversion orders" },
-      h("thead", {}, h("tr", {}, ["Cumulative volume", "Buy BUCK (USDC)", "Sell BUCK (BUCK)"]
+      h("thead", {}, h("tr", {}, ["Trade input", "Buy BUCK (USDC)", "Sell BUCK (BUCK)"]
         .map((label, i) => h("th", { scope: "col", class: i ? "r" : "" }, label)))), conversionRows)),
     routedConversionCounts);
   const businessRows = h("tbody");
@@ -545,7 +552,7 @@ export function mountSavings(ctx) {
     h("p", { class: "hint" }, "Each account covers the whole group. Payments and receipts are cumulative."), firmLedger);
   const operatingCard = h("section", { class: "card operating-economy", hidden: true, "aria-labelledby": "operating-economy-title" },
     h("h3", { id: "operating-economy-title" }, "Citizen and business economy"),
-    operatingPopulation, matureOpening,
+    operatingMode, openingGuide, operatingPopulation, matureOpening,
     h("h4", {}, "Operating balances"), operatingBalances,
     h("h4", {}, "Cumulative flows"), operatingFlows, tradeDiagnostics,
     h("details", {}, h("summary", {}, "Business groups"),
@@ -1392,11 +1399,22 @@ export function mountSavings(ctx) {
     operatingCard.hidden = !economy;
     if (!economy) return;
     const opening = economy.mature_opening;
+    const usdcConversion = economy.payroll_due_usdc != null;
+    openingGuide.hidden = Boolean(opening) || !usdcConversion || !S.local;
+    if (opening) {
+      fill(operatingMode, h("strong", {}, "Established opening."),
+        " Opening settlement happens before day zero. Operating market trades are counted separately from day zero onward.");
+    } else if (usdcConversion) {
+      fill(operatingMode, h("strong", {}, "USDC conversion without an established opening."),
+        " Operating wallets build BUCK balances through market trades as the run progresses.");
+    } else {
+      fill(operatingMode, h("strong", {}, "USDC conversion balance sheets are off."));
+    }
     matureOpening.hidden = !opening;
     if (opening) {
       const { issuer, funding, refusal } = opening.settlement ?? {};
       openingRefusal.hidden = !refusal;
-      openingRefusal.textContent = refusal ?? "";
+      openingRefusal.textContent = refusal ? `Opening settlement refusal. ${refusal}` : "";
       fill(openingBalances, [
         ["Paid to asset owners", opening.paid_usdc, "USDC"],
         ["Opening BUCK received", opening.received_buck, "BUCK"],
@@ -1494,12 +1512,14 @@ export function mountSavings(ctx) {
     tradeDiagnostics.hidden = economy.buy_intended_usdc == null && economy.sell_intended_buck == null;
     if (!tradeDiagnostics.hidden) {
       fill(conversionRows, [
-        ["Intended", "intended"], ["Limited by available cash", "cash_limited"],
+        ["Filled input today", "filled", economy.daily_flows ?? {}],
+        ["Filled input to date", "filled"],
+        ["Requested input to date (includes retries)", "intended"], ["Limited by available cash", "cash_limited"],
         ["Limited by pool depth", "depth_limited"], ["Without executable quote", "unquoted"],
-        ["Quoted", "quoted"], ["Awaiting approval", "approval_stalled"], ["Refused", "refused"], ["Filled", "filled"],
-        ["Spent on residual commodity", "partial"], ["Unfilled", "unfilled"],
-      ].map(([label, stage]) => h("tr", {}, h("th", { scope: "row" }, label),
-        ...[economy[`buy_${stage}_usdc`], economy[`sell_${stage}_buck`]]
+        ["Quoted", "quoted"], ["Awaiting approval", "approval_stalled"], ["Refused", "refused"],
+        ["Spent on residual commodity", "partial"], ["Unspent after execution", "unfilled"],
+      ].map(([label, stage, totals = economy]) => h("tr", {}, h("th", { scope: "row" }, label),
+        ...[totals[`buy_${stage}_usdc`], totals[`sell_${stage}_buck`]]
           .map((value) => h("td", { class: "r num" }, value == null ? "–" : currency(value))))));
       fill(routedConversionCounts, entries([
         ["Routed buys filled", "route_buy_filled_orders", "orders", count],

@@ -39,6 +39,32 @@ held more than their ordinary targets while firms held just 2.40M
 against 7.58M of ordinary reserves. Aggregate USDC availability cannot
 be applied to another wallet's bills.
 
+** Reading operating trade diagnostics
+Rebuilding the sandbox preserves saved settings. A saved world with
+USDC balance sheets and no established opening still starts in
+conversion. To keep its K, growth rates and other inputs, enable
+Fund mature operating balances at opening and start a new world.
+Check the Mature opening settlement amounts in the running world.
+
+The original export at day 17 illustrates why repeated requests cannot
+measure new demand. Across days 0–17 wallets asked for 184,646,510.115845
+USDC of purchases before limits. Available cash excluded 432,266.190419
+and depth excluded 181,902,413.035012. All 2,311,830.890414 USDC quoted
+was spent, including 125,854.177269 on day 17. Unfilled after execution
+was zero. The unmet wallet targets were still present on the next check.
+Each check starts over from actual balances and the current target.
+
+| Through day 17                      | Requests USDC | Filled USDC | Day 17 fills USDC |
+|-------------------------------------+---------------+-------------+-------------------|
+| Original conversion                 |   184,646,510 |   2,311,831 |           125,854 |
+| Established with same growth and K0 |     8,999,581 |     599,461 |            24,993 |
+| Fresh local default                 |     8,270,064 |     493,851 |            24,986 |
+
+The two established rows exclude the pre-day-zero settlement. To
+measure pressure on the market, compare actual buys and sales in a
+common currency. To measure unmet need, compare each wallet's current
+holdings and targets. Summing retries answers neither question.
+
 ** Funded opening
 Before the first measured WebEVM tick, assign operating wealth among
 the five ordinary wallets. Within the existing 48M firm endowment,

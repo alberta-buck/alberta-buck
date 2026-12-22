@@ -191,6 +191,11 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(opening.paid_usdc, opening.received_buck);
   const operating = page.getByRole("region", { name: "Citizen and business economy" });
   const openingSettlement = operating.getByRole("region", { name: "Mature opening settlement" });
+  assert.ok(await operating.getByText("Established opening.", { exact: true }).isVisible());
+  const paid = openingSettlement.getByText("Paid to asset owners", { exact: true }).locator("xpath=following-sibling::dd[1]");
+  const expectedPaid = (Number(opening.paid_usdc) / 1e6).toLocaleString("en-US",
+    { minimumFractionDigits: 6, maximumFractionDigits: 6 });
+  assert.equal(await paid.textContent(), `${expectedPaid} USDC`);
   for (const label of ["Opening reserve shortfall", "Opening portfolio shortfall", "Opening BUCK debt", "Funding advanced"]) {
     assert.ok(await openingSettlement.getByText(label, { exact: true }).isVisible(), label);
   }
@@ -222,6 +227,57 @@ test("fresh local worlds use the established opening and conversion controls cle
   await page.waitForFunction(() => globalThis.savings?.info?.local, null, { timeout: WORLD_MS });
   assert.equal(await field("New debtors / year").inputValue(), "0");
   assert.deepEqual(errors, []);
+});
+
+test("saved USDC conversion runs without mature opening show filled and requested trade input", { skip, timeout: 360_000 }, async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", JSON.stringify({
+    "scenario.ticks_per_day": 1,
+    "scenario.operating_citizens": 40,
+    "scenario.citizen_arrival_rate": 0,
+    "scenario.operating_income_usd": 37500,
+    "scenario.operating_adoption_start_pct": 10,
+    "scenario.operating_wealth_usd": 5000,
+    "scenario.operating_convert_pct": 25,
+    "scenario.operating_usdc_flows": true,
+    "scenario.operating_trade_diagnostics": true,
+  })));
+  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+  await page.waitForFunction(() => {
+    const economy = globalThis.savings?.rows.at(-1)?.operatingEconomy;
+    return globalThis.savings?.rows.length >= 2 && Number(economy?.buy_filled_usdc) > 0;
+  }, null, { timeout: WORLD_MS });
+  const operating = page.getByRole("region", { name: "Citizen and business economy" });
+  const mode = operating.getByText("USDC conversion without an established opening.", { exact: true });
+  assert.ok(await mode.isVisible());
+  assert.ok(await operating.getByText("Fund mature operating balances at opening", { exact: true }).isVisible());
+  assert.equal(await operating.getByRole("region", { name: "Mature opening settlement" }).isVisible(), false);
+  await operating.getByText("Operating trade diagnostics", { exact: true }).click();
+  const trades = operating.getByRole("table", { name: "Operating conversion orders" });
+  assert.ok(await trades.isVisible());
+  assert.deepEqual(await trades.getByRole("columnheader").allTextContents(), ["Trade input", "Buy BUCK (USDC)", "Sell BUCK (BUCK)"]);
+  const { economy, rows } = await trades.evaluate((table) => ({
+    economy: globalThis.savings.rows.at(-1).operatingEconomy,
+    rows: Array.from(table.tBodies[0].rows, (row) => Array.from(row.cells, (cell) => cell.textContent)),
+  }));
+  const input = (buy, sell) => [buy, sell].map((value) => (Number(value) / 1e6).toLocaleString("en-US", {
+    minimumFractionDigits: 6, maximumFractionDigits: 6,
+  }));
+  assert.deepEqual(rows.slice(0, 3), [
+    ["Filled input today", ...input(economy.daily_flows.buy_filled_usdc, economy.daily_flows.sell_filled_buck)],
+    ["Filled input to date", ...input(economy.buy_filled_usdc, economy.sell_filled_buck)],
+    ["Requested input to date (includes retries)", ...input(economy.buy_intended_usdc, economy.sell_intended_buck)],
+  ]);
+  await trades.getByRole("rowheader", { name: "Unspent after execution", exact: true }).waitFor();
+
+  // Draft settings do not change the running economy.
+  await page.getByText("World settings", { exact: true }).click();
+  await page.getByLabel("Fund mature operating balances at opening", { exact: true }).check();
+  assert.ok(await mode.isVisible());
 });
 
 test("income and adoption controls drive funded operating wallets and the K chart", { skip, timeout: 360_000 }, async (t) => {
@@ -261,6 +317,8 @@ test("income and adoption controls drive funded operating wallets and the K char
   await button("New world");
   await page.waitForFunction(() => globalThis.savings?.rows[2]?.operatingEconomy?.adoption_bp === 1000,
     null, { timeout: WORLD_MS });
+  const operating = page.getByRole("region", { name: "Citizen and business economy" });
+  assert.ok(await operating.getByText("USDC conversion balance sheets are off.", { exact: true }).isVisible());
   const rows = await page.evaluate(() => globalThis.savings.rows.slice(0, 3).map((r) => r.operatingEconomy));
   assert.deepEqual(rows.map((r) => r.adoption_bp), [200, 600, 1000]);
   assert.deepEqual(rows.map((r) => r.daily_flows.external_sales_usdc), ["1500000000", "1500000000", "0"]);
