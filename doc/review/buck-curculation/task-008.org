@@ -1,0 +1,108 @@
+#+title: 008 · Who buys discounted BUCK after the mature opening?
+[[file:../buck-circulation.org][Circulation index]]
+
+* Day 273 diagnosis
+Local export =buck-savings-day-273.json= and same-block console
+reads supplied by the user. Seed 41404, history from 2020-09-01,
+four ticks/day, K0 0.5, established opening, 10% adoption, 5% portfolio,
+16,000 citizens growing by 8,000/year, zero business borrowers.
+Accumulation enabled, protected core off. Keep this control separate
+from the zero-growth preset. Daily closes cannot identify intraday fills.
+
+| Close | K      | Basket in BUCK | Supply M | Basket lien M | Firms' BUCK M | Firms' USDC M |
+|-------+--------+----------------+----------+---------------+---------------+---------------|
+|    67 | 0.5049 |         1.0028 |   84.063 |        50.063 |         9.429 |        32.853 |
+|   273 | 0.1792 |         1.0523 |   74.699 |        41.388 |         5.074 |         9.187 |
+
+** Issuers and holders are different ledgers
+Subtract basketLienBuck and household.drawn from supply as decimals.
+The residual equals 32,488,824.575044 at every one of 274 closes.
+
+| Day 273 principal             |            BUCK | Share % |
+|-------------------------------+-----------------+---------|
+| Basket                        | 41387504.724741 |   55.41 |
+| SimLP                         | 18000000.000000 |   24.10 |
+| Opening commercial property   | 14488824.575044 |   19.40 |
+| Detailed households           |   822871.122279 |    1.10 |
+
+[[file:../../../core/js/src/agents/operating-opening.js][Opening settlement]] sells 13,764,383.561464 BUCK for the same USDC
+and finances 724,441.013580 of insurance. The owner has no later
+decision. [[file:../../../core/js/src/scenarios/eqworld.js][SimLP]] seeds markets and has artificial USDC and TOKEN
+inventory. Keep it out of discretionary buying. On the holder side
+55.216M BUCK sit in pools and 19.484M outside. Pool reserves include
+LP assets. Counting receipts again would duplicate them.
+
+Falling K constrains new draws. It leaves old debt outstanding and
+can prevent a borrower from redrawing after repayment. The opening
+face of 28.978M supports only about 5.19M at closing K. See
+[[file:../../../src/lib/BuckNetTokenOps.sol][settle]] for the check against increasing an existing shortfall.
+
+** Why buying faded
+Household cumulative retirements rose by 316,937.570388 BUCK from
+close 179 to 216. Moving accounted for 221,508.888740 (69.9%).
+Its balance was 3,331.550212 on day 210 and zero by 216. Only
+9,149.290950 more was retired across households through day 273.
+Retirements include settlement from existing assets. Measure market
+purchases separately. Five indebted wallets representing seven homes
+had exactly their combined 70,000 USDC floor and no basket positions.
+See [[file:../../../core/js/src/agents/net-household.js][household funds available for repayment]].
+
+From close 67 to 273 operating wallets received 882,727 BUCK on buys
+and sold 1,930,794 BUCK. Net proceeds were 1,066,649 USDC. Firms
+fell short of their ordinary 9.145M BUCK target by 4.071M. Citizens
+held 6.990M against ordinary targets of 4.268M before portfolio demand.
+Each wallet funds its own orders. Of 96.605M banked USDC, 90.266M
+was protected. [[file:../../../core/js/src/agents/operating-usdc.js][USDC payroll]] retains 10% of pay and [[file:../../../core/js/src/agents/operating-economy.js][protectedCash]]
+excludes cumulative savings (48.110M) from conversion. Firms do
+not recover those savings through ordinary consumer spending.
+
+** Three distinct constraints
+- [[file:../../../src/basket/BasketDesk.sol][BasketDesk]] already exchanges commodities for cheap BUCK. It held
+  1,971,711.159682 BUCK with zero principal and relief, marked equity
+  1,998,487.669290 BUCK and 0.000009 of its 2M turnover budget left.
+  Both directions consume that budget. A reset alone would leave
+  little commodity inventory to sell. No exhaustion date in the export.
+- [[file:../../../src/basket/BuckBasketEquity.sol][Basket]] liquidity was 0.235531 BUCK but headroom() returned
+  8,885,043.710730. This is credit room at the recorded mark.
+  [[file:../../../src/basket/BasketSleeveModule.sol][Sleeve]] purchases face a separate 50% cap on issuable credit plus
+  the existing unpledged portion. Using closing marks gives about
+  10.28M against 14.23M held, before any releases. due() was false
+  at the sampled block. This estimate is not an execution trace.
+- [[file:../../../test/harness/BasketUpkeepAccumulation.sol][Accumulation upkeep]] inherits maintenance with pair trading off.
+  Its comment says principal but it subtracts sleeve.value() in
+  [[file:../../../src/basket/BasketUpkeepFacet.sol][_book]]. At close, +0.915M net issue before that adjustment becomes
+  −13.316M for parity sizing. This is an accounting exposure, not
+  spendable BUCK. Reconstruct equity as ceiling × (1−0.9K)/(0.9K)
+  and desired issue as −5 × (basketInBuck−1) × equity. On closes
+  244–254 the capped adjustment was within the 2% band. On 255–273
+  the current issue was already below the negative ceiling. At 273
+  the rule froze it rather than moving toward −14.066M with a
+  10.343M ceiling. Check cost versus mark separately before attributing
+  the discount to accumulation. A quiet wheel does not measure ROI.
+
+** Next matched tests
+- [ ] Export cash, headroom, sleeve cap and mark, parity aim and binding
+  limit, desk inventory and turnover, issuer cash and net reductions.
+  Correct the credit chart's claim that gross lien is capped at K × equity.
+- [ ] Keep contracts, controller, tape and roster fixed. Compare a passive
+  opening owner with one retaining documented free USDC after prior
+  obligations. Stagger property exits. Test earlier purchases only
+  against actual settlement needs, quoted costs, insurance refunds,
+  relief and lost redraw capacity. No recycling money already paid to
+  a bank. A 1.060802 ask versus 1.113102 reference is a 4.70% discount
+  but exceeds the opening sale price of 1 USDC.
+- [ ] Separately test [[file:task-002.org][002]] with finite purchases from prior savings and
+  bounded reallocation of new saving above emergency targets. As a
+  scale check, 1.067M is 2.84% of the 37.589M saved after close 67.
+  Test 0%, 3% and 5% allocations without using future prices. Track
+  firm receipts separately from market trades. Never spend a unit twice.
+- [ ] Compare each alone and together beyond a full year, then repeat
+  with maintenance only. Match Python and JS decisions. Reject an
+  apparent recovery financed by depleting cash or missing payroll.
+  Measure time outside the parity band, K, principal retired, remaining
+  buffers, arrears and net return against passive holdings.
+- [ ] Only then test reserving turnover for desk exits and distinguish
+  funded BUCK inventory from permanent debt retirement. Issuing and
+  holding one's own BUCK buys nothing from the market. [[file:../../../src/JubileeFund.sol][Jubilee relief]]
+  depends on claim age, marked resources and settlement liquidity.
+  Measure actual relief and demurrage separately.

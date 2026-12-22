@@ -16,8 +16,11 @@ Compare both openings before interpreting equilibrium K.
 - [-] [[file:buck-curculation/task-004.org][004 · Wallet diagnostics and Python / JavaScript agreement]]
 - [X] [[file:buck-curculation/task-005.org][005 · Matched short runs measuring K and purchasing power]]
 - [X] [[file:buck-curculation/task-007.org][007 · Conversion of an existing USDC economy]]
+- [-] [[file:buck-curculation/task-008.org][008 · Who buys discounted BUCK after the mature opening?]]
 
-Next, test how prior savings return to businesses in 002. In 004,
+Day 273 exposed two gaps. The opening property issuer never retires
+debt and firms lose cash as citizens save. Test these separately in
+008 and 002 before changing K or the basket. In 004,
 match the Python opening and isolate the price divergence between
 engines. See [[file:buck-curculation/task-007-results.org][007 measurements]].
 
