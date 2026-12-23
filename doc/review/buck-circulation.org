@@ -20,11 +20,10 @@ Compare both openings before interpreting equilibrium K.
 - [-] [[file:buck-curculation/task-009.org][009 · Owner labour, savings and reappraisal]]
 - [-] [[file:buck-curculation/task-010.org][010 · BUCK supply, custody and responses to K]]
 
-From day 67 to 273 the control contracted by 9.36M BUCK while BUCK
-remained discounted at the end. Owner bids and home projects together
-reduced mean parity error on this path, but the earmarked reserve
-ran out. Use 010 to attribute gross issues, retirements and rejected
-bids before changing K or the basket. Keep the 009 project
+The [[file:buck-curculation/task-010.org][day-370 follow-up]] separates outstanding debt, BUCK custody and
+basket receipt ownership. Check the parity limit from day 255 and
+USDC payroll arrears from day 319. Attribute gross flows and compare
+the sleeve with a matched control before changing K. Keep the 009 project
 calculator separate from executed cash flows until insured renewal
 and both household ledgers reconcile. In 004,
 match the Python opening and isolate the price divergence between

@@ -42,6 +42,104 @@ construction. Verify known accounts independently.
 in millionths of a BUCK. The top-level daily supply is in whole BUCK.
 Older exports lack these partitions. No Python archive backfill.
 
+** DONE Read the BuckBasket LP receipts pane
+Under *BUCK supply*, *BuckBasket LP receipts* answers a third question.
+Who owns the equity behind the basket's positions? The receipts are
+transferable NFTs and each carries a different number of shares. The
+angle is the group's fraction of shares. The radius and change columns
+use changes in shares held, so a rising commodity price alone cannot
+look like new investment. The number of receipts and the gross BUCK
+mark appear below the owner. Select a row for exact amounts.
+
+- *All owners* includes the opening wallets. *Exclude seed* removes the
+  deployer and SimLP from both dates and recalculates the percentages
+  among remaining owners. This is an owner filter. Transferred receipts
+  follow the new owner. Marks always use the full basket's share price.
+- In the ordinary world, the deployer deposits each of the five TOKENs.
+  It retains those receipts and has no active redemption rule. SimLP
+  supplies separate trading liquidity. In protected-core mode SimLP
+  makes the opening BUCK deposit. The opening property owner is yet
+  another wallet.
+- [[file:../../../core/js/src/scenarios/savings-receipts.js][Receipt accounting]] checks the current ERC-721 owner and holdings
+  of each live ID at the closing block. It rechecks existing positions
+  as well as new IDs because a deposit can enlarge an existing receipt.
+  It drops burned IDs. Unmapped wallets appear as Other owners.
+  Treasury holds internal shares from exit gains without an NFT.
+  The pane requires live shares plus treasuryShares to equal totalShares.
+  A failed observation leaves a gap. No discrepancy goes to treasury.
+- Gross group mark = floor(group shares × TWAP equity / total shares).
+  This is before exit costs and holdback. Group marks can differ from
+  the sum of individual rounded values by a few millionths. It is
+  neither immediately available cash nor a second BUCK supply.
+  [[file:../../../src/basket/BasketExitFacet.sol][Deposit math]] starts shares at net deposited value in the local
+  six-decimal BUCK scale. [[file:../../../src/basket/BuckBasketEquity.sol][sharePrice()]] uses an 18-decimal ratio.
+- Fresh WebEVM diagnostics include daily[].basketOwnership with shares,
+  receipts, totalShares and equityBuck. The Node run uses basket_ownership.
+  Share and BUCK quantities are raw integer strings. Counts are integers.
+  Old downloads cannot recover all the owners from equity or NFT counts.
+
+** ACTIVE Day 370, four ticks and the same control
+The local buck-savings-day-370.json predates the two ownership exports.
+Its first 274 closes agree with the day-273 export on supply, K and BVIB.
+Use the [[file:task-008.org][008 command]] with OWNER=0, PROJECTS=0, TICKS=4, CLOSES=371.
+The replay used the new receipt reader and writes to
+build/sim/circ-010/receipts/day370.jsonl. Its first 41 closes matched
+supply, K, BVIB, lien and equity. At opening the deployer had five
+receipts for 49,924,833.763352 shares (99.995622%). Jubilee held the
+remaining 2,185.635707 shares. Verify all closes before drawing
+conclusions about the complete day-370 distribution.
+
+| Measure from the day-370 download                  | Value          |
+|---------------------------------------------------+----------------|
+| Outstanding BUCK                                  | 73,906,592     |
+| Held by all BUCK trading pools                     | 55,233,225     |
+| Basket gross lien                                | 40,594,897     |
+| Detailed household principal                      |    822,871     |
+| Basket equity                                     | 54,801,371     |
+| Detailed households' open basket mark              |    236,175     |
+| Detailed investors' wallet BUCK                    |  1,713,922     |
+| Cumulative operating population deposits in BUCK   |  2,133,324     |
+| K and basket cost in BUCK                          | 0.10 / 1.05405 |
+
+- Trading pools held 74.73% of outstanding BUCK. This includes BUCK/USDC
+  and other LPs' inventory. Receipts confer equity in the basket after
+  its debt. They cannot be used to assign all pooled BUCK to depositors.
+- The detailed households accounted for 1.11% of outstanding principal.
+  Their three open positions (two investors, one saver) were marked at
+  0.43% of basket equity. The export also reports 30 waiting investors
+  and 26 operating savings receipts. A cumulative deposit amount cannot
+  identify the current stake. Aggregate household debt last changed on
+  day 272. From day 273 to 370 both supply and the basket lien fell by
+  exactly 792,608.006057 BUCK. The basket was still contracting.
+- Firms started missing USDC payroll on day 319. By day 370 they had
+  0.621M USDC and owed 55.684M in back pay. Their BUCK holdings stood
+  at 2.187M against a 10.030M target. Check the missing recycling of
+  saved wages and customer receipts before interpreting late demand as
+  a stable preference. The run has no home projects or owner buybacks.
+
+*** Why tightening can cease to elicit a larger basket bid
+For each close reconstruct the net book I, ceiling C and fresh parity
+aim from [[file:../../../src/basket/BasketUpkeepFacet.sol][BasketUpkeepFacet._book]]. In this configuration let
+q = 0.9 × K. The implied book equity is C × (1 − q) / q. The desired
+net issuance is −5 × (BVIB − 1) × book equity. If this is at or below
+−C and I is already below −C, the guard sets the aim to I. That guard
+avoids buying commodities merely because the holding limit narrowed.
+
+Every close from day 255 through 370 (116 closes) satisfies those
+conditions with fresh data. K first reached 0.10 on day 317. On day
+370, before subtracting the sleeve, TWAP lien less cash and LP BUCK
+was approximately +10,427 BUCK. Subtracting 13.966M of sleeve market
+value made I = −13.955M despite zero basket wallet cash. The desired
+aim was −14.746M, against a floor of −5.396M. The guard therefore
+preserved the existing net book. This concerns the parity sizing
+term. It does not preclude placement, maintenance or other trades.
+
+Check the actual wheel snapshots and compare a matched maintenance
+control, the sleeve's funded principal and its marked value before
+altering the guard. Establish whether the parity term has been
+crediting an exposure as though it were already a BUCK purchase.
+Closing observations cannot identify every intraday decision.
+
 ** DONE Four ticks per day against the original day-273 export
 See [[file:task-008.org][008 reproduction]] with TICKS=4, CLOSES=274, commit 7a2a3a83,
 seed 41404, mature opening, adoption 10%, 16,000 citizens plus 8,000
@@ -238,3 +336,9 @@ Check that a buyer's debit funds every seller's credit.
   0.000018 BUCK. From day 1 to 31 the opening owner's principal fell
   4,635.987840 BUCK and its wallet rose 234.983267 BUCK. Both views
   showed the same 2,510,303.848158 BUCK increase in total supply.
+
+- [[file:../../../core/js/test/savings-receipts.test.js][Receipt tests]] cover transfers between owners, partial exits, increases,
+  burns, unknown owners, exclusion of the seed wallets, and conservation
+  with internal treasury shares. [[file:../../../core/js/test/savings-world.webevm.test.js][Protected-core WebEVM]] verifies that
+  SimLP owns the seed and a manual household deposit and redemption
+  change the debtor group's shares by the actual receipt quantity.
