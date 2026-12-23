@@ -1,4 +1,5 @@
 import { CUSTOM_BORROWER_FIELDS } from "../../../src/scenarios/savings-presets.js";
+import { supplyGroups } from "./supply.js";
 
 const PRICE_MODES = ["history", "revert", "walk", "three-phase", "sine"];
 const POPULATION_FIELDS = [
@@ -105,6 +106,15 @@ function scalar(value) {
 
 const pick = (source, keys) => Object.fromEntries(keys.map((key) => [key, scalar(source?.[key])]));
 
+function supplySummary(books) {
+  if (!books) return null;
+  return Object.fromEntries(["issuers", "holders"].map((view) => {
+    const source = books[view];
+    const fields = Object.keys(supplyGroups).filter((key) => Object.hasOwn(source ?? {}, key));
+    return [view, source ? pick(source, fields) : null];
+  }));
+}
+
 function number(value) {
   if (typeof value === "string" && !/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value)) return null;
   if (!["string", "number", "bigint"].includes(typeof value)) return null;
@@ -186,6 +196,8 @@ const UNITS = {
   "household.{basket_at_risk,basket_mark,basket_mtm}": "BUCK",
   "household.investor_wallet_buck": "BUCK base units (6 decimals)",
   "markets.pool_usdc": "USDC base units (6 decimals)",
+  "supplyBreakdown.issuers.*": "Outstanding principal in BUCK base units (6 decimals)",
+  "supplyBreakdown.holders.*": "Net balances in BUCK base units (6 decimals)",
   "markets.buck_bid": "USDC base units (6 decimals) per full-value BUCK",
   "markets.buck_ask": "USDC base units (6 decimals) per net BUCK",
   "markets.eq_signal_raw": "net BUCK per reference basket, signed fixed point (18 decimals)",
@@ -246,6 +258,7 @@ export function savingsDiagnostics({ rows = [], sets = {}, info, books, priceMod
       basketInBuck: number(row.bv),
       k: number(row.k),
       supply: number(row.supply),
+      supplyBreakdown: supplySummary(row.supplyBreakdown),
       basketLienBuck: number(row.L),
       basketEquityBuck: number(row.E),
       commodityReferences: (row.ref ?? []).map(microToWhole),

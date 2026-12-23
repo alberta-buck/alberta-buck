@@ -129,6 +129,18 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(initialSettlement.portfolio_shortfall_buck, "0");
   assert.equal(initialSettlement.received_buck, "13764383561464");
   assert.equal(initialSettlement.paid_usdc, initialSettlement.received_buck);
+  const supply = page.getByRole("region", { name: "BUCK supply", exact: true });
+  await supply.getByText("Opening owner", { exact: true }).waitFor();
+  assert.equal(await supply.getByRole("button", { name: "Issuers" }).getAttribute("aria-pressed"), "true");
+  await supply.getByRole("button", { name: "Month" }).click();
+  await supply.getByText(/No comparison available for 30 days/).waitFor();
+  await supply.getByRole("button", { name: "Holders" }).click();
+  await supply.getByRole("button", { name: "Citizens" }).click();
+  assert.match(await supply.locator(".supply-total").textContent(), /Citizens/);
+  assert.ok(await supply.locator("path[data-group=pools_token_buck]").isVisible());
+  await supply.getByRole("button", { name: "Week" }).click();
+  await supply.getByRole("button", { name: "Day" }).click();
+  await supply.getByRole("button", { name: "Issuers" }).click();
   assert.equal(fresh.daily_flows.opening_usdc, "0");
   assert.equal(fresh.property_owner, undefined);
   assert.equal(await field("Saved wages for home improvements (%)").inputValue(), "0");
@@ -218,6 +230,8 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(report.settings["scenario.operating_mature_opening"], true);
   assert.equal(report.daily[0].operating.mature_opening.paid_usdc, opening.paid_usdc);
   assert.equal(report.daily[1].operating.property_owner.principal_buck, frame.property_owner.principal_buck);
+  assert.equal(report.daily[1].supplyBreakdown.issuers.opening_property, frame.property_owner.principal_buck);
+  assert.equal(report.daily[1].supplyBreakdown.holders.businesses, frame.business_buck);
   assert.equal(report.daily[1].operating.improvements_usdc, "0");
 
   await demand.selectOption("legacy");

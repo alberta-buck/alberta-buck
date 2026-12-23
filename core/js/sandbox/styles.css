@@ -362,3 +362,43 @@ ul.receipts { list-style: none; margin: .6rem 0 0; padding: 0; display: flex; fl
                 font-size: .8rem; font-style: italic; }
 .chart .hint { font-size: .75rem; }
 .card .notice { margin: .5rem 0; font-size: .85rem; }
+
+/* BUCK supply by issuer or holder. The ring is the common reference radius. */
+.supply-chart { container-type: inline-size; }
+.supply-chart .seg + .seg { margin-left: 0; }
+.supply-chart .seg button, .supply-chart .ctl button { font-size: .8rem; padding: .28rem .56rem; }
+.supply-layout:not([hidden]) {
+  display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr); align-items: center; gap: .65rem;
+}
+.supply-layout svg { width: 100%; max-width: 19rem; justify-self: center; }
+.supply-layout path { cursor: pointer; stroke: var(--panel); stroke-width: .8; }
+.supply-layout path.active { stroke: var(--ink); stroke-width: 2.5; }
+.supply-baseline { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-dasharray: 4 4; pointer-events: none; }
+.supply-center { font-size: 15px; fill: var(--muted); pointer-events: none; }
+.supply-center text:nth-child(2) { fill: var(--ink); font: 650 21px var(--mono); }
+.supply-ledger { min-width: 0; }
+.supply-ledger th, .supply-ledger td { padding: .33rem .22rem; font-size: .78rem; }
+.supply-ledger thead th { font-size: .68rem; letter-spacing: 0; }
+.supply-ledger tbody th { font-weight: 500; text-transform: none; letter-spacing: 0; white-space: normal; }
+.supply-ledger tbody button {
+  display: flex; align-items: center; text-align: left; width: 100%; gap: .38rem;
+  color: var(--ink); font: inherit; border: none; background: none; padding: 0;
+}
+.supply-ledger tbody button span { flex: none; width: .65rem; height: .65rem; border-radius: .15rem; }
+.supply-ledger tr.active { background: var(--chip); }
+.supply-ledger [data-direction=up] { color: var(--good); }
+.supply-ledger [data-direction=down] { color: var(--bad); }
+.supply-total { font-size: .8rem; min-height: 2.9em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.supply-chart .ctl input { flex: 1; padding: 0; }
+.supply-chart .ctl .hint { font-variant-numeric: tabular-nums; }
+@container (max-width: 43rem) {
+  .supply-layout:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .supply-layout svg { max-width: 15rem; }
+}
+@container (max-width: 29rem) {
+  .supply-chart .seg { margin-left: 0; }
+  .supply-ledger tr { display: grid; grid-template-columns: 1.2fr .9fr 1.2fr 1fr; align-items: baseline; }
+  .supply-ledger thead th:first-child { display: none; }
+  .supply-ledger tbody th { grid-column: 1 / -1; border: none; padding-bottom: 0; }
+  .supply-ledger td, .supply-ledger thead th { padding: .18rem .05rem; font-size: clamp(.6rem, 3cqi, .8rem); }
+}

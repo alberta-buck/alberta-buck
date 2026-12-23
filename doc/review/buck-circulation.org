@@ -18,10 +18,13 @@ Compare both openings before interpreting equilibrium K.
 - [X] [[file:buck-curculation/task-007.org][007 · Conversion of an existing USDC economy]]
 - [-] [[file:buck-curculation/task-008.org][008 · Who buys discounted BUCK after the mature opening?]]
 - [-] [[file:buck-curculation/task-009.org][009 · Owner labour, savings and reappraisal]]
+- [-] [[file:buck-curculation/task-010.org][010 · BUCK supply, custody and responses to K]]
 
-Day 273 exposed two gaps. The opening property issuer never retires
-debt and firms lose cash as citizens save. Test these separately in
-008 and 002 before changing K or the basket. Keep the 009 project
+From day 67 to 273 the control contracted by 9.36M BUCK while BUCK
+remained discounted at the end. Owner bids and home projects together
+reduced mean parity error on this path, but the earmarked reserve
+ran out. Use 010 to attribute gross issues, retirements and rejected
+bids before changing K or the basket. Keep the 009 project
 calculator separate from executed cash flows until insured renewal
 and both household ledgers reconcile. In 004,
 match the Python opening and isolate the price divergence between

@@ -24,6 +24,7 @@ import { borrowerSettings, SAVINGS_BORROWERS, SAVINGS_POPULATION as POPULATION }
 import { readHouseholdWallet, actOnHouseholdWallet } from "./savings-household-wallet.js";
 import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
+import { readSupplyBreakdown, readSupplyPools } from "./savings-supply.js";
 import { OperatingEconomy, operatingSettings } from "../agents/operating-economy.js";
 import { LegacyPropertyOwner, operatingOwnerReservePct } from "../agents/operating-owner.js";
 
@@ -359,6 +360,7 @@ export class SavingsWorld {
       shk_bought_usd: this.shock.boughtUsd, shk_sold_usd: this.shock.soldUsd, shk_active: this.shock.active,
       wh_turns: this.keeper.turns, wh_work: Number(this.keeper.work), wh_settled: this.keeper.settled,
     };
+    const supplyPools = await readSupplyPools(w).catch(() => null);
     try {
       const { poolUB, machine: { parity } } = w;
       const [usdc, buck, liquidity, fresh, bid, ask] = await Promise.all([
@@ -370,11 +372,8 @@ export class SavingsWorld {
         basket_price_fresh: fresh, buck_bid: String(bid), buck_ask: String(ask),
         arb_triangles: this.keeper.arb.triangles,
       };
-      if (this.operatingEconomy?.incomePolicy) {
-        // Count each pool once. LP positions are claims on the same inventory.
-        const pools = [poolUB, ...w.tokens.map((token) => token.poolBuck)];
-        const balances = await Promise.all(pools.map((pool) => s.call(w.buck, "netBalanceOf", [pool.address])));
-        const pooled = balances.reduce((sum, balance) => sum + balance, 0n);
+      if (this.operatingEconomy?.incomePolicy && supplyPools) {
+        const pooled = supplyPools.pool_buck_usdc + supplyPools.pools_token_buck;
         frame.market_diagnostics.pooled_net_buck = String(pooled);
         frame.market_diagnostics.outside_pools_buck = String(supply - pooled);
       }
@@ -387,11 +386,13 @@ export class SavingsWorld {
         .filter(([key]) => /_(usdc|buck|scaled)$/.test(key) || ["reserve_pct", "status"].includes(key))
         .map(([key, value]) => [key, typeof value === "bigint" ? String(value) : value]));
     }
+    let basketCash;
     if (w.protectedCore) {
       const [custody, [coreDebt, overlayDebt], cash, target] = await Promise.all([
         w.protectedCore(), s.call(b, "protectedCoreDebts"), s.call(w.buck, "netBalanceOf", [b.address]),
         s.call(b, "liquidityTarget"),
       ]);
+      basketCash = cash;
       const sleeve = w.machine.accumulationSleeve;
       const tokens = await Promise.all(custody.map(async (c, i) => ({
         subscribed_raw: String(c.subscribed), required_units: String(c.required),
@@ -437,8 +438,9 @@ export class SavingsWorld {
     if (await s.call(b, "portfolioLimits")) {
       const [gross, lien, equity, relief, cash] = await Promise.all([
         s.call(b, "grossAt", [2]), s.call(b, "lien"), s.call(b, "equity"),
-        s.call(b, "reliefAccrued"), s.call(w.buck, "netBalanceOf", [b.address]),
+        s.call(b, "reliefAccrued"), basketCash ?? s.call(w.buck, "netBalanceOf", [b.address]),
       ]);
+      basketCash = cash;
       const held = marks.reduce((sum, mark) => sum + mark.posLow / 2n, 0n);
       const exposure = gross - held;
       const effectiveK = (K > E18 ? E18 : K) * 9n / 10n;
@@ -464,6 +466,13 @@ export class SavingsWorld {
       frame[key] = typeof value === "bigint" ? String(value) : value;
     }
     Object.assign(frame, this.households());
+    try {
+      frame.supply_breakdown = await readSupplyBreakdown(this, frame, supplyPools, basketCash);
+    } catch (error) {
+      // A failed observation must neither interrupt the simulation nor look like a zero balance.
+      frame.supply_breakdown = null;
+      console.warn("BUCK supply breakdown unavailable at day", day, error.message);
+    }
     const featured = this.pop.featured;
     const ledger = featured?.ledger.at(-1);
     if (ledger) frame.borrower = {

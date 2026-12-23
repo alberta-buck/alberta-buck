@@ -183,7 +183,8 @@ USDC payroll stayed zero. All four saw the same seven household
 refinancing reassessments on six closes through day 14. None remained
 at the end. These are cash-flow checks. One seed and near-identical
 absolute deviations do not establish better parity. K never fell below
-0.50 in these runs. Repeat at four ticks/day before comparing to day 273.
+0.50 in these runs. The [[file:task-010.org][four-tick follow-up]] matched the
+day-273 export and isolated the one-time reserve limit.
 
 Reproduction from the repository root, with local Savings artifacts
 available. Set TICKS=1 and CLOSES=101 for the short runs. The follow-up

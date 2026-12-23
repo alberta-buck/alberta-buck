@@ -91,6 +91,7 @@ export function row(f) {
     bv: e18(f.basketVal),                          // the basket, in BUCK
     k: e18(f.buckK),
     supply: Number(big(f.supply)) / 1e6,
+    supplyBreakdown: f.supply_breakdown ?? null,
     D: sv.D ?? null, O: sv.O ?? null, S: sv.S ?? null, P: sv.P ?? null, B: sv.B ?? null,
     T: sv.T ?? null,
     kind: sv.kind ?? null, sp: sv.sp ?? null, lam: sv.lam ?? null, chg: sv.chg ?? null,

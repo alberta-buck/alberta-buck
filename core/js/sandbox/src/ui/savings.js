@@ -2,6 +2,7 @@
 
 import { lineChart } from "./chart.js";
 import { ownerLabourPanel } from "./owner-labour.js";
+import { supplyChart } from "./supply-chart.js";
 import { addr, amount, download, fill, h, parseAmount, prefs } from "./dom.js";
 import { savingsDiagnostics } from "../savings/diagnostics.js";
 import { SimLink } from "../savings/link.js";
@@ -537,6 +538,7 @@ export function mountSavings(ctx) {
     { label: "Liquid balances", color: S1 }, { label: "Reserve target", color: S4, dash: true }],
     note: "Includes citizen working cash, emergency savings and business reserves. A target can exceed available funds." });
   const circulationCharts = h("div", { class: "chart-grid", hidden: true }, balancesChart.el, adoptionChart.el);
+  const supply = supplyChart();
   const operatingBalances = h("dl", { class: "kv" });
   const operatingFlows = h("dl", { class: "kv" });
   const openingRefusal = h("p", { class: "hint", hidden: true });
@@ -698,7 +700,7 @@ export function mountSavings(ctx) {
       h("div", { class: "stack" },
         coreCard, forecastBox, rebalancesBox,
         h("div", { class: "chart-grid" }, charts.buck.el, charts.index.el, charts.wheel.el, charts.k.el),
-        circulationCharts, operatingCard),
+        supply.el, circulationCharts, operatingCard),
       h("section", { class: "stack", id: "household-summary", "aria-labelledby": "household-summary-title" },
         h("h3", { class: "grid-title", id: "household-summary-title" }, "Households: refinancing and investing"),
         charts.householdNet.el, charts.householdMortgage.el, charts.householdFlows.el, charts.householdBasket.el),
@@ -1334,6 +1336,7 @@ export function mountSavings(ctx) {
     ] : [h("span", { class: "hint" }, S.link ? STATES[S.link.state] : "")]);
     drawControls();
     drawCore(last?.protectedCore, protectedCore);
+    supply.update(rows);
     drawOperatingEconomy(last?.operatingEconomy, last?.supply, last?.marketDiagnostics);
     circulationCharts.hidden = last?.operatingEconomy?.adoption_bp == null;
     borrowerCard.hidden = !S.local;

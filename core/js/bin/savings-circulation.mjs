@@ -332,6 +332,7 @@ async function run() {
       price: scaled(frame.buck_usd, "USD/BUCK"),
       bvib: scaled(frame.basketVal, "BVIB", 1e18),
       supply: scaled(frame.supply, "supply"),
+      supply_breakdown: frame.supply_breakdown,
       share_price_buck: scaled(sv?.sp, "basket share price", 1e18),
       basket_lien_buck: scaled(sv?.L, "basket lien"),
       net_issued_buck: scaled(frame.eq_net_issued, "LOW net issuance"),

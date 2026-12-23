@@ -1,0 +1,240 @@
+#+title: 010 · Who issued the BUCK, who holds it, and who can respond?
+#+TODO: TODO ACTIVE | DONE
+
+* ACTIVE Explain a persistent discount before changing the controller
+The day-273 control shows a persistent discount during a substantial
+contraction in supply. The largest unresponsive liabilities were created
+at opening. Test whether the actors with an incentive to retire them
+still have spendable cash and an executable route to do so.
+
+** DONE Read the two supply charts
+In a fresh local Savings world, find *BUCK supply* under the K charts.
+Choose a day with the slider or follow *Latest*. Read K and the cost of
+one reference basket on that close. Toggle between two accounts of the
+same outstanding BUCK. Adding the two totals would double count it.
+
+- *Issuers* groups outstanding principal by the party liable. This
+  includes financed insurance. It excludes unused facilities and the
+  market value of pledged assets. A retiring borrower reduces principal.
+- *Holders* groups net BUCK by current custody. A pool holds its own
+  reserves. An LP receipt or basket share confers a claim on assets
+  already counted. The provider cannot spend the entire pool balance.
+- Angle measures the current fraction of supply. Radius measures change
+  in that group's BUCK amount over exactly 1, 7 or 30 days. The dashed
+  circle means unchanged. Square-root scaling makes small moves visible.
+  Radius saturates at ±25%. The table keeps uncapped changes, including
+  exits. New positive balances are marked New. Missing history leaves
+  the comparison blank and radius neutral. Select a row for six decimals.
+- A wallet can decrease through a transfer or demurrage without a burn.
+  A flat liability can hide equal gross draws and retirements. Closes
+  alone cannot identify the trade driving a price move.
+
+[[file:../../../core/js/src/scenarios/savings-supply.js][Daily accounting]] uses BuckCredit issuanceOf, basket lien, household
+marks from the closing block, deferred principal and netBalanceOf.
+[[file:../../../core/js/src/scenarios/savings-world.js][SavingsWorld]] reuses operating marks and pool reads. An overlap, stale
+household mark or negative remainder makes the breakdown unavailable.
+Other / rounding is a residual, potentially an unmapped wallet. Check
+that it stays small before relying on attribution. Totals reconcile by
+construction. Verify known accounts independently.
+
+[[file:../../../core/js/sandbox/src/savings/diagnostics.js][Download diagnostics]] stores daily[].supplyBreakdown.{issuers,holders}.
+[[file:../../../core/js/bin/savings-circulation.mjs][Node WebEVM runs]] use supply_breakdown. Both contain decimal strings
+in millionths of a BUCK. The top-level daily supply is in whole BUCK.
+Older exports lack these partitions. No Python archive backfill.
+
+** DONE Four ticks per day against the original day-273 export
+See [[file:task-008.org][008 reproduction]] with TICKS=4, CLOSES=274, commit 7a2a3a83,
+seed 41404, mature opening, adoption 10%, 16,000 citizens plus 8,000
+per year, K0 0.50, accumulation enabled, protected core off. Saved
+outputs are local to build/sim/circ-008-four-ticks/. The control matched
+supply, K and basketInBuck on all 274 closes in buck-savings-day-273.json.
+These runs predate the chart. Use their recorded balances, not inferred
+historical wallet breakdowns.
+
+BVIB is the cost of the reference basket in BUCK. Above one means a
+discount on BUCK. The purchasing-power discount is 1 − 1/BVIB. Mean
+error below is mean absolute deviation of daily closing BVIB from one.
+Owner earmarks 10% of opening USDC proceeds. Projects spend 25% of
+eligible saved wages on home improvements. Amounts marked M are millions.
+
+| Scenario      | End K  | End BVIB | Mean error | Supply M | Basket lien M | Firms USDC M | Owner retired M |
+|---------------+--------+----------+------------+----------+---------------+--------------+-----------------|
+| Control       | 0.1792 |  1.05230 |    2.8532% |   74.699 |        41.388 |        9.187 |           0.000 |
+| Projects only | 0.2228 |  1.03536 |    2.5221% |   77.874 |        44.561 |       20.962 |           0.000 |
+| Owner only    | 0.2466 |  1.03213 |    2.3599% |   78.152 |        46.229 |        9.187 |           1.440 |
+| Both          | 0.2539 |  1.03193 |    2.2996% |   78.448 |        46.536 |       20.962 |           1.438 |
+
+- From day 67 to 273 the control contracted from 84.063M to 74.699M.
+  Basket lien fell 8.675M of the 9.364M net fall. K went from 0.505
+  to 0.179. The static 18M bootstrap loan plus 14.489M opening property
+  loan accounted for 43.49% of final supply. The basket owed 41.388M
+  and households about 0.823M. In the separate custody account, pools
+  held 55.216M (73.92%). No need to posit continuous net issuance to
+  explain the observed discount.
+- Both switches together reduced mean error by 19.4% relative to the
+  control, despite 3.748M more BUCK outstanding at the end. End buying
+  power was still about 3.09% below parity. The combined run spent
+  11.825M USDC on projects. This moves money from households to firms.
+  It does not itself buy BUCK.
+- The combined owner spent 1.376M USDC to buy 1.356M BUCK, retiring
+  1.438M principal including premium returns and Jubilee relief. Last
+  retirement was day 154, with less than 1 USDC left in the earmarked
+  budget. Owner alone last retired on day 150. The two effects need
+  not add linearly. One price path cannot establish durable equilibrium.
+
+* Facility map for the next experiments
+The local cast is wired in [[file:../../../core/js/src/scenarios/eqworld.js][eqworld]] and [[file:../../../core/js/src/scenarios/savings-world.js][SavingsWorld]]. Check those before
+assuming that a dashboard actor or Python role participates here.
+
+** The controller, credit and settlement
+[[file:../../../src/BuckKControllerDirect.sol][K]] tends down on a sustained BUCK discount and up on a premium. The
+controller integrates price error over time with leakage and bounds.
+It does not place orders. Lower K limits new draws against the same
+insured assets. Higher K permits more borrowing if there is demand,
+coverage, authority and premium funding. A cut does not force ordinary
+borrowers to repay existing debt. Inspect [[file:../../../src/BuckCredit.sol][BuckCredit]], [[file:../../../src/BuckNet.sol][BuckNet]] and
+[[file:../../../src/lib/BuckNetTokenOps.sol][net settlement]] for the distinction between face, activated cover and
+outstanding principal. Report how often K actually binds a requested
+draw separately from eligibility, cash, price and depth refusals.
+
+** Basket and accumulation
+- The chart reports the gross lien. [[file:../../../src/basket/BasketUpkeepFacet.sol][Ordinary upkeep]] steers a net book
+  after accounting for BUCK cash and LP exposure. With the sandbox's
+  default gains the fresh parity target is approximately
+  −5 × (BVIB − 1) × book equity, bounded by the K-dependent limits.
+  For the default portfolio the ceiling scales with 0.9K/(1 − 0.9K)
+  times equity. A discount favours selling commodity for BUCK and
+  reducing debt. A premium favours expanding the book. The 2% band,
+  depth and available credit can prevent action. Lower K also narrows
+  the negative side of the target. Inspect [[file:../../../src/basket/BuckBasketEquityStorage.sol][book sizing]] before inferring
+  that every K cut creates a stronger bid.
+- [[file:../../../test/harness/BasketUpkeepAccumulation.sol][Accumulation]] uses [[file:../../../test/harness/BasketUpkeepMaintenanceControl.sol][maintenance without pair trades]] plus the
+  [[file:../../../src/basket/BasketSleeveModule.sol][extra commodity purchases and releases]]. Spare credit permits purchases.
+  Commodity signals do not explicitly bid for discounted BUCK. The
+  outside-book hook reads sleeve value() even though the comment
+  describes principal. Compare both quantities through gains and
+  losses before changing sizing. The CLI maintenance-only switch
+  disables accumulation and thereby selects the ordinary pair-enabled
+  facet. Use an explicit maintenance control for a clean comparison.
+- [[file:../../../src/basket/BasketProtectedCoreUpkeep.sol][Protected core]] is a distinct mode targeting native units, bypassing
+  ordinary parity and pair responses. Compare its coverage, cash,
+  sleeve headroom and withdrawal capacity separately.
+
+** Monetary desk
+[[file:../../../src/basket/OuterBandDeskPolicy.sol][Outer-band policy]] requires fresh, agreeing market signals. In this
+deployment it enters beyond 3% and releases at 2%. Discount operations
+sell commodities for BUCK, retiring its own debt when possible or
+holding the proceeds. At a premium it can sell inventory. Outright
+issuance requires 30 qualifying days and available credit. Both sides
+draw on [[file:../../../src/basket/BasketDesk.sol][the desk's]] finite 2M gross turnover allowance, with depth,
+capital and inventory limits as well. The day-273 console showed
+about 1.972M BUCK cash, zero principal and just 0.000009 room.
+Check remaining room and rejection reason every day. Test reserving
+capacity for an unwind before increasing gross turnover.
+
+** Bootstrap LP, pools and arbitrage
+SimLP's 18M issuance is sized at deployment with face adjusted for K0.
+About 15M seeds liquidity and 3M starts in cash. No later K or price
+rule retires this loan or issues more. The BUCK/USDC and five TOKEN/BUCK
+pools respond to swaps and liquidity changes. They cannot initiate debt
+retirement. [[file:../../../core/js/src/agents/arb.js][Arbitrage]] uses funded routes to reduce cross-market gaps,
+which can coexist with all markets agreeing on a discounted BUCK.
+The price-setting actor uses SimLP's synthetic token and USDC balances
+to track the external tape. Isolate that role before giving a funded
+public LP discretion to use receipts, fees or surplus to retire debt.
+Keep liquidity and opening principal unchanged in a passive replay first.
+
+** Opening property issuer
+[[file:../../../core/js/src/agents/operating-opening.js][Opening settlement]] sells about 13.764M BUCK to the operating population
+with 0.724M financed insurance in this case. The [[file:../../../core/js/src/agents/operating-owner.js][owner]] is passive at
+zero reserve. When enabled it seeks at least a 2% executable discount
+against fresh reference, capped by 1/30 of initial reserve per day,
+0.5% of pool depth, remaining cash and liability. It has no premium
+reissue rule. Model recurring income, expenses and staggered sales
+from real counterparties before allowing repeated bids. No automatic
+refill from the uncommitted balance.
+
+** Detailed households, savers, investors and farms
+- [[file:../../../core/js/src/agents/credit-household.js][Borrowers]] can issue against accepted collateral, sell BUCK for USDC
+  and pay down an external mortgage. Higher K and dear BUCK tend to
+  help, subject to senior debt, insurance, funding and the economic
+  test. A qualified mortgage-free owner can also use credit for
+  investment. A refinance refusal need not imply a repayment attempt.
+- [[file:../../../core/js/src/agents/household-policy.js][Household policy]] can buy discounted BUCK out of eligible surplus
+  after reserves and a live quote. [[file:../../../core/js/src/agents/net-household.js][Settlement]] can retire debt from
+  wallet funds or on exit. The incentive competes with the option of
+  leaving debt outstanding for relief. Record liquid surplus, quote,
+  credited retirement, waits and refusals separately. Compare scheduled
+  asset sales and voluntary retirement across remaining debt ages.
+- Cash investors have no credit line just by investing. They can hold
+  cheap BUCK while waiting to enter the basket. Check wallet and receipt
+  separately when deposits seem absent. With K-paced arrivals, issuance
+  and investment opportunities also affect the arrival mix. Check the
+  actual growth preset before attributing these changes to behaviour.
+- The featured savings wallet belongs to its household. A farm borrower
+  is distinct from the optional farm operating wallet below. The owner
+  labour calculator in [[file:task-009.org][009]] is a projection, with no automatic draw.
+
+** Citizens, businesses and pending savings
+[[file:../../../core/js/src/agents/operating-economy.js][Operating wallets]] target checking, emergency, payroll and portfolio
+balances. They buy shortfalls and sell above 125% of target subject to
+cash and depth limits (1/400 per wallet). They have no independent K
+issuance policy or standing bet on parity. BUCK wages can fund 7%
+emergency savings and 3% pending long-term savings. Pending amounts
+can enter the basket every 14 days at a 10 BUCK threshold. The farm
+can replace a large firm. A separate secured commercial borrower
+belongs to the detailed household population.
+[[file:../../../core/js/src/agents/operating-usdc.js][USDC settlement]] protects payroll cash and can pay monthly project
+invoices to firms. Test funded customer receipts, inventory, payment
+currency choices and business investment with ownership records.
+Check that a buyer's debit funds every seller's credit.
+
+** Jubilee, insurance, government and shocks
+- [[file:../../../src/JubileeFund.sol][Jubilee]] receives demurrage and manages cash and basket positions.
+  Relief depends on claims and resources. [[file:../../../src/wheel/JubileeKind.sol][Wheel settlement]] can use
+  available funds within its limits. Neither is a discretionary bid
+  just because K fell. [[file:../../../src/JubileeClaimBook.sol][Deferred principal]] means released debt awaiting
+  burn if present. Expose credited relief, cash paid and actual burns
+  separately when comparing agents.
+- Insurance combines the premium pool and insurer wallet. Premiums
+  and returns follow facility changes. There is no independent parity
+  strategy. Compare net cost after refunds and relief on completed
+  reductions before changing the incentive to retire.
+- Gov / arbitrage covers the shared deployer and arbitrage cash address.
+  Governance claims on basket shares and wheel transfers are not extra
+  supply. Split identities before attributing policy choices or revenue.
+- The shock wallet is an experimental intervention. Demand uses
+  synthetic USDC. Supply uses inventory then credit with collateral
+  sized to allow the shock at current K. Keep shocks off in baseline
+  comparisons. Do not infer new autonomous issuers from dashboard labels.
+
+* TODO Work that can be assigned independently, in priority order
+1. Record gross confirmed issue, principal retired, deferred transfers
+   and burns by actor per close. Record quoted side, filled amounts,
+   unused credit, free USDC, desk turnover left and binding refusal.
+   Reconcile gross flows to supply changes and distinguish a trade
+   from a retirement. Replay days 67, 150–155, 210–216 and 273.
+2. Compare a recurring, funded property-owner cash flow with the
+   one-time reserve using identical aggregate resources. Separate
+   planned releases from discount bids. Split the passive LP from the
+   price setter as in [[file:task-008.org][008]] before adding public-sector behaviour.
+3. Establish the matched basket control and compare net exposure and
+   unit coverage. Keep the desk policy, controller and tape fixed.
+   Repeat several seeds, including zero growth. Track absolute parity
+   error, time outside 2%, K bounds, arrears, fees, ROI and drawdown.
+4. Port the mature opening, owner and close accounting to Python with
+   [[file:task-004.org][004]] fixtures before [[file:task-006.org][five-year campaigns]]. The new supply chart is
+   local WebEVM instrumentation. No Solidity or monetary policy changes.
+
+* Verification
+- [[file:../../../core/js/test/savings-supply.webevm.test.js][Live WebEVM]] checks opening liabilities, net balances, a 50,000
+  supply shock and the downloaded books.
+- [[file:../../../core/js/test/supply-chart.test.js][Chart arithmetic]] covers exact prior days, missing comparisons, entry,
+  exit, a full circle and changes smaller than Number precision.
+- [[file:../../../core/js/test/savings-local.browser.test.js][Browser smoke]] exercises both views, all windows and exported balances.
+- In a one-tick replay of 008 with both switches on (CLOSES=32), every
+  economic field matched the original first 32 closes. The issuer
+  residual was zero throughout. The largest holder remainder was
+  0.000018 BUCK. From day 1 to 31 the opening owner's principal fell
+  4,635.987840 BUCK and its wallet rose 234.983267 BUCK. Both views
+  showed the same 2,510,303.848158 BUCK increase in total supply.
