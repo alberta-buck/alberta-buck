@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import { toFunctionSelector } from "viem";
 import { circulationDefaults, communitySettings } from "../sandbox/src/savings/community.js";
 import { loadAnyArtifact, nodeWebevmSession, repoRoot } from "../src/nodefs.js";
+import { DEFAULT_BASKET_OPENING_BUCK } from "../src/scenarios/savings-presets.js";
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
 
 const arms = {
@@ -30,7 +31,7 @@ const { values: args } = parseArgs({
     "mature-opening": { type: "boolean" },
     "maintenance-only": { type: "boolean" },
     "senior-liens": { type: "boolean" },
-    ...Object.fromEntries(["owner-reserve-pct", "improvement-pct", "citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct", "saver-rate", "investor-rate",
+    ...Object.fromEntries(["basket-opening-buck", "owner-reserve-pct", "improvement-pct", "citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct", "saver-rate", "investor-rate",
       "portfolio-days", "conversion-days", "payroll-buffer-days", "business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
       .map((key) => [key, { type: "string" }])),
     arm: { type: "string" },
@@ -49,6 +50,7 @@ if (args.help) {
   console.log("--near-payoff retains only the nearly-paid cohort of opening borrowers. Requires --citizens.");
   console.log("--no-featured omits the sandbox custom borrower to match the Python mature roster.");
   console.log("--mature-opening settles opening reserves and portfolio before day 0. Requires --usdc-flows.");
+  console.log("--basket-opening-buck <whole BUCK> sets the initial commodity deposit, default 50,000,000.");
   console.log("--maintenance-only uses the local sandbox's default basket without accumulation.");
   console.log("--investor-rate and --saver-rate set annual detailed household arrivals, independently of --citizens-per-year.");
   console.log("--route direct|routed|best selects market execution. Default is direct.");
@@ -158,6 +160,7 @@ async function run() {
     "agents.HouseholdPopulationAgent.investor_rate": integerOption("investor-rate", 0, 1000, 0),
     "agents.HouseholdPopulationAgent.surplus_policy": "adaptive",
     "deploy.k0": k0Pct / 100,
+    "scenario.basket_opening_buck": integerOption("basket-opening-buck", DEFAULT_BASKET_OPENING_BUCK),
     "machine.accumulation_enabled": !args["maintenance-only"],
     "machine.protected_core": false,
     "machine.sleeve_warmup_days": 60,
@@ -200,6 +203,7 @@ async function run() {
   assert.equal(k0, BigInt(k0Pct) * 10n ** 16n);
   assert.equal(info.genesis_timestamp, String(SAVINGS_NODE_OPTIONS.genesisTimestamp));
   assert.equal(info.accumulation, !args["maintenance-only"], "unexpected accumulation setting");
+  assert.equal(info.basket_opening_buck, sets["scenario.basket_opening_buck"]);
   assert.equal(info.protected_core, false, "expected unprotected basket");
   const controls = {
     settings: sets, featured_borrower: world.openingDebtor, genesis_timestamp: info.genesis_timestamp,

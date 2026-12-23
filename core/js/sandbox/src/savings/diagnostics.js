@@ -20,7 +20,7 @@ const SETTINGS_FIELDS = [
   "scenario.operating_adoption_days", "scenario.operating_short_days", "scenario.operating_mid_days",
   "scenario.operating_business_days", "scenario.operating_start_day", "scenario.operating_reserve_currency",
   "scenario.prices", "scenario.price_noise_pct", "scenario.sine_amplitude_pct",
-  "scenario.usd_inflation_pct", "deploy.k0", "machine.rebalance_mode",
+  "scenario.usd_inflation_pct", "scenario.basket_opening_buck", "deploy.k0", "machine.rebalance_mode",
   "machine.protected_core", "machine.accumulation_enabled", "machine.sleeve_warmup_days",
   "machine.lending_enabled", "agents.BasketWheelAgent.chain",
   ...POPULATION_FIELDS.map((key) => `agents.HouseholdPopulationAgent.${key}`),
@@ -308,7 +308,7 @@ export function savingsDiagnostics({ rows = [], sets = {}, info, books, priceMod
     metadata: {
       ...pick(info, [
         "ticks_per_day", "seed", "genesis_timestamp", "start_date", "local", "days", "chain_id", "basket_kind",
-        "machine", "protected_core", "accumulation", "sleeve_warmup_days", "rebalance_mode", "borrower",
+        "machine", "basket_opening_buck", "protected_core", "accumulation", "sleeve_warmup_days", "rebalance_mode", "borrower",
       ]),
       priceMode: PRICE_MODES.includes(mode) ? mode : null,
       priceChangeDay: number(priceChangeDay),

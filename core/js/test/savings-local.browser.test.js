@@ -177,6 +177,13 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(await field("USDC payroll reserve (days)").inputValue(), "1");
   assert.equal(await field("BUCK portfolio target (%)").inputValue(), "5");
   assert.equal(await field("Portfolio conversion ramp (days)").inputValue(), "30");
+  const openingDeposit = field("Opening basket deposit (BUCK)");
+  assert.equal(await openingDeposit.inputValue(), "50000000");
+  const treatment = field("Basket treatment"), original = await treatment.inputValue();
+  await treatment.selectOption("core");
+  assert.equal(await openingDeposit.isVisible(), false);
+  await treatment.selectOption(original);
+  await openingDeposit.fill("5000000");
   await field("Opening commercial borrowers").fill("3");
   await field("Saved wages for home improvements (%)").fill("25");
   await field("Opening proceeds for debt retirement (%)").fill("10");
@@ -240,6 +247,9 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(report.settings["scenario.operating_mature_opening"], true);
   assert.equal(report.daily[0].operating.mature_opening.paid_usdc, opening.paid_usdc);
   assert.equal(report.daily[1].operating.property_owner.principal_buck, frame.property_owner.principal_buck);
+  assert.equal(report.settings["scenario.basket_opening_buck"], 5_000_000);
+  assert.equal(report.metadata.basket_opening_buck, 5_000_000);
+  assert.ok(BigInt(report.daily[0].basketOwnership.shares.deployer) < 5_000_000_000_000n);
   assert.equal(report.daily[1].basketOwnership.receipts.deployer, 5);
   assert.equal(report.daily[1].supplyBreakdown.issuers.opening_property, frame.property_owner.principal_buck);
   assert.equal(report.daily[1].supplyBreakdown.holders.businesses, frame.business_buck);

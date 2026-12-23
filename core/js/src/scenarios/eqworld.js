@@ -183,6 +183,7 @@ function isqrt(n) {
  * @param opts.turnSeconds scheduled time between wheel turns for the controller horizon
  * @param opts.controllerHorizon explicit cap on the controller integrator step
  * @param opts.withDesk use the household economy's funded desk and opening
+ * @param opts.basketOpeningBuck total reference value of opening TOKEN deposits, 6-dec, independent of pool seeds
  * @param opts.bootstrapDeposits ordered [{token, amount}] seed deposits in TOKEN base units
  * @param opts.beforeFirstDeposit optional read-only callback for a bootstrap diagnostic
  * @param opts.lending optional MiniMorpho settings in basis points (omit to keep lending disabled)
@@ -228,9 +229,14 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   if (protectedCore && (typeof openingBuck !== "bigint" || openingBuck <= 0n)) {
     throw new Error("protectedCoreOpening must be positive raw BUCK");
   }
+  const basketOpening = opts.basketOpeningBuck ?? targetBuck * BigInt(toks.length);
+  if (opts.basketOpeningBuck != null && (protectedCore || opts.bootstrapDeposits ||
+      typeof basketOpening !== "bigint" || basketOpening <= 0n)) {
+    throw new Error("Opening basket value requires ordinary weighted TOKEN deposits and a positive amount");
+  }
   const bootstrapDeposits = protectedCore ? [] : opts.bootstrapDeposits ?? toks.map((t, token) => ({
     token,
-    amount: targetBuck * BigInt(toks.length) * weights[token] / totalWeight * 10n ** BigInt(t.dec) / t.p0,
+    amount: basketOpening * weights[token] / totalWeight * 10n ** BigInt(t.dec) / t.p0,
   }));
   const seedAmounts = toks.map(() => 0n);
   for (const { token, amount } of bootstrapDeposits) {
@@ -664,6 +670,7 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
     v3f, basket, usdc, simlp, tokens, poolUB, router, weth, permit2, swapGuard, feeds, lending,
     fees: FEES, series: [], _proxies: new Map(),
     receipts: protectedCore ? 1 : bootstrapDeposits.length,
+    basketOpeningBuck: protectedCore || opts.bootstrapDeposits ? null : basketOpening,
     basketKind: kind,
     basketGas: protectedCore ? 15_000_000n : 5_000_000n,
     machine: parts,

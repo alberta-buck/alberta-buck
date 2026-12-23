@@ -201,6 +201,16 @@ export class SavingsWorld {
       throw new Error("machine.protected_core must be true or false");
     }
     this.protectedCore = protectedCore === true || protectedCore === "true";
+    const opening = sets["scenario.basket_opening_buck"];
+    if (opening !== undefined) {
+      if (!Number.isSafeInteger(opening) || opening <= 0) {
+        throw new Error("Opening basket deposit must be a positive whole number of BUCK");
+      }
+      if (this.protectedCore || bootstrapDeposits) {
+        throw new Error("Opening basket deposit applies only to ordinary weighted TOKEN deposits");
+      }
+      this.basketOpeningBuck = BigInt(opening) * 1_000_000n;
+    }
     this.sleeveWarmup = Number(sets["machine.sleeve_warmup_days"] ?? 60);
     if (![60, 365].includes(this.sleeveWarmup)) throw new Error("Choose a 60 or 365 day sleeve warmup");
     this.day = 0;
@@ -247,6 +257,7 @@ export class SavingsWorld {
     }
     const w = this.world = await buildEquilibriumWorld(this.session, this.artifacts, {
       identity: this.identity, urArtifact: this.urArtifact, rng: this.rng, basket: "machine",
+      basketOpeningBuck: this.basketOpeningBuck,
       feedSeed: this.seed, bootstrapDeposits: this.bootstrapDeposits, beforeFirstDeposit,
       turnSeconds: Math.floor(DAY / this.ticksPerDay), withDesk: true, rebalanceMode: this.rebalanceMode,
       lending: this.lending,
@@ -652,6 +663,7 @@ export class SavingsWorld {
       basket: w.basket.address, receipt, kctrl: w.kctrl.address, pool_ub: w.poolUB.address,
       router: w.router?.address ?? null, wheel: w.wheel?.address ?? null, director: null,
       basket_kind: "equity", machine: true, tokens, prices: [this.priceMode],
+      basket_opening_buck: w.basketOpeningBuck == null ? null : Number(w.basketOpeningBuck) / 1e6,
       protected_core: Boolean(w.protectedCore), accumulation: Boolean(w.machine.accumulationSleeve),
       sleeve_warmup_days: w.machine.accumulationSleeve ? (await s.call(w.machine.accumulationSleeve, "params"))[2] : null,
       rebalance_mode: ["motion", "gap", "turn"][Number(await s.call(w.machine.policy, "signalMode"))],

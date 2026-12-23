@@ -133,6 +133,15 @@ chart also shows the planned TOKEN value in BUCK and which sizing limits
 reduced the plan. If available cash further reduced a buy at execution,
 the cash budget shown covers both its swap and its liquidity pairing.
 
+Under =World settings=, =Opening basket deposit (BUCK)= sets the total
+value of the opening commodity deposits for standard and accumulation
+worlds. Enter a positive whole number and choose =New world=. The default
+is 50,000,000 across the five commodities. Try 5,000,000 to reduce the
+seed stake. The basket then supplies less TOKEN/BUCK liquidity. The
+separate bootstrap LP and TOKEN/USDC reference pools retain their start
+sizes. Fixed-unit worlds use a separate 10,000 BUCK subscription.
+The matching Node option is =--basket-opening-buck 5000000=.
+
 In a new local world, =BUCK supply= groups liabilities by issuer or
 net balances by holder. =BuckBasket LP receipts= groups the basket's
 equity shares by current owner. The opening depositor can dominate

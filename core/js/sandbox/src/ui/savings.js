@@ -8,7 +8,7 @@ import { savingsDiagnostics } from "../savings/diagnostics.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
 import { circulationDefaults, communitySettings, establishedOperatingSettings, matureCapital, maturePopulation } from "../savings/community.js";
-import { CUSTOM_BORROWER_FIELDS, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
+import { CUSTOM_BORROWER_FIELDS, DEFAULT_BASKET_OPENING_BUCK, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
 import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
 import { defaultCitizenArrivalRate, reservePerCitizen } from "../../../src/agents/operating-economy.js";
@@ -181,7 +181,15 @@ export function mountSavings(ctx) {
   const accumulationField = h("label", { class: "field" },
     h("span", { class: "field-label" }, "Basket treatment"), accumulationSel);
   const chooseProtected = () => S.local && ["core", "timed", "timed365"].includes(accumulationSel.value);
+  const openingBasket = h("input", { type: "number", min: 1, max: Number.MAX_SAFE_INTEGER, step: 1,
+    required: true, value: DEFAULT_BASKET_OPENING_BUCK, "aria-describedby": "opening-basket-hint" });
+  const openingField = priceField("Opening basket deposit (BUCK)", openingBasket);
+  const openingHint = h("p", { id: "opening-basket-hint", class: "hint" });
   const drawTreatment = () => {
+    openingField.hidden = !S.local || chooseProtected();
+    openingHint.hidden = !S.local;
+    openingHint.textContent = chooseProtected() ? "Fixed units start with a separate 10,000 BUCK subscription from the bootstrap LP."
+      : "Total opening value in commodities, split by basket weights. A smaller deposit reduces the basket’s trading depth. Other pool seeds stay fixed.";
     rebalanceField.hidden = chooseProtected() || (!S.local && !!S.info?.protected_core);
   };
   accumulationSel.addEventListener("change", drawTreatment);
@@ -436,7 +444,7 @@ export function mountSavings(ctx) {
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Prices"), pricesSel),
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Seed"), seedIn),
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Ticks / day"), ticksSel), rebalanceField,
-        accumulationField, kField),
+        accumulationField, kField, openingField), openingHint,
       h("div", { class: "row" }, noiseField), sineFields, priceAction,
       h("h3", { class: "grid-title" }, "Simulated households"),
       communityField, communityHint,
@@ -813,6 +821,7 @@ export function mountSavings(ctx) {
       ? (timed ? timedMode : "core") : String(timed);
     drawTreatment();
     kIn.value = S.sets["deploy.k0"] ?? defaultK;
+    openingBasket.value = S.sets["scenario.basket_opening_buck"] ?? DEFAULT_BASKET_OPENING_BUCK;
     cycleOption.hidden = cycleOption.disabled = !S.local;
     sineOption.hidden = sineOption.disabled = !S.local;
     noise.value = S.sets["scenario.price_noise_pct"] ?? 0;
@@ -828,6 +837,7 @@ export function mountSavings(ctx) {
     drawBorrowerSettings();
     if (!S.local) {
       delete S.sets["scenario.borrower"];
+      delete S.sets["scenario.basket_opening_buck"];
       delete S.sets["scenario.custom_borrower"];
       delete S.sets["machine.accumulation_enabled"];
       delete S.sets["machine.protected_core"];
@@ -1110,6 +1120,10 @@ export function mountSavings(ctx) {
       }
     }
     if (S.local && !kIn.reportValidity()) return;
+    if (S.local && !chooseProtected()) {
+      if (!openingBasket.reportValidity()) return;
+      sets["scenario.basket_opening_buck"] = openingBasket.valueAsNumber;
+    }
     if (S.local && borrowerSel.value === "custom") {
       if (Object.values(customInputs).some((input) => !input.reportValidity())) return;
       if (sets) sets["scenario.custom_borrower"] = Object.fromEntries(Object.entries(customInputs)
