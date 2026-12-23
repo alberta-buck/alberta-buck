@@ -56,7 +56,7 @@ mark appear below the owner. Select a row for exact amounts.
   among remaining owners. This is an owner filter. Transferred receipts
   follow the new owner. Marks always use the full basket's share price.
 - In the ordinary world, the deployer deposits each of the five TOKENs.
-  It retains those receipts and has no active redemption rule. SimLP
+  The opening depositor holds those receipts until instructed. SimLP
   supplies separate trading liquidity. In protected-core mode SimLP
   makes the opening BUCK deposit. The opening property owner is yet
   another wallet.
@@ -104,6 +104,21 @@ This changes the amount of BUCK outstanding as well as its ownership
 mix. The short sample measures opening behaviour only. Directly quote
 a fixed trade size on each route before attributing the price error
 to slippage. See [[file:task-011.org][011]] for the public issuer comparison.
+
+** DONE Inspect and operate the opening depositor
+See [[file:../../../README-sandboxes.org][Savings controls]] and [[file:task-011.org][public treasury experiments]]. The holdings
+pane attributes the opening receipts to the depositor both before and
+after transfer to its dedicated spending wallet. BUCK proceeds appear
+under Opening depositor in the Holders chart. The deployer's unrelated
+arbitrage cash and SimLP liabilities stay outside this statement.
+
+The browser export includes scenario.opening_depositor_usdc and
+daily[].openingDepositor. Positions, balances, net worth, cumulative
+fills, last attempt and remaining schedule are snapshots at the close.
+An order queued or cancelled while paused affects the next close.
+Monetary and share amounts use six decimals. last.supplyDelta is the
+immediate change in totalSupply across the attempt, before subsequent
+ticks and agent responses. A partial fill consumes the day's attempt.
 
 ** ACTIVE Day 370, four ticks and the same control
 The local buck-savings-day-370.json predates the two ownership exports.

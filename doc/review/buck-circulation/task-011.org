@@ -85,6 +85,29 @@ assets, or both. Keep separate ledgers even when governance controls
 both. The existing deployer holds the five TOKEN receipts and does
 not owe the basket's lien. SimLP's debt is a different obligation.
 
+- [X] Enable manual experiments in the local Savings sandbox. The
+  [[file:../../../core/js/src/scenarios/savings-depositor.js][opening depositor]] can queue one plan, one attempt per simulated
+  day for 1–3,650 days, after the other actors at the first tick.
+  No instruction means no extra deployment or transfer. On the first
+  instruction, fund an isolated wallet once from a stated external
+  reserve (default 1M USDC, configurable down to zero). This is an
+  experimental endowment. A tax-funded policy still needs actual
+  matching debits to taxpayers and a public operating budget.
+  - [[file:../../../core/js/src/scenarios/savings-depositor-buy.js][Discount orders]] use the direct USDC/BUCK market, cap purchases
+    at 0.5% of active net BUCK depth and try progressively smaller
+    sizes. Bound actual USDC spent against the requested discount
+    on net BUCK after fees and impact. No fresh reference means
+    no purchase. No liability is retired by moving BUCK to cash.
+  - Draw down at a fixed number of shares per day from the oldest
+    opening receipt still held. Simulate redeemShares, require at
+    least 99.5% of the quoted payout and reconcile the reduced
+    shares and actual net BUCK transfer. Stop an uncertain schedule.
+    Both actions hold BUCK in the wallet subject to demurrage.
+  - Compare cumulative fills, cash and total supply around the
+    action separately from the end-of-day change. Value remaining
+    shares at pro rata marked equity before exit fees. Convert that
+    and net wallet BUCK at closing spot and add the unspent USDC.
+
 - [ ] First compare the same dated BUCK obligation paid at closing
   versus reserved early. Use tax or service revenue already collected
   from payers, after the operating floor. Buy in capped steps only

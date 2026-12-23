@@ -71,7 +71,10 @@ export function sectorPath({ startAngle: a, endAngle: b, radius: r }) {
 export const supplyGroups = {
   basket: ["BuckBasket", "var(--s1)"],
   simlp: ["Bootstrap LP", "#d88917"],
+  opening_depositor: ["Opening depositor", "#217fba"],
   opening_property: ["Opening owner", "#79a331"],
+  owners: ["Refinancing owners", "#2f8f5b"],
+  community_lp: ["Citizens' liquidity", "#6f8fd0"],
   households: ["Households", "#a46bd4"],
   desk: ["Monetary desk", "#d6527b"],
   shock: ["Shock wallet", "#b58a54"],

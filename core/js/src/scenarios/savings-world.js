@@ -20,12 +20,17 @@ import { PinWhale } from "../agents/whale.js";
 import { ParityArb } from "../agents/arb.js";
 import { HouseholdPopulationAgent } from "../agents/credit-household.js";
 import { POPULATION as HOUSEHOLD_POPULATION } from "../agents/household-policy.js";
-import { borrowerSettings, SAVINGS_BORROWERS, SAVINGS_POPULATION as POPULATION } from "./savings-presets.js";
+import { OpeningDepositor } from "./savings-depositor.js";
+import { DEFAULT_DEPOSITOR_USDC, borrowerSettings, SAVINGS_BORROWERS, SAVINGS_POPULATION as POPULATION } from "./savings-presets.js";
 import { readHouseholdWallet, actOnHouseholdWallet } from "./savings-household-wallet.js";
 import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
 import { receiptReader } from "./savings-receipts.js";
 import { readSupplyBreakdown, readSupplyPools } from "./savings-supply.js";
+import { KAnchorKeeper } from "../agents/k-anchor.js";
+import { SleeveParityKeeper } from "../agents/sleeve-parity.js";
+import { OwnerCohorts, ownerCohortSettings } from "../agents/owner-cohorts.js";
+import { BootstrapExit, bootstrapExitSettings } from "./bootstrap-exit.js";
 import { OperatingEconomy, operatingSettings } from "../agents/operating-economy.js";
 import { LegacyPropertyOwner, operatingOwnerReservePct } from "../agents/operating-owner.js";
 
@@ -201,6 +206,9 @@ export class SavingsWorld {
       throw new Error("machine.protected_core must be true or false");
     }
     this.protectedCore = protectedCore === true || protectedCore === "true";
+    const reserve = sets["scenario.opening_depositor_usdc"] ?? DEFAULT_DEPOSITOR_USDC;
+    if (!Number.isSafeInteger(reserve) || reserve < 0) throw new Error("Opening depositor reserve must be whole nonnegative USDC");
+    this.depositorReserve = BigInt(reserve) * E6;
     const opening = sets["scenario.basket_opening_buck"];
     if (opening !== undefined) {
       if (!Number.isSafeInteger(opening) || opening <= 0) {
@@ -211,6 +219,22 @@ export class SavingsWorld {
       }
       this.basketOpeningBuck = BigInt(opening) * 1_000_000n;
     }
+    const flag = (key, fallback) => {
+      const value = sets[key] ?? fallback;
+      if (![true, false, "true", "false"].includes(value)) throw new Error(`${key} must be true or false`);
+      return String(value) === "true";
+    };
+    this.sleeveParity = flag("machine.sleeve_parity", false);
+    const wholeDays = (key) => {
+      const value = sets[key];
+      if (value === undefined) return null;
+      if (!Number.isSafeInteger(value) || value < 0 || value > 36_500) throw new Error(`${key} must be a whole number of days`);
+      return value;
+    };
+    this.anchorDays = wholeDays("machine.k_anchor_days");
+    this.leakDays = wholeDays("machine.k_leak_days");
+    this.pairTrading = flag("machine.pair_trading", true);
+    if (this.sleeveParity && !this.accumulation) throw new Error("machine.sleeve_parity needs the accumulation sleeve");
     this.sleeveWarmup = Number(sets["machine.sleeve_warmup_days"] ?? 60);
     if (![60, 365].includes(this.sleeveWarmup)) throw new Error("Choose a 60 or 365 day sleeve warmup");
     this.day = 0;
@@ -235,6 +259,18 @@ export class SavingsWorld {
     if (this.ownerReservePct && !this.operatingSettings?.matureOpening) {
       throw new Error("A property owner retirement reserve requires a funded mature opening");
     }
+    this.ownerSettings = ownerCohortSettings(sets);
+    this.exitSettings = bootstrapExitSettings(sets);
+    if ((this.ownerSettings || this.exitSettings) && !this.operatingSettings?.matureOpening) {
+      throw new Error("Owner cohorts and the bootstrap exit require a funded mature opening");
+    }
+    if (this.ownerSettings && this.ownerReservePct) throw new Error("Choose owner cohorts or an opening owner reserve");
+    if (this.exitSettings && this.protectedCore) throw new Error("The bootstrap exit applies to ordinary opening deposits");
+    const liquidity = sets["scenario.liquidity_buck"];
+    if (liquidity !== undefined) {
+      if (!Number.isSafeInteger(liquidity) || liquidity < 100_000) throw new Error("Opening BUCK/USDC liquidity must be at least 100,000 BUCK");
+      this.liquidityBuck = BigInt(liquidity) * E6;
+    }
     this.enrolled = new Map();
   }
 
@@ -257,13 +293,15 @@ export class SavingsWorld {
     }
     const w = this.world = await buildEquilibriumWorld(this.session, this.artifacts, {
       identity: this.identity, urArtifact: this.urArtifact, rng: this.rng, basket: "machine",
-      basketOpeningBuck: this.basketOpeningBuck,
+      basketOpeningBuck: this.basketOpeningBuck, ...(this.liquidityBuck ? { targetBuckLp: this.liquidityBuck } : {}),
       feedSeed: this.seed, bootstrapDeposits: this.bootstrapDeposits, beforeFirstDeposit,
       turnSeconds: Math.floor(DAY / this.ticksPerDay), withDesk: true, rebalanceMode: this.rebalanceMode,
       lending: this.lending,
+      ...(this.pairTrading ? {} : { pairTrading: false }),
       accumulation: this.accumulation, protectedCore: this.protectedCore, sleeveWarmup: this.sleeveWarmup,
       ...deployment, params, ...given });
     if (firstTickTimestamp !== undefined) w.householdEpoch = firstTickTimestamp;
+    if (this.leakDays !== null) await this.session.send(w.kctrl, "setLeak", [BigInt(this.leakDays) * BigInt(DAY)], { tag: "kctrl:leak" });
     w.seniorLiens = this.seniorLiens;
     w.householdCloseMarks = true;
     const T = this.ticksPerDay;
@@ -278,10 +316,12 @@ export class SavingsWorld {
         tokenDec: t.dec, quote: w.usdc.address, everyTick: true,
         refPrice: (d, k = 0) => priceAt(w.feeds[i], d, k, T) })),
       arb,
+      ...(this.sleeveParity ? [new SleeveParityKeeper()] : []),
       // The wheel turned to completion every tick, after the whales' forcing: the arbitrage it opened
       // and the basket's responses are taken before the tick ends.
       this.keeper = new WheelKeeper({ arb, complete: true }),
       new PidKeeper(),
+      ...(this.anchorDays ? [new KAnchorKeeper(this.anchorDays)] : []),
       this.shock,
       this.pop,
     ];
@@ -295,6 +335,11 @@ export class SavingsWorld {
         this.propertyOwner = new LegacyPropertyOwner(settlement, this.ownerReservePct);
       }
     }
+    this.depositor = w.basketOpeningBuck == null ? null : new OpeningDepositor(this.depositorReserve);
+    this.owners = this.ownerSettings ? new OwnerCohorts(this.ownerSettings) : null;
+    this.bootstrapExit = this.exitSettings ? new BootstrapExit(this.exitSettings) : null;
+    if (this.owners) await this.owners.setup(w, this.operatingEconomy);
+    if (this.bootstrapExit) await this.bootstrapExit.setup(w, this.operatingEconomy);
     this.frames = [];
     this.holdBasis = null;
     return this.cast.length;
@@ -322,6 +367,11 @@ export class SavingsWorld {
         if (!this.operatingEconomy) await this.setupOperatingEconomy();
         await this.operatingEconomy.act(w, d, k);
         if (this.propertyOwner && d > 0) await this.propertyOwner.step(w, d);
+      }
+      if (!k) {
+        await this.owners?.act(w, d);
+        await this.bootstrapExit?.step(w, d, this.depositor);
+        await this.depositor?.step(w, d);
       }
       fills.push(...rebalanceFills(w, d, k));
       if (sampleBasket) basketSamples.push(String(await w.bvib()));
@@ -398,6 +448,8 @@ export class SavingsWorld {
         .filter(([key]) => /_(usdc|buck|scaled)$/.test(key) || ["reserve_pct", "status"].includes(key))
         .map(([key, value]) => [key, typeof value === "bigint" ? String(value) : value]));
     }
+    if (this.owners) frame.owner_cohorts = await this.owners.frame(w);
+    if (this.bootstrapExit) frame.bootstrap_exit = await this.bootstrapExit.frame(w);
     let basketCash;
     if (w.protectedCore) {
       const [custody, [coreDebt, overlayDebt], cash, target] = await Promise.all([
@@ -485,12 +537,22 @@ export class SavingsWorld {
       frame.supply_breakdown = null;
       console.warn("BUCK supply breakdown unavailable at day", day, error.message);
     }
+    const positions = this.depositor ? [] : undefined;
     try {
       this.readReceipts ??= receiptReader();
-      frame.basket_ownership = await this.readReceipts(this, frame.sv);
+      frame.basket_ownership = await this.readReceipts(this, frame.sv, positions);
     } catch (error) {
       frame.basket_ownership = null;
       console.warn("Basket ownership unavailable at day", day, error.message);
+    }
+    if (this.depositor) {
+      try {
+        frame.opening_depositor = await this.depositor.statement(w, frame, positions);
+      } catch (error) {
+        console.warn("Opening depositor statement unavailable at day", day, error.message);
+      }
+      // Stop a schedule that the user can no longer inspect or cancel.
+      if (!frame.opening_depositor) this.depositor.plan = null;
     }
     const featured = this.pop.featured;
     const ledger = featured?.ledger.at(-1);
@@ -638,6 +700,7 @@ export class SavingsWorld {
           : r.method === "sim_enroll" ? await this.enroll(r.params?.[0])
           : r.method === "sim_price_tape" ? this.priceTape
           : r.method === "sim_households" ? this.householdView(...(r.params ?? []))
+          : r.method === "sim_opening_depositor" ? this.scheduleDepositor(r.params?.[0])
           : r.method === "sim_household_wallet" ? await readHouseholdWallet(this)
           : r.method === "sim_household_wallet_action" ? await actOnHouseholdWallet(this, ...(r.params ?? []))
           : await this.session.webevm.request({ method: r.method, params: r.params ?? [] });
@@ -648,6 +711,11 @@ export class SavingsWorld {
       }
     }
     return out;
+  }
+
+  scheduleDepositor(order) {
+    if (!this.depositor) throw new Error("No ordinary opening depositor in this world");
+    return this.depositor.schedule(order, this.frames.at(-1)?.opening_depositor);
   }
 
   /** sim_info: the world's addresses and constituents (server.py info()). */

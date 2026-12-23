@@ -188,6 +188,7 @@ function isqrt(n) {
  * @param opts.beforeFirstDeposit optional read-only callback for a bootstrap diagnostic
  * @param opts.lending optional MiniMorpho settings in basis points (omit to keep lending disabled)
  * @param opts.sleeveWarmup daily observations before protected timed purchases
+ * @param opts.pairTrading false holds the ordinary basket to maintenance and parity sizing
  * @param opts.accumulation enable the experimental accumulation sleeve
  * @param opts.feedSeed / opts.stepBp / opts.feedDays  the reference walks
  * @param opts.feeds      given reference paths instead: [constituent][day] -> USDC base units
@@ -200,6 +201,7 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   if (protectedCore && (opts.lending || opts.portfolioLimits === false || opts.bootstrapDeposits)) {
     throw new Error("protected backing requires BUCK subscriptions and net portfolio marks");
   }
+  if (opts.pairTrading === false && (accumulation || protectedCore)) throw new Error("pairTrading selects the ordinary basket only");
   if (accumulation && opts.lending) throw new Error("accumulation and lending treatments are mutually exclusive");
   const rebalanceMode = opts.rebalanceMode ?? "motion";
   const signalMode = ["motion", "gap", "turn"].indexOf(rebalanceMode);
@@ -429,7 +431,7 @@ export async function buildEquilibriumWorld(session, artifacts, opts = {}) {
   const sleeveModule = accumulation ? await session.deploy(linkArtifact(artifacts("BasketSleeveModule"),
     marketLibraries), [], { name: "BasketSleeveModule", gas }) : null;
   const upkeepName = protectedCore ? "BasketProtectedCoreUpkeep"
-    : accumulation ? "BasketUpkeepAccumulation" : "BasketUpkeepFacet";
+    : accumulation ? "BasketUpkeepAccumulation" : opts.pairTrading === false ? "BasketUpkeepMaintenanceControl" : "BasketUpkeepFacet";
   const upkeepArgs = protectedCore
     ? [sleeveModule?.address ?? "0x0000000000000000000000000000000000000000"]
     : [policy.address, parity.address, MACHINE.parityGain, MACHINE.parityGainDear,

@@ -116,6 +116,10 @@ export function operatingSettings(sets, population) {
   if (usdcFlows && !policy) throw new Error("scenario.operating_usdc_flows requires scenario.operating_income_usd");
   const improvementPct = policySetting(sets, "operating_improvement_pct", 0, 0, 100);
   if (improvementPct && !usdcFlows) throw new Error("scenario.operating_improvement_pct requires scenario.operating_usdc_flows");
+  const wagesFirst = sets["scenario.operating_wages_first"] ?? false;
+  if (![true, false, "true", "false"].includes(wagesFirst)) throw new Error("scenario.operating_wages_first must be true or false");
+  const basketSavingPct = policySetting(sets, "operating_basket_saving_pct", 0, 0, 100);
+  if (basketSavingPct && !usdcFlows) throw new Error("scenario.operating_basket_saving_pct requires scenario.operating_usdc_flows");
   const payrollBufferDays = optionalWhole(sets, "operating_payroll_buffer_days", 0, 365) ?? 0;
   if (!matureOpening && !perHousehold && !annualMicros && initialCitizens === null) return null;
   const startDay = Number(sets["scenario.operating_start_day"] ?? 0);
@@ -133,7 +137,8 @@ export function operatingSettings(sets, population) {
   const settings = { perHousehold, annualMicros, reserveCurrency, startDay, farm, wealthUsd, convertBp,
     portfolioBp, portfolioDays, conversionDays, arrivalDays, initialCitizens,
     tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays,
-    matureOpening, improvementPct };
+    matureOpening, improvementPct, basketSavingPct,
+    wagesFirst: String(wagesFirst) === "true" };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -186,6 +191,13 @@ export class OperatingEconomy {
     this.portfolioFrozen = false;
     this.ordinaryTargets = new Map();
     this.usdcFlows = settings.usdcFlows ? new OperatingUsdcFlows(settings.improvementPct) : null;
+    // Firms may spend protected opening cash on the coming pay period's BUCK.
+    this.wagesFirst = settings.wagesFirst ?? false;
+    // Adopters move this share of retained USDC wages into the basket.
+    this.basketSavingPct = BigInt(settings.basketSavingPct ?? 0);
+    this.basketSavings = 0n;
+    this.basketSavingBase = 0n;
+    this.basketSavingDue = 0n;
     this.priorUsdc = this.usdcFlows?.frame();
     this.priorUsdcDay = null;
     this.payrollBufferDays = this.usdcFlows ? BigInt(settings.payrollBufferDays ?? 0) : 0n;
@@ -300,7 +312,7 @@ export class OperatingEconomy {
     }
     this.citizen = await account("citizens");
     this.midTerm = await account("citizen-reserve");
-    this.savings = await account("savings", false);
+    this.savings = await account("savings", this.basketSavingPct > 0n);
     await this.fund(world, this.opening, "opening-capital");
     if (this.customers) await this.customers.setup(world, await account("external-customers", false));
     if (this.usdcFlows) {
@@ -537,7 +549,7 @@ export class OperatingEconomy {
     if (result.approvalStalled) trade.approval_stalled = result.approvalStalled;
   }
 
-  async reserve(world, wallet, target, { portfolio = false } = {}) {
+  async reserve(world, wallet, target, { portfolio = false, due = 0n } = {}) {
     let buyTarget = target, sellTarget = target;
     if (portfolio && this.portfolioBp) {
       this.ordinaryTargets.set(wallet.address, target);
@@ -554,6 +566,11 @@ export class OperatingEconomy {
       side = "buy";
       intended = (buyTarget - buck) * quote.price_num / quote.price_den;
       funded = min(intended, cash - this.protectedCash(wallet, cash));
+      if (due > buck) {
+        // Bills due outrank the opening conversion floor, never USDC wages.
+        const free = max(0n, cash - (this.payrollBuffers.get(wallet.address) ?? 0n));
+        funded = max(funded, min(intended, min(free, (due - buck) * quote.price_num / quote.price_den)));
+      }
       this.orderFlow("buy_cash_limited_usdc", intended - funded);
       cap = quote.reserve_usdc / 400n;
     } else {
@@ -662,7 +679,8 @@ export class OperatingEconomy {
         const target = this.businessTarget(firm, wage, invoice) + firm.wageArrears + priorSupplierArrears;
         // Falling adoption shrinks buffers while accrued obligations still come due.
         const required = this.incomePolicy ? max(target, firm.wageDue + firm.supplierArrears) : target;
-        await this.reserve(world, firm.wallet, required, { portfolio: true });
+        const due = this.wagesFirst ? firm.wageDue + firm.supplierArrears + (wage + invoice) * BigInt(firm.payDays) : 0n;
+        await this.reserve(world, firm.wallet, required, { portfolio: true, due });
       }
       if ((elapsed + 1) % firm.payDays === 0) {
         const paid = await this.transfer(world, firm.wallet, this.citizen, firm.wageDue, "payroll");
@@ -694,6 +712,7 @@ export class OperatingEconomy {
         await this.reserve(world, wallet, 0n, { portfolio: true });
       }
     }
+    if (this.basketSavingPct) await this.saveIntoBasket(world, elapsed);
     if (elapsed % 14 === 0) await this.invest(world);
   }
 
@@ -744,6 +763,32 @@ export class OperatingEconomy {
       this.flows.reserve_refill_buck += refill;
       this.flows.savings_transfer_buck += await this.transfer(world, this.citizen, this.savings,
         min(surplus - refill, wages * LONG_SAVING_BP / BP), "long-term-saving");
+    }
+  }
+
+  /** Weekly transfer of retained USDC wages, daily depth-limited BUCK purchases,
+   *  then the ordinary fortnightly deposit. */
+  async saveIntoBasket(world, elapsed) {
+    const { payroll_usdc } = this.usdcFlows.frame();
+    const retained = BigInt(payroll_usdc) - BigInt(payroll_usdc) * SPENDING_BP / BP;
+    this.basketSavingDue += (retained - this.basketSavingBase) * this.basketSavingPct * BigInt(this.adoptionBp) / (100n * BP);
+    this.basketSavingBase = retained;
+    if (elapsed % 7 === 0 && this.basketSavingDue > 0n) {
+      const moved = await this.usdcFlows.release(world, this.citizen, this.savings, this.basketSavingDue);
+      this.basketSavingDue -= moved;
+      this.basketSavings += moved;
+    }
+    const cash = await this.balance(world, this.savings, world.usdc);
+    if (cash < 100n * USD) return;
+    const market = world.netMarket;
+    const quote = await observeNetMarket(world.session, world.buck, world.usdc, market.pool, market.fee);
+    const amount = min(cash, quote.reserve_usdc / 400n);
+    try {
+      const { paid } = await buyBuck(world, market, this.savings, amount,
+        { minOut: netPurchaseExpected(quote, amount) * 99n / 100n });
+      this.flows.bought_usdc += paid;
+    } catch (error) {
+      if (!(error instanceof TransactionReverted)) throw error;
     }
   }
 
@@ -838,7 +883,7 @@ export class OperatingEconomy {
       Object.assign(policy, {
         protected_usdc: String(protectedCash),
         convertible_usdc: String(banked - protectedCash),
-        citizen_checking_usdc: String(citizen.usdc),
+        citizen_checking_usdc: String(citizen.usdc + pending.usdc),
         citizen_emergency_usdc: String(mid.usdc),
         business_usdc: String(firms.reduce((sum, firm) => sum + firm.usdc, 0n)),
       });
@@ -874,6 +919,7 @@ export class OperatingEconomy {
       liquid_operating_buck: String(citizen.buck + mid.buck + businessBuck),
       pending_savings_buck: String(pending.buck),
       banked_usdc: String(banked),
+      ...(this.basketSavingPct ? { basket_saving_usdc: String(this.basketSavings) } : {}),
       basket_receipts: this.receipts.length,
       business_cohorts: cohorts,
       daily_flows: daily,

@@ -403,3 +403,46 @@ ul.receipts { list-style: none; margin: .6rem 0 0; padding: 0; display: flex; fl
   .supply-ledger tbody th { grid-column: 1 / -1; border: none; padding-bottom: 0; }
   .supply-ledger td, .supply-ledger thead th { padding: .18rem .05rem; font-size: clamp(.6rem, 3cqi, .8rem); }
 }
+
+/* Opening depositor balance sheet and daily plan. */
+.opening-depositor { container-type: inline-size; }
+.opening-depositor .opening-explainer { color: var(--muted); font-size: .8rem; margin: .15rem 0 .65rem; }
+.opening-summary { border: 1px solid var(--line); border-radius: 8px; padding: .25rem .65rem; }
+.opening-balances { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; gap: 0 .85rem; }
+.opening-balance { display: flex; flex-direction: column; min-width: 0; padding: .38rem 0; border-bottom: 1px solid var(--line); }
+.opening-balance dt { color: var(--muted); font-size: .71rem; }
+.opening-balance dd { margin: 0; display: flex; align-items: baseline; gap: .3rem; min-width: 0; font: 600 .82rem var(--mono); font-variant-numeric: tabular-nums; }
+.opening-balance .num { flex: 1; text-align: right; overflow-wrap: anywhere; }
+.opening-balance dd { width: 100%; }
+.opening-balance .unit { width: 6ch; white-space: nowrap; color: var(--muted); }
+.opening-receipts { min-height: 1.8rem; }
+.opening-position-list { margin-top: .3rem; font-size: .78rem; }
+.opening-position-list summary { cursor: pointer; color: var(--muted); }
+.opening-position-list ul { list-style: none; margin: .35rem 0; padding: 0; display: grid; gap: .3rem; }
+.opening-position-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .8rem; border-bottom: 1px solid var(--line); padding: .25rem 0; }
+.opening-symbol { font-weight: 650; }
+.opening-position-values { color: var(--muted); font-family: var(--mono); font-size: .75rem; }
+.opening-schedule { border-top: 1px solid var(--line); padding-top: .55rem; margin: .3rem 0 .65rem; }
+.opening-schedule h4 { margin: 0; font-size: .78rem; }
+.opening-plan, .opening-last { font-size: .78rem; overflow-wrap: anywhere; }
+.opening-controls { display: grid; grid-template-columns: minmax(8rem, 1.1fr) minmax(8rem, 1.25fr) minmax(7rem, .8fr) minmax(4rem, .55fr); align-items: end; gap: .5rem; }
+.opening-field:not([hidden]) { display: flex; flex-direction: column; gap: .2rem; min-width: 0; color: var(--muted); font-size: .72rem; }
+.opening-field input, .opening-field select { width: 100%; min-width: 0; }
+.opening-field input { font-family: var(--mono); }
+.opening-input-unit { display: flex; align-items: center; gap: .35rem; }
+.opening-buttons { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .4rem; }
+.opening-message { font-size: .8rem; margin: .45rem 0 0; }
+.opening-message.error { color: var(--bad); }
+@container (max-width: 35rem) {
+  .opening-balances { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .opening-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .opening-buttons { grid-column: 1 / -1; }
+}
+
+@container (max-width: 31rem) {
+  .opening-balances { grid-template-columns: minmax(0, 1fr); }
+  .opening-balance { flex-direction: row; align-items: baseline; gap: .3rem; }
+  .opening-balance dd { flex: 1; font-size: .75rem; }
+  .opening-controls .opening-field:first-child { grid-column: 1 / -1; }
+  .opening-position-values { display: block; font-size: .72rem; }
+}

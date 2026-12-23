@@ -96,6 +96,46 @@ for (const mode of ["true", "core", "timed", "timed365"]) {
   });
 }
 
+test("opening depositor plan steps once, cancels and exports the confirmed withdrawal", { skip, timeout: 240_000 }, async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+  const card = page.getByRole("region", { name: "Opening depositor", exact: true });
+  await card.waitFor({ timeout: WORLD_MS });
+  await page.click("#panel-savings button:text-is('Pause')");
+  await page.waitForFunction(() => /paused at day/.test(document.querySelector("#panel-savings .card-head .chip").textContent),
+    null, { timeout: DAY_MS });
+  await card.getByText("5 receipt positions").click();
+  assert.equal(await card.locator("li").count(), 5);
+  await card.getByLabel("Opening action").selectOption("withdraw");
+  await card.locator("[data-key=opening-amount]").fill("1,2");
+  await card.getByRole("button", { name: "Queue next day" }).click();
+  await card.getByText(/Enter a positive amount/).waitFor();
+  await card.locator("[data-key=opening-amount]").fill("1,000.25");
+  await card.getByLabel("Plan days").fill("3");
+  await card.getByRole("button", { name: "Queue next day" }).click();
+  await card.getByText(/1,000.250000 shares per day .* 3 days/).waitFor();
+  await page.click("#panel-savings button:text-is('1 day')");
+  await card.getByText(/Last attempt .*Withdrawn/).waitFor({ timeout: DAY_MS });
+  await card.getByText(/1,000.250000 shares per day .* 2 days/).waitFor();
+  await card.getByRole("button", { name: "Cancel plan" }).click();
+  await card.getByText("No plan queued").waitFor();
+  assert.ok(await card.locator("li").first().isVisible());
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download diagnostics" }).click();
+  const report = JSON.parse(readFileSync(await (await download).path(), "utf8"));
+  const row = report.daily.at(-1);
+  assert.equal(row.openingDepositor.last.paid, "1000250000");
+  assert.equal(row.openingDepositor.cashBuck, row.supplyBreakdown.holders.opening_depositor);
+  assert.equal(row.openingDepositor.shares, row.basketOwnership.shares.deployer);
+  assert.deepEqual(errors, []);
+});
+
 test("fresh local worlds use the established opening and conversion controls clear in legacy mode", { skip, timeout: 360_000 }, async (t) => {
   const server = await serve();
   t.after(() => server.close());

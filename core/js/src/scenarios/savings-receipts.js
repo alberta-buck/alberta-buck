@@ -17,6 +17,7 @@ function ownerGroups(sim) {
     owners.set(key, group);
   };
   register("deployer", w.session.account.address);
+  register("deployer", sim.depositor?.proxy?.address);
   register("simlp", w.simlp.address);
   register("jubilee_fund", w.net.fund.address);
   register("desk", w.machine.desk?.address);
@@ -42,7 +43,7 @@ function ownerGroups(sim) {
 // burned IDs, but re-read every live holding and owner after transfers or exits.
 export function receiptReader() {
   let previous = null;
-  return async (sim, sv) => {
+  return async (sim, sv, openingPositions) => {
     if (!sv) throw new Error("Missing basket totals");
     const { session, basket } = sim.world;
     const { number: blockNumber } = await session.client.getBlock();
@@ -68,6 +69,11 @@ export function receiptReader() {
         const { id, held, group } = result;
         live.push(id);
         total += held;
+        if (openingPositions && group === "deployer") {
+          // Ordinary Savings deposits one receipt per TOKEN, in constituent order.
+          const symbol = sim.world.tokens[Number(id - 1n)]?.sym ?? "Other";
+          openingPositions.push({ id: String(id), shares: String(held), symbol });
+        }
         shares[group] = String(BigInt(shares[group] ?? 0) + held);
         receipts[group] = (receipts[group] ?? 0) + 1;
       }

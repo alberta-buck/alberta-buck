@@ -19,8 +19,11 @@ const SETTINGS_FIELDS = [
   "scenario.operating_income_usd", "scenario.operating_adoption_start_pct", "scenario.operating_adoption_end_pct",
   "scenario.operating_adoption_days", "scenario.operating_short_days", "scenario.operating_mid_days",
   "scenario.operating_business_days", "scenario.operating_start_day", "scenario.operating_reserve_currency",
+  "scenario.operating_basket_saving_pct", "scenario.owner_cohorts", "scenario.owner_loans_usd", "scenario.owner_loans_per_year_usd",
+  "scenario.owner_ltv_pct", "scenario.owner_apr_bp", "scenario.owner_service_pct", "scenario.owner_turnover_pct", "scenario.owner_prepay_x", "scenario.owner_interest_local_pct", "scenario.owner_accept_discount_bp", "scenario.operating_wages_first",
+  "scenario.bootstrap_exit_days", "scenario.bootstrap_exit_start", "scenario.bootstrap_floor_pct", "scenario.liquidity_buck",
   "scenario.prices", "scenario.price_noise_pct", "scenario.sine_amplitude_pct",
-  "scenario.usd_inflation_pct", "scenario.basket_opening_buck", "deploy.k0", "machine.rebalance_mode",
+  "scenario.usd_inflation_pct", "scenario.basket_opening_buck", "scenario.opening_depositor_usdc", "deploy.k0", "machine.rebalance_mode",
   "machine.protected_core", "machine.accumulation_enabled", "machine.sleeve_warmup_days",
   "machine.lending_enabled", "agents.BasketWheelAgent.chain",
   ...POPULATION_FIELDS.map((key) => `agents.HouseholdPopulationAgent.${key}`),
@@ -39,7 +42,7 @@ const MARKET_FIELDS = [
   "basket_cash", "basket_relief", "sleeve_value",
 ];
 const OPERATING_FLOWS = [
-  "improvements_usdc",
+  "improvements_usdc", "released_usdc", "basket_saving_usdc",
   "payroll_due_usdc", "payroll_usdc", "planned_spending_usdc", "spending_usdc", "saved_usdc", "household_sales_usdc",
   "payroll_misses", "spending_misses", "buy_cash_limited_usdc", "buy_quoted_buck", "sell_quoted_usdc",
   "buy_received_buck", "sell_received_usdc",
@@ -113,6 +116,22 @@ function supplySummary(books) {
     const fields = Object.keys(supplyGroups).filter((key) => Object.hasOwn(source ?? {}, key));
     return [view, source ? pick(source, fields) : null];
   }));
+}
+
+function depositorSummary(state) {
+  if (!state) return null;
+  return {
+    ...pick(state, ["shares", "markBuck", "cashUsdc", "cashBuck", "netWorthUsdc",
+      "spentUsdc", "boughtBuck", "withdrawnBuck", "retiredShares"]),
+    positions: state.positions.map((p) => pick(p, ["id", "symbol", "shares", "markBuck"])),
+    plan: state.plan ? pick(state.plan, ["action", "amount", "discountBp", "days"]) : null,
+    last: state.last ? pick(state.last, ["day", "action", "status", "paid", "received", "supplyDelta"]) : null,
+  };
+}
+
+// Books without wallet addresses. Every value is a decimal string or a label.
+function booksSummary(state) {
+  return state ? pick(state, Object.keys(state).filter((key) => /_(usdc|buck)$|^(refusals|status|simlp_liquidity|handed_liquidity)$/.test(key))) : null;
 }
 
 function ownershipSummary(book) {
@@ -202,6 +221,8 @@ const UNITS = {
   "household.{basket_at_risk,basket_mark,basket_mtm}": "BUCK",
   "household.investor_wallet_buck": "BUCK base units (6 decimals)",
   "markets.pool_usdc": "USDC base units (6 decimals)",
+  "{ownerCohorts,bootstrapExit}.*": "USDC or BUCK base units (6 decimals), cumulative except balances",
+  "openingDepositor": "Money and shares in 6-decimal base units. A buy spends USDC, a withdrawal consumes shares. Both receive BUCK.",
   "basketOwnership.totalShares": "Total basket shares in base units (6 decimals)",
   "basketOwnership.shares.*": "Basket shares in base units (6 decimals), including internal treasury shares",
   "basketOwnership.receipts.*": "Live BuckBasket receipt NFT count",
@@ -270,6 +291,9 @@ export function savingsDiagnostics({ rows = [], sets = {}, info, books, priceMod
       supply: number(row.supply),
       supplyBreakdown: supplySummary(row.supplyBreakdown),
       basketOwnership: ownershipSummary(row.basketOwnership),
+      openingDepositor: depositorSummary(row.openingDepositor),
+      ownerCohorts: booksSummary(row.ownerCohorts),
+      bootstrapExit: booksSummary(row.bootstrapExit),
       basketLienBuck: number(row.L),
       basketEquityBuck: number(row.E),
       commodityReferences: (row.ref ?? []).map(microToWhole),

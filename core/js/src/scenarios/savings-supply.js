@@ -38,6 +38,9 @@ export async function readSupplyBreakdown(sim, frame, pools, basketCash) {
   const rawHolders = {
     basket: [basket.address],
     simlp: [simlp.address],
+    opening_depositor: sim.depositor?.proxy ? [sim.depositor.proxy.address] : [],
+    owners: sim.owners ? sim.owners.cohorts.filter((c) => !c.legacy).map((c) => c.address) : [],
+    community_lp: sim.bootstrapExit ? [sim.bootstrapExit.lp.address] : [],
     desk: desk ? [desk.address] : [],
     opening_property: openingProperty ? [openingProperty] : [],
     shock: shock ? [shock] : [],
@@ -66,8 +69,9 @@ export async function readSupplyBreakdown(sim, frame, pools, basketCash) {
   }
 
   const read = (contract, name, args) => s.call(contract, name, args, { blockNumber });
-  const principalOf = async ([owner]) => {
+  const principalOf = async ([owner, ...more]) => {
     if (!owner) return 0n;
+    if (more.length) return sum(await Promise.all([owner, ...more].map((one) => principalOf([one]))));
     const count = await read(credit, "balanceOf", [owner]);
     const principals = await Promise.all(Array.from({ length: Number(count) }, async (_, index) => {
       const id = await read(credit, "tokenOfOwnerByIndex", [owner, BigInt(index)]);
@@ -80,9 +84,9 @@ export async function readSupplyBreakdown(sim, frame, pools, basketCash) {
     const address = await read(buck, "claimBook");
     return read(s.contractAt(claimBookAbi, address), "deferredPrincipal");
   };
-  const [simlpPrincipal, deskPrincipal, propertyPrincipal, shockPrincipal, deferred,
+  const [simlpPrincipal, ownersPrincipal, deskPrincipal, propertyPrincipal, shockPrincipal, deferred,
     basketPrincipal, cash] = await Promise.all([
-    principalOf(rawHolders.simlp), principalOf(rawHolders.desk), principalOf(rawHolders.opening_property),
+    principalOf(rawHolders.simlp), principalOf(rawHolders.owners), principalOf(rawHolders.desk), principalOf(rawHolders.opening_property),
     principalOf(rawHolders.shock), deferredPrincipal(), frame.sv?.L ?? read(basket, "lien"),
     Promise.all(Object.entries(rawHolders).map(async ([group, owners]) => [group,
       group === "basket" && basketCash != null ? basketCash
@@ -91,7 +95,7 @@ export async function readSupplyBreakdown(sim, frame, pools, basketCash) {
   const operating = frame.operating_economy;
   return {
     issuers: reconcile(frame.supply, {
-      basket: basketPrincipal, simlp: simlpPrincipal, opening_property: propertyPrincipal,
+      basket: basketPrincipal, simlp: simlpPrincipal, owners: ownersPrincipal, opening_property: propertyPrincipal,
       households: householdPrincipal, desk: deskPrincipal, shock: shockPrincipal, jubilee_deferred: deferred,
     }),
     holders: reconcile(frame.supply, {

@@ -149,8 +149,32 @@ the chart. Choose =Exclude seed= to compare other holders. That view
 rescales percentages without changing marked BUCK values. The treasury
 can hold shares without a receipt. Day, Week and Month compare quantities
 at closes 1, 7 and 30 days apart. Select a row for exact amounts or use
-the slider to inspect earlier closes. See [[file:doc/review/buck-curculation/task-010.org][the accounting notes]] for
+the slider to inspect earlier closes. See [[file:doc/review/buck-circulation/task-010.org][the accounting notes]] for
 the distinction between pool custody and receipt ownership.
+
+Below the receipts, =Opening depositor= shows each receipt, cash and
+net worth. To try a single trade, pause the local world, set =Days=
+to 1, choose =Queue next day= and step =1 day=. To spread an order
+over several days, set the daily amount and duration, then resume.
+=Cancel plan= stops further attempts. A missed day uses one attempt.
+
+- =Buy discounted BUCK= spends up to the daily USDC budget if the
+  executable price per net BUCK meets the minimum discount to the
+  fresh basket reference. =World settings= → =Opening depositor
+  reserve (USDC)= gives the depositor a separate, finite budget at
+  startup. It defaults to 1,000,000 USDC and can be zero.
+- =Withdraw shares= redeems up to the requested shares from one
+  receipt per day. The receipt's symbol identifies its original
+  deposit. Each share owns the same fraction of the whole basket.
+  Compare BUCK received with the reported change in total supply.
+  The basket can issue BUCK to fund a withdrawal.
+
+Both actions leave the proceeds in the depositor's BUCK wallet,
+subject to demurrage. This depositor has no BUCK loan to retire.
+Net worth includes the reserve and uses the closing BUCK price for
+the wallet and basket equity before exit costs. The controls are
+available in standard and accumulation worlds. New worlds start
+without a plan.
 
 The local Savings server listens on all IPv4 interfaces by default.
 Use it on a trusted network. To restrict access to this machine,

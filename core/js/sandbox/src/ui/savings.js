@@ -2,13 +2,14 @@
 
 import { lineChart } from "./chart.js";
 import { ownerLabourPanel } from "./owner-labour.js";
+import { openingDepositorPanel } from "./opening-depositor.js";
 import { supplyChart } from "./supply-chart.js";
 import { addr, amount, download, fill, h, parseAmount, prefs } from "./dom.js";
 import { savingsDiagnostics } from "../savings/diagnostics.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
 import { circulationDefaults, communitySettings, establishedOperatingSettings, matureCapital, maturePopulation } from "../savings/community.js";
-import { CUSTOM_BORROWER_FIELDS, DEFAULT_BASKET_OPENING_BUCK, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
+import { CUSTOM_BORROWER_FIELDS, DEFAULT_BASKET_OPENING_BUCK, DEFAULT_DEPOSITOR_USDC, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
 import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
 import { defaultCitizenArrivalRate, reservePerCitizen } from "../../../src/agents/operating-economy.js";
@@ -183,13 +184,16 @@ export function mountSavings(ctx) {
   const chooseProtected = () => S.local && ["core", "timed", "timed365"].includes(accumulationSel.value);
   const openingBasket = h("input", { type: "number", min: 1, max: Number.MAX_SAFE_INTEGER, step: 1,
     required: true, value: DEFAULT_BASKET_OPENING_BUCK, "aria-describedby": "opening-basket-hint" });
+  const publicReserve = h("input", { type: "number", min: 0, max: Number.MAX_SAFE_INTEGER,
+    step: 1, required: true, value: DEFAULT_DEPOSITOR_USDC });
+  const publicField = priceField("Opening depositor reserve (USDC)", publicReserve);
   const openingField = priceField("Opening basket deposit (BUCK)", openingBasket);
   const openingHint = h("p", { id: "opening-basket-hint", class: "hint" });
   const drawTreatment = () => {
-    openingField.hidden = !S.local || chooseProtected();
+    publicField.hidden = openingField.hidden = !S.local || chooseProtected();
     openingHint.hidden = !S.local;
     openingHint.textContent = chooseProtected() ? "Fixed units start with a separate 10,000 BUCK subscription from the bootstrap LP."
-      : "Total opening value in commodities, split by basket weights. A smaller deposit reduces the basket’s trading depth. Other pool seeds stay fixed.";
+      : "Total opening value in commodities, split by basket weights. A smaller deposit reduces the basket’s trading depth. Other pool seeds stay fixed. The separate USDC reserve is an external endowment for optional purchases.";
     rebalanceField.hidden = chooseProtected() || (!S.local && !!S.info?.protected_core);
   };
   accumulationSel.addEventListener("change", drawTreatment);
@@ -280,7 +284,34 @@ export function mountSavings(ctx) {
   const businessBorrowers = balanceSetting("scenario.business_borrowers", "Opening commercial borrowers", 0, 10000, 1, 0);
   const improvements = balanceSetting("scenario.operating_improvement_pct", "Saved wages for home improvements (%)", 0, 100, 1, 0);
   const ownerReserve = balanceSetting("scenario.operating_owner_reserve_pct", "Opening proceeds for debt retirement (%)", 0, 100, 1, 0);
-  const balanceFields = [...capitalSettings, ...portfolioSettings, ...arrivalSettings, businessBorrowers, improvements, ownerReserve];
+  const basketSaving = balanceSetting("scenario.operating_basket_saving_pct", "Adopters' saved wages put in the basket (%)", 0, 100, 1, 0);
+  const ownerCohorts = balanceSetting("scenario.owner_cohorts", "Refinancing owner groups (0 = off)", 0, 8, 1, 0);
+  const ownerFields = [
+    balanceSetting("scenario.owner_loans_usd", "Conventional loans that may refinance (USD)", 0, 1e10, 1, 40_000_000),
+    balanceSetting("scenario.owner_loans_per_year_usd", "More such loans per year (USD)", 0, 1e10, 1, 0),
+    balanceSetting("scenario.owner_ltv_pct", "Loan to property value (%)", 1, 100, 1, 60),
+    balanceSetting("scenario.owner_service_pct", "Yearly payments on all debt (%)", 6, 100, 1, 8),
+    balanceSetting("scenario.owner_turnover_pct", "Properties sold per year (%)", 0, 100, 1, 6),
+  ];
+  const exitDays = balanceSetting("scenario.bootstrap_exit_days", "Withdraw opening funders over days (0 = never)", 0, 3650, 1, 0);
+  const exitFields = [
+    balanceSetting("scenario.bootstrap_exit_start", "Start withdrawing on day", 1, 3650, 1, 1),
+    balanceSetting("scenario.bootstrap_floor_pct", "Seed deposit and commodity depth kept (%)", 0, 100, 1, 10),
+  ];
+  const handoverFields = [basketSaving, ownerCohorts, ...ownerFields, exitDays, ...exitFields];
+  const balanceFields = [...capitalSettings, ...portfolioSettings, ...arrivalSettings, businessBorrowers, improvements, ownerReserve, ...handoverFields];
+  function drawHandover() {
+    for (const { field } of ownerFields) field.hidden = !(ownerCohorts.input.valueAsNumber > 0);
+    for (const { field } of exitFields) field.hidden = !(exitDays.input.valueAsNumber > 0);
+  }
+  for (const { input } of [ownerCohorts, exitDays]) input.addEventListener("input", drawHandover);
+  /** Whether a new world should receive this setting, given the others. */
+  function handoverApplies(item) {
+    if (!matureOpeningIn.checked) return item === basketSaving;
+    if (ownerFields.includes(item)) return ownerCohorts.input.valueAsNumber > 0;
+    if (item === exitDays || exitFields.includes(item)) return !chooseProtected() && exitDays.input.valueAsNumber > 0;
+    return true;
+  }
   const conversionRouteKey = "scenario.operating_conversion_route";
   const conversionRoute = h("select", { "aria-label": "Conversion route" },
     h("option", { value: "direct" }, "Direct BUCK/USDC"),
@@ -290,6 +321,12 @@ export function mountSavings(ctx) {
     h("p", { class: "hint" }, "Commercial borrowers share a secured owner account separate from operating firms.")));
   const ownerOptions = h("div", { class: "row" }, ownerReserve.field,
     h("p", { class: "hint" }, "The pooled property owner can use this share of opening USDC proceeds to retire debt when BUCK costs at least 2% less than the commodity reference after trading costs. Reserve only money left over after other commitments. Zero keeps the owner passive."));
+  const handoverOptions = h("div", {},
+    h("h4", {}, "From opening funders to active issuers"),
+    h("p", { class: "hint" }, "Refinancing owners replace conventional loans with BUCK when the price and K allow. Each group has a different lowest acceptable price. Payments come from wages citizens saved. When BUCK is cheap owners repay sooner. A property sale must clear its BUCK debt, funded by the buyer's bank loan."),
+    h("div", { class: "row" }, [basketSaving, ownerCohorts, ...ownerFields].map(({ field }) => field)),
+    h("p", { class: "hint" }, "Withdrawing the opening funders sells the bootstrap BUCK/USDC position to citizens for part of their savings. The bootstrap LP spends that money buying back and retiring its BUCK debt. The opening depositor takes its share of the basket in commodities."),
+    h("div", { class: "row" }, [exitDays, ...exitFields].map(({ field }) => field)));
   const balanceOptions = h("div", { hidden: true },
     h("p", { class: "hint" }, "Per-citizen wealth funds checking, emergency savings and firms. The conversion limit protects their remaining opening cash. Firms can also reserve enough USDC for upcoming wages before buying BUCK. Payroll outside BUCK settles in USDC, and detailed households pay firms for living expenses. Outstanding bank mortgages reduce the collateral available for BUCK issuance."),
     h("div", { class: "row" }, capitalSettings.map(({ field }) => field)),
@@ -299,11 +336,12 @@ export function mountSavings(ctx) {
       "Every 30 days citizens can pay local firms for home improvements from the 10% of USDC wages they set aside. Zero leaves those savings in cash.")),
     h("label", { class: "inline" }, matureOpeningIn, "Fund mature operating balances at opening"),
     h("p", { class: "hint" }, "Opening citizens and firms buy BUCK at 1:1 with available USDC to fund their reserves and full portfolio targets. They buy directly from separate insured asset owners who take on BUCK debt before day zero. Later arrivals convert through the selected market route."),
-    ownerOptions, h("div", { class: "row" }, arrivalSettings.map(({ field }) => field)), businessBorrowerOptions);
+    ownerOptions, handoverOptions, h("div", { class: "row" }, arrivalSettings.map(({ field }) => field)), businessBorrowerOptions);
   const balanceSettings = h("div", {}, h("label", { class: "inline" }, balanceSheetIn, "Model USDC conversion balance sheets"), balanceOptions);
   const reserveHint = h("p", { class: "hint", "aria-live": "polite" });
   function drawReserveHint() {
-    ownerOptions.hidden = !matureOpeningIn.checked;
+    ownerOptions.hidden = handoverOptions.hidden = !matureOpeningIn.checked;
+    drawHandover();
     const fields = [incomeSetting, ...adoptionFields, ...reserveFields];
     if (fields.some(({ input }) => !input.validity.valid)) {
       reserveHint.textContent = "";
@@ -444,7 +482,7 @@ export function mountSavings(ctx) {
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Prices"), pricesSel),
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Seed"), seedIn),
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Ticks / day"), ticksSel), rebalanceField,
-        accumulationField, kField, openingField), openingHint,
+        accumulationField, kField, openingField, publicField), openingHint,
       h("div", { class: "row" }, noiseField), sineFields, priceAction,
       h("h3", { class: "grid-title" }, "Simulated households"),
       communityField, communityHint,
@@ -548,6 +586,15 @@ export function mountSavings(ctx) {
   const circulationCharts = h("div", { class: "chart-grid", hidden: true }, balancesChart.el, adoptionChart.el);
   const supply = supplyChart();
   const ownership = supplyChart({ basket: true });
+  let pendingDepositor = null;
+  const depositor = openingDepositorPanel(async (order) => {
+    const link = S.link, rows = S.rows;
+    if (!S.local || link?.state !== "live") throw new Error("Wait for a live local world");
+    const state = await link.call("sim_opening_depositor", [order]);
+    if (link !== S.link || rows !== S.rows) return null;
+    pendingDepositor = { rows, state };
+    return state;
+  });
   const operatingBalances = h("dl", { class: "kv" });
   const operatingFlows = h("dl", { class: "kv" });
   const openingRefusal = h("p", { class: "hint", hidden: true });
@@ -555,6 +602,9 @@ export function mountSavings(ctx) {
   const ownerDecision = h("p", { class: "hint", hidden: true });
   const matureOpening = h("section", { hidden: true, "aria-labelledby": "mature-opening-title" },
     h("h4", { id: "mature-opening-title" }, "Mature opening settlement"), openingRefusal, openingBalances, ownerDecision);
+  const handoverBalances = h("dl", { class: "kv" });
+  const handover = h("section", { hidden: true, "aria-labelledby": "handover-title" },
+    h("h4", { id: "handover-title" }, "Active issuers and opening funders"), handoverBalances);
   const conversionRows = h("tbody");
   const routedConversionCounts = h("dl", { class: "kv" });
   const tradeDiagnostics = h("details", { hidden: true }, h("summary", {}, "Operating trade diagnostics"),
@@ -572,7 +622,7 @@ export function mountSavings(ctx) {
     h("p", { class: "hint" }, "Each account covers the whole group. Payments and receipts are cumulative."), firmLedger);
   const operatingCard = h("section", { class: "card operating-economy", hidden: true, "aria-labelledby": "operating-economy-title" },
     h("h3", { id: "operating-economy-title" }, "Citizen and business economy"),
-    operatingMode, openingGuide, operatingPopulation, matureOpening,
+    operatingMode, openingGuide, operatingPopulation, matureOpening, handover,
     h("h4", {}, "Operating balances"), operatingBalances,
     h("h4", {}, "Cumulative flows"), operatingFlows, tradeDiagnostics,
     h("details", {}, h("summary", {}, "Business groups"),
@@ -709,7 +759,7 @@ export function mountSavings(ctx) {
       h("div", { class: "stack" },
         coreCard, forecastBox, rebalancesBox,
         h("div", { class: "chart-grid" }, charts.buck.el, charts.index.el, charts.wheel.el, charts.k.el),
-        supply.el, ownership.el, circulationCharts, operatingCard),
+        supply.el, ownership.el, depositor.el, circulationCharts, operatingCard),
       h("section", { class: "stack", id: "household-summary", "aria-labelledby": "household-summary-title" },
         h("h3", { class: "grid-title", id: "household-summary-title" }, "Households: refinancing and investing"),
         charts.householdNet.el, charts.householdMortgage.el, charts.householdFlows.el, charts.householdBasket.el),
@@ -821,6 +871,7 @@ export function mountSavings(ctx) {
       ? (timed ? timedMode : "core") : String(timed);
     drawTreatment();
     kIn.value = S.sets["deploy.k0"] ?? defaultK;
+    publicReserve.value = S.sets["scenario.opening_depositor_usdc"] ?? DEFAULT_DEPOSITOR_USDC;
     openingBasket.value = S.sets["scenario.basket_opening_buck"] ?? DEFAULT_BASKET_OPENING_BUCK;
     cycleOption.hidden = cycleOption.disabled = !S.local;
     sineOption.hidden = sineOption.disabled = !S.local;
@@ -838,6 +889,7 @@ export function mountSavings(ctx) {
     if (!S.local) {
       delete S.sets["scenario.borrower"];
       delete S.sets["scenario.basket_opening_buck"];
+      delete S.sets["scenario.opening_depositor_usdc"];
       delete S.sets["scenario.custom_borrower"];
       delete S.sets["machine.accumulation_enabled"];
       delete S.sets["machine.protected_core"];
@@ -901,6 +953,7 @@ export function mountSavings(ctx) {
         queueDraw();
       },
       onFrame: (f) => {
+        pendingDepositor = null;
         S.rows.push(row(f));
         if (S.local) refreshHouseholdBooks();
         queueDraw();
@@ -1107,9 +1160,11 @@ export function mountSavings(ctx) {
         if (demandFields.some(({ input }) => !input.reportValidity())) return;
         for (const { key, input } of demandFields) sets[key] = input.valueAsNumber;
         if (balanceSheetIn.checked) {
-          for (const { key, input } of balanceFields) {
+          for (const item of balanceFields) {
+            const { key, input } = item;
             if (key === businessBorrowers.key && communitySel.value !== "mature") continue;
             if (key === ownerReserve.key && !matureOpeningIn.checked) continue;
+            if (handoverFields.includes(item) && !handoverApplies(item)) continue;
             if (!input.reportValidity()) return;
             if (input.value !== "") sets[key] = input.valueAsNumber;
           }
@@ -1121,7 +1176,8 @@ export function mountSavings(ctx) {
     }
     if (S.local && !kIn.reportValidity()) return;
     if (S.local && !chooseProtected()) {
-      if (!openingBasket.reportValidity()) return;
+      if (!openingBasket.reportValidity() || !publicReserve.reportValidity()) return;
+      sets["scenario.opening_depositor_usdc"] = publicReserve.valueAsNumber;
       sets["scenario.basket_opening_buck"] = openingBasket.valueAsNumber;
     }
     if (S.local && borrowerSel.value === "custom") {
@@ -1353,6 +1409,7 @@ export function mountSavings(ctx) {
     drawCore(last?.protectedCore, protectedCore);
     supply.update(rows);
     ownership.update(rows);
+    depositor.update(pendingDepositor?.rows === rows ? pendingDepositor.state : last?.openingDepositor);
     drawOperatingEconomy(last?.operatingEconomy, last?.supply, last?.marketDiagnostics);
     circulationCharts.hidden = last?.operatingEconomy?.adoption_bp == null;
     borrowerCard.hidden = !S.local;
@@ -1472,6 +1529,21 @@ export function mountSavings(ctx) {
         h("dt", {}, label), h("dd", {}, walletCurrency(value, unit)),
       ]));
     }
+    const { ownerCohorts: owners, bootstrapExit: exit } = S.rows.at(-1) ?? {};
+    handover.hidden = !owners && !exit;
+    fill(handoverBalances, [
+      ["Owners' BUCK debt", owners?.principal_buck, "BUCK"],
+      ["Room to issue at this K", owners?.room_buck, "BUCK"],
+      ["Conventional loans left", owners?.loans_usdc, "USDC"],
+      ["BUCK issued by owners", owners?.issued_buck, "BUCK"],
+      ["BUCK debt repaid by owners", owners?.retired_buck, "BUCK"],
+      ["Bootstrap LP debt left", exit?.principal_buck, "BUCK"],
+      ["Bootstrap LP debt retired", exit?.retired_buck, "BUCK"],
+      ["Paid by citizens for liquidity", exit?.sold_position_usdc, "USDC"],
+      ["Waiting for buybacks", exit?.fund_usdc, "USDC"],
+      ["Saved wages sent to the basket", economy.basket_saving_usdc, "USDC"],
+    ].filter(([, value]) => value != null).flatMap(([label, value, unit]) => [
+      h("dt", {}, label), h("dd", {}, walletCurrency(value, unit))]));
     const count = (value) => Number(value).toLocaleString("en-US");
     operatingPopulation.textContent = `${count(economy.citizens)} citizens and `
       + `${count(economy.businesses)} businesses represented by shared wallets.`

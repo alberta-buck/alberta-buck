@@ -1,4 +1,5 @@
-// Total reference value of the five opening commodity deposits in the local Savings world.
+// Independent external reserve and total reference value of the five opening deposits.
+export const DEFAULT_DEPOSITOR_USDC = 1_000_000;
 export const DEFAULT_BASKET_OPENING_BUCK = 50_000_000;
 
 // Opening profiles for the local Savings world. Currency amounts are in
