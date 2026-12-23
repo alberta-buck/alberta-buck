@@ -337,7 +337,7 @@ export class SavingsWorld {
     }
     this.depositor = w.basketOpeningBuck == null ? null : new OpeningDepositor(this.depositorReserve);
     this.owners = this.ownerSettings ? new OwnerCohorts(this.ownerSettings) : null;
-    this.bootstrapExit = this.exitSettings ? new BootstrapExit(this.exitSettings) : null;
+    this.bootstrapExit = this.exitSettings ? new BootstrapExit(this.exitSettings, this.owners?.lender) : null;
     if (this.owners) await this.owners.setup(w, this.operatingEconomy);
     if (this.bootstrapExit) await this.bootstrapExit.setup(w, this.operatingEconomy);
     this.frames = [];

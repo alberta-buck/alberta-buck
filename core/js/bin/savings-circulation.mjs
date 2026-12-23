@@ -12,7 +12,7 @@ import { DEFAULT_BASKET_OPENING_BUCK } from "../src/scenarios/savings-presets.js
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
 
 // Whole-number scenario settings passed through unchanged when present.
-const passThrough = ["owner-cohorts", "owner-loans-usd", "owner-loans-per-year-usd", "owner-ltv-pct", "owner-apr-bp", "owner-service-pct", "owner-turnover-pct", "owner-prepay-x", "owner-interest-local-pct", "owner-accept-discount-bp", "bootstrap-exit-days", "bootstrap-exit-start", "bootstrap-floor-pct", "liquidity-buck",
+const passThrough = ["owner-cohorts", "owner-loans-usd", "owner-loans-per-year-usd", "owner-ltv-pct", "owner-apr-bp", "owner-service-pct", "owner-turnover-pct", "owner-prepay-x", "owner-interest-local-pct", "owner-accept-discount-bp", "owner-local-lending", "bootstrap-exit-days", "bootstrap-exit-start", "bootstrap-floor-pct", "bootstrap-deposit-surplus", "liquidity-buck",
   "operating-basket-saving-pct"];
 const arms = {
   "fixed-2": { start: 2, end: 2, adoptionDays: 0 },
@@ -36,6 +36,7 @@ const { values: args } = parseArgs({
     "no-pair-trading": { type: "boolean" },
     "sleeve-parity": { type: "boolean" },
     "wages-first": { type: "boolean" },
+    "save-buck-proceeds": { type: "boolean" },
     "senior-liens": { type: "boolean" },
     ...Object.fromEntries(["basket-opening-buck", "owner-reserve-pct", "improvement-pct", "citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct", "saver-rate", "investor-rate",
       "portfolio-days", "conversion-days", "payroll-buffer-days", "business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
@@ -72,6 +73,7 @@ if (args.help) {
   console.log("--ticks-per-day 1–48, --k0-pct 10–90, --debtor-rate 0–1000 per year, --adoption-days 0–36500.");
   console.log(`${passThrough.map((key) => "--" + key).join(", ")}: whole numbers, see owner-cohorts.js and bootstrap-exit.js.`);
   console.log("--no-pair-trading with --maintenance-only leaves parity sizing only. --sleeve-parity cuts sleeve credit as BUCK gets cheap.");
+  console.log("--save-buck-proceeds counts USDC from citizens' surplus BUCK wages as savings.");
   console.log("--wages-first lets firms use protected cash for BUCK bills due this pay period.");
   console.log("--k-anchor-days N moves resting K toward working K by 1/N a day. --k-leak-days N sets the pull back to resting K, default 0 for none. The contract default is 365.");
   console.log("--seed <integer>. --prices history|revert|three-phase|sine.");
@@ -182,6 +184,7 @@ async function run() {
     ...Object.fromEntries(["k-anchor-days", "k-leak-days"].filter((key) => args[key] != null)
       .map((key) => [`machine.${key.replaceAll("-", "_")}`, integerOption(key, 0, 36500, 0)])),
     ...(args["wages-first"] && { "scenario.operating_wages_first": true }),
+    ...(args["save-buck-proceeds"] && { "scenario.operating_save_buck_proceeds": true }),
     ...(args["no-pair-trading"] && { "machine.pair_trading": false }),
     ...(args["sleeve-parity"] && { "machine.sleeve_parity": true }),
     "machine.sleeve_warmup_days": 60,
@@ -302,7 +305,7 @@ async function run() {
       if (op.improvements_usdc != null) {
         assert.equal(BigInt(op.improvements_usdc), op.business_cohorts.reduce((sum, f) => sum + BigInt(f.improvements_usdc), 0n));
         assert.equal(BigInt(op.saved_usdc) + BigInt(op.released_usdc ?? 0) + BigInt(op.improvements_usdc) + BigInt(op.spending_usdc)
-          + BigInt(op.spending_arrears_usdc), BigInt(op.payroll_usdc));
+          + BigInt(op.spending_arrears_usdc), BigInt(op.payroll_usdc) + BigInt(op.sale_proceeds_usdc ?? 0));
       }
       assert.equal(vendors, op.business_cohorts.reduce((sum, f) => sum + BigInt(f.household_sales_usdc), 0n));
       assert.equal(BigInt(op.daily_flows.household_sales_usdc), op.business_cohorts.reduce((sum, f) => sum + BigInt(f.daily_flows.household_sales_usdc), 0n));
@@ -329,7 +332,7 @@ async function run() {
         BigInt(opening.received_buck) + BigInt(opening.reserve_shortfall_buck) + BigInt(opening.portfolio_shortfall_buck));
     }
     assert.equal(BigInt(op.opening_usdc) + BigInt(op.entrant_usdc) + BigInt(op.sold_usdc) + sales + vendors
-      + BigInt(frame.owner_cohorts?.interest_local_usdc ?? 0),
+      + BigInt(frame.owner_cohorts?.interest_local_usdc ?? 0) + BigInt(frame.owner_cohorts?.built_usdc ?? 0),
       BigInt(op.banked_usdc) + BigInt(op.bought_usdc) + BigInt(op.buy_partial_usdc ?? 0) + BigInt(opening?.paid_usdc ?? 0)
         + BigInt(op.released_usdc ?? 0) - BigInt(op.basket_saving_usdc ?? 0));
     assert.equal(BigInt(frame.supply), BigInt(market.pooled_net_buck) + BigInt(market.outside_pools_buck));

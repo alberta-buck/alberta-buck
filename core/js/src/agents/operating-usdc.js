@@ -19,6 +19,7 @@ export class OperatingUsdcFlows {
   #improvementPct;
   #improvements = 0n;
   #released = 0n;
+  #proceeds = 0n;
   #firms = [];
   #terms;
   #day;
@@ -32,7 +33,19 @@ export class OperatingUsdcFlows {
     this.#improvementPct = BigInt(improvementPct);
   }
 
-  get reservedCash() { return total(this.#firms, "payroll") - total(this.#firms, "spending") - this.#improvements - this.#released; }
+  /** Wages and sale proceeds kept so far, before improvements and releases. */
+  #retained() {
+    const payroll = total(this.#firms, "payroll");
+    return payroll - spendingShare(payroll) + this.#proceeds;
+  }
+
+  get reservedCash() { return total(this.#firms, "payroll") + this.#proceeds - total(this.#firms, "spending") - this.#improvements - this.#released; }
+
+  /** Count USDC citizens receive for surplus BUCK wages as savings. */
+  creditProceeds(amount) {
+    if (typeof amount !== "bigint" || amount < 0n) throw new Error("Sale proceeds must be a nonnegative amount");
+    this.#proceeds += amount;
+  }
 
   /** Pay retained wages to another wallet, at most what citizens still hold as savings. */
   async release(world, citizen, to, requested) {
@@ -72,9 +85,7 @@ export class OperatingUsdcFlows {
       let improvementBudget = 0n;
       if (this.#improvementPct && elapsed > 0 && elapsed % 30 === 0) {
         // Earmark only earnings retained before today's payroll.
-        const priorPayroll = total(this.#firms, "payroll");
-        const retained = priorPayroll - spendingShare(priorPayroll);
-        improvementBudget = (retained - this.#released) * this.#improvementPct / 100n - this.#improvements;
+        improvementBudget = (this.#retained() - this.#released) * this.#improvementPct / 100n - this.#improvements;
       }
       this.#day = { elapsed, payrollDue, improvementBudget, phase: "payroll", nextFirm: 0 };
       allocate(payrollDue, shares).forEach((amount, i) => { this.#firms[i].due += amount; });
@@ -95,7 +106,7 @@ export class OperatingUsdcFlows {
         day.nextFirm = 0;
       }
       if (day.phase === "spending") {
-        const payroll = total(this.#firms, "payroll"), saved = payroll - spendingShare(payroll) - this.#improvements - this.#released;
+        const saved = this.#retained() - this.#improvements - this.#released;
         for (; day.nextFirm < firms.length; day.nextFirm++) {
           const i = day.nextFirm, firm = this.#firms[i], due = firm.spendingDue - firm.spending;
           const paid = await this.#pay(world, citizen, firms[i], due, saved);
@@ -164,7 +175,8 @@ export class OperatingUsdcFlows {
       payroll_due_usdc: String(payrollDue), payroll_usdc: String(payroll), payroll_arrears_usdc: String(payrollDue - payroll),
       payroll_misses: count(this.#firms, "payrollMisses"), planned_spending_usdc: String(planned), spending_usdc: String(spending),
       spending_arrears_usdc: String(total(this.#firms, "spendingDue") - spending), spending_gap_usdc: String(planned - spending),
-      spending_misses: count(this.#firms, "spendingMisses"), saved_usdc: String(payroll - spendingShare(payroll) - this.#improvements - this.#released),
+      spending_misses: count(this.#firms, "spendingMisses"), saved_usdc: String(this.#retained() - this.#improvements - this.#released),
+      ...(this.#proceeds ? { sale_proceeds_usdc: String(this.#proceeds) } : {}),
       ...(this.#released ? { released_usdc: String(this.#released) } : {}),
       ...(this.#improvementPct ? { improvements_usdc: String(this.#improvements) } : {}),
       firms: this.#firms.map((firm) => ({

@@ -6,6 +6,7 @@ import { buyBuck, openTrading, sellBuck } from "../market.js";
 import { netPurchaseExpected, netSaleExpected, observeNetMarket } from "../net-market-quote.js";
 import { IssuancePending } from "../net-world.js";
 import { TransactionReverted } from "../session.js";
+import { LocalLender, buildingLoan } from "./local-lender.js";
 import { retirePrincipal } from "./retire-principal.js";
 import { fairUsdc } from "./net-household.js";
 
@@ -26,7 +27,7 @@ const FIELDS = {
   owner_loans_per_year_usd: [0, 0, 10_000_000_000], owner_ltv_pct: [60, 1, 100],
   owner_apr_bp: [550, 0, 10_000], owner_service_pct: [8, 0, 100], owner_turnover_pct: [6, 0, 100],
   owner_prepay_x: [2, 0, 100], owner_interest_local_pct: [0, 0, 100],
-  owner_accept_discount_bp: [0, 0, 2_000],
+  owner_accept_discount_bp: [0, 0, 2_000], owner_local_lending: [0, 0, 1],
 };
 
 export function ownerCohortSettings(sets) {
@@ -81,19 +82,22 @@ export class OwnerCohorts {
   constructor(settings) {
     this.settings = settings;
     this.day = null;
+    this.lender = settings.local_lending ? new LocalLender() : null;
     this.cohorts = thresholds(settings.cohorts, settings.accept_discount_bp).map((threshold, index) => ({
       index, threshold, id: null, loan: 0n, enrolled: 0n, principal: 0n, activated: 0n, closing: 0n,
       interestDue: 0n, paidThrough: 0, needGate: 0n, status: "waiting",
       book: { opening_loans_usdc: 0n, arrived_loans_usdc: 0n, interest_usdc: 0n, lent_usdc: 0n, repaid_usdc: 0n,
         proceeds_usdc: 0n, income_usdc: 0n, prepay_usdc: 0n, bought_usdc: 0n, bought_buck: 0n, sold_buck: 0n,
         sold_usdc: 0n, issued_buck: 0n, premium_buck: 0n, retired_buck: 0n, refund_buck: 0n, sales_buck: 0n,
-        netted_usdc: 0n, interest_local_usdc: 0n, refusals: 0n },
+        netted_usdc: 0n, interest_local_usdc: 0n,
+        lent_local_usdc: 0n, built_usdc: 0n, refusals: 0n },
     }));
   }
 
   async setup(world, operating) {
     if (!operating.usdcFlows) throw new Error("Owner cohorts need funded USDC wages");
     this.operating = operating;
+    await this.lender?.setup(world);
     const issuer = operating.matureOpening?.settlement?.issuer;
     const { loans_usd, loans_per_year_usd, ltv_pct } = this.settings;
     const n = BigInt(this.cohorts.length), ltv = BigInt(ltv_pct);
@@ -103,7 +107,8 @@ export class OwnerCohorts {
       c.arrivals = BigInt(loans_per_year_usd) * RAW / n;
       c.enrolled = c.loan * 100n / ltv;
       c.book.opening_loans_usdc = c.loan;
-      const face = c.enrolled + c.arrivals * FACE_YEARS * 100n / ltv;
+      // Building adds collateral later. The unactivated face costs nothing.
+      const face = c.enrolled * (this.lender ? 2n : 1n) + c.arrivals * FACE_YEARS * 100n / ltv;
       const proxy = await world.proxyFor(c.key);
       c.address = proxy.address;
       if (face) {
@@ -161,7 +166,10 @@ export class OwnerCohorts {
       await world.netSettlementOps.payExact(c.address, firms[(this.day + c.index) % firms.length].wallet.address, local);
       c.book.interest_local_usdc += local;
     }
-    if (amount > local) await world.netSettlementOps.payExact(c.address, LENDER, amount - local);
+    if (amount > local) {
+      if (this.lender) await this.lender.receive(world, c.address, amount - local);
+      else await world.netSettlementOps.payExact(c.address, LENDER, amount - local);
+    }
     c.loan -= amount;
     c.cash -= amount;
     c.book.repaid_usdc += amount;
@@ -192,13 +200,29 @@ export class OwnerCohorts {
     const sold = c.principal * BigInt(s.turnover_pct) * days / (100n * YEAR);
     const cost = sold * q.price_num / q.price_den * 101n / 100n;
     if (cost) {
-      await world.fiatIn(c.key, cost, { tag: "owners:buyer-loan" });
+      const local = await this.lender?.buyer(world, c.address, cost) ?? 0n;
+      if (cost > local) await world.fiatIn(c.key, cost - local, { tag: "owners:buyer-loan" });
+      c.book.lent_local_usdc += local;
       c.loan += cost;
       c.cash += cost;
       c.closing += cost;
       c.book.lent_usdc += cost;
       c.book.sales_buck += sold;
     }
+    if (this.lender && !c.legacy) await this.build(world, c, days, fair);
+  }
+
+  /** Borrow to have a local firm build. The cost becomes accepted collateral. */
+  async build(world, c, days, fair) {
+    const usdc = (buckAmount) => buckAmount * fair.num / fair.den;
+    const limit = min(buildingLoan({ debt: c.loan + usdc(c.principal), collateral: usdc(c.enrolled),
+      ltvPct: BigInt(this.settings.ltv_pct) }), usdc(excess(c.face, c.enrolled)));
+    const firms = this.operating.businesses;
+    const amount = await this.lender.build(world, firms[(this.day + c.index) % firms.length].wallet.address,
+      limit, days, BigInt(this.settings.cohorts));
+    c.loan += amount;
+    c.enrolled += amount * fair.den / fair.num;
+    c.book.built_usdc += amount;
   }
 
   async buy(world, c, market, budget) {
@@ -341,7 +365,7 @@ export class OwnerCohorts {
     for (const c of this.cohorts) {
       await this.refresh(world, c);
       const b = c.book, room = c.id === null ? 0n : issueRoom({ enrolled: c.enrolled, k, principal: c.principal });
-      if (c.loan !== b.opening_loans_usdc + b.arrived_loans_usdc + b.interest_usdc + b.lent_usdc - b.repaid_usdc) {
+      if (c.loan !== b.opening_loans_usdc + b.arrived_loans_usdc + b.interest_usdc + b.lent_usdc + b.built_usdc - b.repaid_usdc) {
         throw new Error(`Owner cohort ${c.index} loan does not reconcile`);
       }
       if (c.cash !== b.proceeds_usdc + b.income_usdc + b.prepay_usdc + b.lent_usdc + b.sold_usdc
@@ -356,6 +380,7 @@ export class OwnerCohorts {
       cohorts.push({ legacy: Boolean(c.legacy), threshold_ppm: Number(c.threshold), status: c.status,
         ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, String(value)])) });
     }
-    return { ...Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, String(value)])), cohorts };
+    return { ...(this.lender ? { lender: await this.lender.frame(world) } : {}),
+      ...Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, String(value)])), cohorts };
   }
 }

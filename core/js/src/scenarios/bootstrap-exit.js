@@ -13,7 +13,8 @@ const STEP_DAYS = 7, DEPTH_BP = 50n;
 const min = (...v) => v.reduce((a, b) => a < b ? a : b);
 const excess = (a, b) => a > b ? a - b : 0n;
 
-const FIELDS = { bootstrap_exit_days: [0, 0, 3650], bootstrap_exit_start: [1, 1, 3650], bootstrap_floor_pct: [10, 0, 100] };
+const FIELDS = { bootstrap_exit_days: [0, 0, 3650], bootstrap_exit_start: [1, 1, 3650], bootstrap_floor_pct: [10, 0, 100],
+  bootstrap_deposit_surplus: [0, 0, 1] };
 export function bootstrapExitSettings(sets) {
   const out = {};
   for (const [name, [fallback, low, high]] of Object.entries(FIELDS)) {
@@ -27,7 +28,9 @@ export function bootstrapExitSettings(sets) {
 }
 
 export class BootstrapExit {
-  constructor({ exit_days, exit_start, floor_pct }) {
+  constructor({ exit_days, exit_start, floor_pct, deposit_surplus = 0 }, lender = null) {
+    if (deposit_surplus && !lender) throw new Error("Depositing the exit surplus needs local lending");
+    this.lender = deposit_surplus ? lender : null;
     this.days = exit_days;
     this.start = exit_start;
     this.floorBp = BigInt(floor_pct) * 100n;
@@ -173,6 +176,17 @@ export class BootstrapExit {
     }
     await this.buyBack(world, day);
     await this.retire(world, MAX128);
+    await this.depositSurplus(world);
+  }
+
+  /** With its BUCK debt gone, SimLP lends what is left through the local lender. */
+  async depositSurplus(world) {
+    const amount = this.book.fund_usdc;
+    if (!this.lender || amount < RAW || (await world.netCreditOps.facility(this.id)).issued) return;
+    await this.exec(world, world.usdc, "transfer", [this.lender.wallet.address, amount]);
+    this.lender.deposited(amount);
+    this.book.fund_usdc = 0n;
+    this.book.deposited_usdc = (this.book.deposited_usdc ?? 0n) + amount;
   }
 
   async frame(world) {

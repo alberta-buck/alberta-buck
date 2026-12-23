@@ -17,8 +17,8 @@ Records are in build/sim/circ-012/, one directory per sweep.
 | c, d  | The same without accumulation or pair trading   | stopped ~d550   |
 | e     | Wages first, savings spent, lender spends income | stopped ~d650   |
 | f, g2 | Does K converge, other tapes, K0 drain           | 730 closes      |
-| h     | f and g2 cases with the owner cover fix         | running         |
-| r     | Recommended setup                               | running         |
+| h     | f and g2 cases with the owner cover fix         | 730 closes      |
+| r     | Recommended setup                               | 730 closes      |
 
 b, b-aborted and g hold failed launches. Commit ef86a770 fixes the cover
 bug that affects K in e, f and g2.
@@ -114,3 +114,31 @@ It withheld supply mostly where K had fallen, which props K up.
 [[file:../../../core/js/src/agents/owner-cohorts.js][coverageFor]] now cures the gap first. In the first ~100 days of d3-k75 and
 d3-k50 the count went from 6 and 5 to zero.
 
+** Sweeps H and R, 730 closes, days 370-729, owner cover fixed
+h/a180-* and h/d3-k50-seed5 were stopped near day 340. Room is owners'
+unused credit at day 729 in M BUCK.
+
+| Run                       | K0 pull  | Starting K | End K | Mean error | Outside 2% | Room |
+|---------------------------+----------+------------+-------+------------+------------+------|
+| h/d3-k35                  | one year |       0.35 | 0.357 |      0.38% |         0% |  4.0 |
+| h/d3-k50                  | one year |       0.50 | 0.397 |      0.59% |         0% |  2.9 |
+| h/d3-k75                  | one year |       0.75 | 0.488 |      1.57% |        21% |  6.0 |
+| h/l0-k75                  | none     |       0.75 | 0.377 |      1.04% |         4% |  1.6 |
+| r/k25                     | none     |       0.25 | 0.322 |      0.46% |         0% |  7.5 |
+| r/base                    | none     |       0.40 | 0.347 |      0.54% |         0% |  3.0 |
+| r/k75                     | none     |       0.75 | 0.336 |      1.13% |         9% |  1.3 |
+| r/revert                  | none     |       0.40 | 0.363 |      0.50% |         0% |      |
+| r/three                   | none     |       0.40 | 0.377 |      0.41% |         0% |  3.9 |
+| r/g0, zero growth         | none     |       0.40 | 0.209 |      0.84% |         3% |  1.5 |
+
+K by day, showing overshoot after the high start:
+| Day | r/k25 | r/base | r/k75 |
+|-----+-------+--------+-------|
+| 300 | 0.220 |  0.210 | 0.422 |
+| 420 | 0.250 |  0.261 | 0.312 |
+| 540 | 0.269 |  0.293 | 0.240 |
+| 660 | 0.298 |  0.324 | 0.274 |
+| 720 | 0.320 |  0.344 | 0.330 |
+
+r/g0 sat at the 0.10 floor for 78 closes and missed up to 6.78M USDC of
+wages at once.

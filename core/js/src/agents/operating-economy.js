@@ -118,6 +118,9 @@ export function operatingSettings(sets, population) {
   if (improvementPct && !usdcFlows) throw new Error("scenario.operating_improvement_pct requires scenario.operating_usdc_flows");
   const wagesFirst = sets["scenario.operating_wages_first"] ?? false;
   if (![true, false, "true", "false"].includes(wagesFirst)) throw new Error("scenario.operating_wages_first must be true or false");
+  const saveProceeds = sets["scenario.operating_save_buck_proceeds"] ?? false;
+  if (![true, false, "true", "false"].includes(saveProceeds)) throw new Error("scenario.operating_save_buck_proceeds must be true or false");
+  if (String(saveProceeds) === "true" && !usdcFlows) throw new Error("scenario.operating_save_buck_proceeds requires scenario.operating_usdc_flows");
   const basketSavingPct = policySetting(sets, "operating_basket_saving_pct", 0, 0, 100);
   if (basketSavingPct && !usdcFlows) throw new Error("scenario.operating_basket_saving_pct requires scenario.operating_usdc_flows");
   const payrollBufferDays = optionalWhole(sets, "operating_payroll_buffer_days", 0, 365) ?? 0;
@@ -138,7 +141,7 @@ export function operatingSettings(sets, population) {
     portfolioBp, portfolioDays, conversionDays, arrivalDays, initialCitizens,
     tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays,
     matureOpening, improvementPct, basketSavingPct,
-    wagesFirst: String(wagesFirst) === "true" };
+    wagesFirst: String(wagesFirst) === "true", saveProceeds: String(saveProceeds) === "true" };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -193,6 +196,7 @@ export class OperatingEconomy {
     this.usdcFlows = settings.usdcFlows ? new OperatingUsdcFlows(settings.improvementPct) : null;
     // Firms may spend protected opening cash on the coming pay period's BUCK.
     this.wagesFirst = settings.wagesFirst ?? false;
+    this.saveProceeds = settings.saveProceeds ?? false;
     // Adopters move this share of retained USDC wages into the basket.
     this.basketSavingPct = BigInt(settings.basketSavingPct ?? 0);
     this.basketSavings = 0n;
@@ -623,6 +627,7 @@ export class OperatingEconomy {
         result = await sellBuck(world, market, wallet, amount, { minOut: minimum });
         filled = result.nominalPaid;
         this.flows.sold_usdc += result.received;
+        if (this.saveProceeds && wallet.address === this.citizen.address) this.usdcFlows.creditProceeds(result.received);
       }
     } catch (error) {
       // A confirmed market refusal moves no funds. An unknown result requires reconciliation.

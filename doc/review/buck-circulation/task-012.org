@@ -22,8 +22,13 @@
    365 days, each tested separately.
 7. K carries information only when it limits borrowing. If owners hold out
    for prices near parity they hold the price and K stays near its start.
-   If they accept 3% less, K moves. Starts of 0.35 and 0.50 ended at 0.36
-   and 0.39. Sweeps h and r test this again after a bug fix.
+   If they accept 3% less, K moves.
+8. With K floating, starts of 0.25, 0.40 and 0.75 ended at 0.32, 0.35 and
+   0.34. With the one-year pull to K0, starts of 0.35, 0.50 and 0.75 ended
+   at 0.36, 0.40 and 0.49. The fixed pull was preventing agreement.
+9. The level is not a fixed point. K was still rising at day 729. The
+   0.75 start fell to 0.24 before returning, and spent 9% of days more
+   than 2% from parity. That overshoot is for PID tuning.
 
 ** Decisions
 - K floats under its PID with no pull back to its starting value. The
@@ -40,10 +45,10 @@ of conventional loans, all saved wages spent or invested, 25% of
 adopters' savings in the basket, BUCK bills paid before the conversion
 floor applies, lender's interest spent locally, no accumulation.
 Run =build/sim/circ-012/sweep-r.sh= from the repository root.
-- [-] Starts of 0.25, 0.40 and 0.75, two more tapes and zero growth.
-  Accept if K from all starts meets within 0.05, error stays under 1%
-  after day 370, and no wages are overdue. Zero growth is expected to
-  fail until 013.
+- [X] Final K from all three starts is within 0.05. Spread 0.025.
+- [ ] Error under 1% after day 370. 0.54% and 0.46% from the lower
+  starts, 1.13% from 0.75.
+- [X] No wages overdue with growth. Zero growth fails, see 013.
 
 ** What is not yet realistic
 - Zero growth fails. Firms' USDC falls from 39M to about 1M in two years.
@@ -55,8 +60,8 @@ Run =build/sim/circ-012/sweep-r.sh= from the repository root.
 - One pooled facility per owner group. No single property is released.
 
 ** Next steps, in order
-1. Judge sweeps h and r against the test above.
-2. [[file:task-013.org][013]]: a local lender that lends repaid principal again. Repeat zero growth.
+1. [[file:task-013.org][013]]: return idle USDC to circulation. Lending and two fixes are built.
+2. Add wages and prices that respond to idle cash, if firms still hoard.
 3. Vary the owners' assumptions and find which ones K depends on.
 4. Rebuild the sandbox, run the browser suite and check the new controls.
    Trim WebEVM history first. It grows about 6 MB per simulated day at

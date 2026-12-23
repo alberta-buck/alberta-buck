@@ -1,20 +1,20 @@
 #+title: 013 · Local lending that returns repaid principal
 [[file:../buck-circulation.org][Circulation index]] · Follows [[file:task-012.org][012]]
 
-* TODO Keep the economy solvent when growth stops
+* ACTIVE Keep the economy solvent when growth stops
 Repaid principal currently leaves for an outside lender, and each
 property buyer's loan arrives from outside. In a zero-growth world firms
 run out of USDC in about two years. A local lender would lend repaid
 principal again to buyers and to owners who build.
 
 ** Design
-- [ ] One lender wallet receives owners' repayments. Its USDC is visible.
-- [ ] Property buyers borrow from it first. Only the shortfall comes from
+- [X] One lender wallet receives owners' repayments. Its USDC is visible.
+- [X] Property buyers borrow from it first. Only the shortfall comes from
   outside, booked separately.
-- [ ] Owners borrow what is left, at a set pace, to pay local firms for
+- [X] Owners borrow what is left, at a set pace, to pay local firms for
   building. The loan joins their conventional debt. Accepted collateral
   rises by the amount spent and no more.
-- [ ] Reconcile lender cash, loans and firms' receipts on every close.
+- [X] Reconcile lender cash, loans and firms' receipts on every close.
 
 ** Test
 - [ ] Zero growth and growth, recommended setup, lending on and off.
@@ -22,3 +22,32 @@ principal again to buyers and to owners who build.
   error stays under 1% over days 370-729.
 - [ ] Watch supply. New loans can later refinance into BUCK, so more
   lending should lower K. Report K beside total collateral.
+
+** Results, sweep l against r, 730 closes
+| Run                 | Firms' USDC at end | Most wages overdue | End K | Error |
+|---------------------+--------------------+--------------------+-------+-------|
+| Zero growth, none   |               1.7M |              6.78M | 0.209 | 0.84% |
+| Zero growth, lender |              14.3M |                  0 | 0.185 | 0.77% |
+| Growth, none        |              35.9M |                  0 | 0.347 | 0.54% |
+| Growth, lender      |              57.2M |                  0 | 0.283 | 0.48% |
+
+- [[file:../../../core/js/src/agents/local-lender.js][Lending]] removes overdue wages at zero growth. More local loans mean more
+  debt to refinance into BUCK, so K settles lower, as expected.
+- Firms' USDC still falls, from 38.8M to 14.3M. Total USDC falls only from
+  76M to 71M. It stops moving: SimLP holds 8.7M after repaying its debt,
+  and citizens' checking grows by 9M.
+- Citizens sell surplus BUCK wages for USDC, 9.4M in two years. The USDC
+  was never counted as savings, so nothing spent it.
+- K sat at its 0.10 floor for 83 closes, 78 without the lender.
+
+** Running, sweep s
+- [ ] =--save-buck-proceeds= counts that USDC as savings.
+- [ ] =--bootstrap-deposit-surplus 1= lends SimLP's surplus through the local
+  lender once its BUCK debt is gone. The lender owes it back. Whether an
+  opening funder would do this is an assumption.
+- g0-p and g0-s test each alone, g0-ps both, plus the revert tape and
+  growth from K0 0.25, 0.40 and 0.75. All include the lender.
+- Accept if firms' USDC stops falling over days 370-729 at zero growth and
+  K leaves the 0.10 floor.
+- Confirm SimLP's deposit happens near day 200. The short trial ended
+  before its debt was gone.
