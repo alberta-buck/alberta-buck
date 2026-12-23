@@ -133,6 +133,16 @@ chart also shows the planned TOKEN value in BUCK and which sizing limits
 reduced the plan. If available cash further reduced a buy at execution,
 the cash budget shown covers both its swap and its liquidity pairing.
 
+In a new local world, =BUCK supply= groups liabilities by issuer or
+net balances by holder. =BuckBasket LP receipts= groups the basket's
+equity shares by current owner. The opening depositor can dominate
+the chart. Choose =Exclude seed= to compare other holders. That view
+rescales percentages without changing marked BUCK values. The treasury
+can hold shares without a receipt. Day, Week and Month compare quantities
+at closes 1, 7 and 30 days apart. Select a row for exact amounts or use
+the slider to inspect earlier closes. See [[file:doc/review/buck-curculation/task-010.org][the accounting notes]] for
+the distinction between pool custody and receipt ownership.
+
 The local Savings server listens on all IPv4 interfaces by default.
 Use it on a trusted network. To restrict access to this machine,
 run =make nix-sandbox-local SANDBOX_LOCAL_HOST=127.0.0.1=. To use a

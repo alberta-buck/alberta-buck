@@ -1,5 +1,5 @@
 import { CUSTOM_BORROWER_FIELDS } from "../../../src/scenarios/savings-presets.js";
-import { supplyGroups } from "./supply.js";
+import { receiptGroups, supplyGroups } from "./supply.js";
 
 const PRICE_MODES = ["history", "revert", "walk", "three-phase", "sine"];
 const POPULATION_FIELDS = [
@@ -115,6 +115,12 @@ function supplySummary(books) {
   }));
 }
 
+function ownershipSummary(book) {
+  if (!book) return null;
+  const groups = (source) => pick(source, Object.keys(receiptGroups).filter((key) => Object.hasOwn(source ?? {}, key)));
+  return { ...pick(book, ["totalShares", "equityBuck"]), shares: groups(book.shares), receipts: groups(book.receipts) };
+}
+
 function number(value) {
   if (typeof value === "string" && !/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value)) return null;
   if (!["string", "number", "bigint"].includes(typeof value)) return null;
@@ -196,6 +202,10 @@ const UNITS = {
   "household.{basket_at_risk,basket_mark,basket_mtm}": "BUCK",
   "household.investor_wallet_buck": "BUCK base units (6 decimals)",
   "markets.pool_usdc": "USDC base units (6 decimals)",
+  "basketOwnership.totalShares": "Total basket shares in base units (6 decimals)",
+  "basketOwnership.shares.*": "Basket shares in base units (6 decimals), including internal treasury shares",
+  "basketOwnership.receipts.*": "Live BuckBasket receipt NFT count",
+  "basketOwnership.equityBuck": "TWAP equity in BUCK base units (6 decimals)",
   "supplyBreakdown.issuers.*": "Outstanding principal in BUCK base units (6 decimals)",
   "supplyBreakdown.holders.*": "Net balances in BUCK base units (6 decimals)",
   "markets.buck_bid": "USDC base units (6 decimals) per full-value BUCK",
@@ -259,6 +269,7 @@ export function savingsDiagnostics({ rows = [], sets = {}, info, books, priceMod
       k: number(row.k),
       supply: number(row.supply),
       supplyBreakdown: supplySummary(row.supplyBreakdown),
+      basketOwnership: ownershipSummary(row.basketOwnership),
       basketLienBuck: number(row.L),
       basketEquityBuck: number(row.E),
       commodityReferences: (row.ref ?? []).map(microToWhole),

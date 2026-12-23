@@ -385,6 +385,7 @@ ul.receipts { list-style: none; margin: .6rem 0 0; padding: 0; display: flex; fl
   color: var(--ink); font: inherit; border: none; background: none; padding: 0;
 }
 .supply-ledger tbody button span { flex: none; width: .65rem; height: .65rem; border-radius: .15rem; }
+.supply-ledger .receipt-mark { display: block; color: var(--muted); font-size: .7rem; font-variant-numeric: tabular-nums; }
 .supply-ledger tr.active { background: var(--chip); }
 .supply-ledger [data-direction=up] { color: var(--good); }
 .supply-ledger [data-direction=down] { color: var(--bad); }

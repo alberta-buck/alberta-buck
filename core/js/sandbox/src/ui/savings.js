@@ -539,6 +539,7 @@ export function mountSavings(ctx) {
     note: "Includes citizen working cash, emergency savings and business reserves. A target can exceed available funds." });
   const circulationCharts = h("div", { class: "chart-grid", hidden: true }, balancesChart.el, adoptionChart.el);
   const supply = supplyChart();
+  const ownership = supplyChart({ basket: true });
   const operatingBalances = h("dl", { class: "kv" });
   const operatingFlows = h("dl", { class: "kv" });
   const openingRefusal = h("p", { class: "hint", hidden: true });
@@ -700,7 +701,7 @@ export function mountSavings(ctx) {
       h("div", { class: "stack" },
         coreCard, forecastBox, rebalancesBox,
         h("div", { class: "chart-grid" }, charts.buck.el, charts.index.el, charts.wheel.el, charts.k.el),
-        supply.el, circulationCharts, operatingCard),
+        supply.el, ownership.el, circulationCharts, operatingCard),
       h("section", { class: "stack", id: "household-summary", "aria-labelledby": "household-summary-title" },
         h("h3", { class: "grid-title", id: "household-summary-title" }, "Households: refinancing and investing"),
         charts.householdNet.el, charts.householdMortgage.el, charts.householdFlows.el, charts.householdBasket.el),
@@ -1337,6 +1338,7 @@ export function mountSavings(ctx) {
     drawControls();
     drawCore(last?.protectedCore, protectedCore);
     supply.update(rows);
+    ownership.update(rows);
     drawOperatingEconomy(last?.operatingEconomy, last?.supply, last?.marketDiagnostics);
     circulationCharts.hidden = last?.operatingEconomy?.adoption_bp == null;
     borrowerCard.hidden = !S.local;

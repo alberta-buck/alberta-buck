@@ -24,6 +24,7 @@ import { borrowerSettings, SAVINGS_BORROWERS, SAVINGS_POPULATION as POPULATION }
 import { readHouseholdWallet, actOnHouseholdWallet } from "./savings-household-wallet.js";
 import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
+import { receiptReader } from "./savings-receipts.js";
 import { readSupplyBreakdown, readSupplyPools } from "./savings-supply.js";
 import { OperatingEconomy, operatingSettings } from "../agents/operating-economy.js";
 import { LegacyPropertyOwner, operatingOwnerReservePct } from "../agents/operating-owner.js";
@@ -472,6 +473,13 @@ export class SavingsWorld {
       // A failed observation must neither interrupt the simulation nor look like a zero balance.
       frame.supply_breakdown = null;
       console.warn("BUCK supply breakdown unavailable at day", day, error.message);
+    }
+    try {
+      this.readReceipts ??= receiptReader();
+      frame.basket_ownership = await this.readReceipts(this, frame.sv);
+    } catch (error) {
+      frame.basket_ownership = null;
+      console.warn("Basket ownership unavailable at day", day, error.message);
     }
     const featured = this.pop.featured;
     const ledger = featured?.ledger.at(-1);

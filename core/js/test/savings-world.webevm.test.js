@@ -430,7 +430,10 @@ test("fixed units cover subscriptions through a household deposit and redemption
   assert.ok(await session.call(w.basket, "liquidityTarget") > 0n);
   assert.equal(params[4], true);
   assert.equal(params[8], 50_000_000_000_000_000n);
-  await world.step();
+  const opening = (await world.step()).basket_ownership;
+  assert.equal(opening.receipts.simlp, 1);
+  assert.equal(opening.receipts.deployer, undefined);
+  const ownership = async () => world.readReceipts(world, await world.savings());
   const rpc = async (method, params = []) => {
     const [reply] = await world.rpc([{ jsonrpc: "2.0", id: 1, method, params }]);
     assert.ifError(reply.error);
@@ -441,9 +444,14 @@ test("fixed units cover subscriptions through a household deposit and redemption
   assert.match(save.message, /Saved in BUCK/);
   const [receipt] = (await rpc("sim_household_wallet")).receipts;
   assert.equal(await checkBacking(), before + BigInt(receipt.basis));
-  await world.step();
+  const deposited = await ownership();
+  assert.equal(BigInt(deposited.shares.debtor) - BigInt(opening.shares.debtor ?? 0), BigInt(receipt.shares));
+  const closing = (await world.step()).basket_ownership;
   const funded = await checkBacking();
   assert.match((await rpc("sim_household_wallet_action", ["redeem", receipt.id])).message, /Redeemed receipt/);
   assert.ok(await checkBacking() < funded);
+  const exited = await ownership();
+  assert.equal(BigInt(closing.shares.debtor) - BigInt(exited.shares.debtor ?? 0), BigInt(receipt.shares));
+  assert.equal(exited.receipts.debtor ?? 0, closing.receipts.debtor - 1);
   assert.ok(BigInt((await rpc("sim_household_wallet")).receipts[0].paid) > 0n);
 });

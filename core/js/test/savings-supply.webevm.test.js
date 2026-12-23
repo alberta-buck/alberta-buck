@@ -23,6 +23,17 @@ test("Savings assigns principal and net balances once, including the passive ope
     frames.push(await sim.step());
     for (const frame of frames) {
       const { issuers, holders } = frame.supply_breakdown;
+      const { shares, receipts, totalShares, equityBuck } = frame.basket_ownership;
+      assert.equal(totalShares, frame.sv.N);
+      assert.equal(equityBuck, frame.sv.E);
+      assert.equal(shares.treasury, frame.sv.NT);
+      assert.equal(receipts.deployer, 5);
+      assert.equal(receipts.jubilee_fund, 1);
+      assert.equal(receipts.simlp, undefined);
+      assert.equal(receipts.treasury, undefined);
+      assert.equal(shares.other, undefined);
+      assert.equal(Object.values(shares).reduce((sum, n) => sum + BigInt(n), 0n), BigInt(totalShares));
+      assert.ok(BigInt(shares.deployer) * 100n > 99n * BigInt(totalShares));
       for (const partition of [issuers, holders]) {
         assert.equal(Object.values(partition).reduce((a, b) => a + BigInt(b), 0n), BigInt(frame.supply));
       }
@@ -38,5 +49,6 @@ test("Savings assigns principal and net balances once, including the passive ope
     assert.equal(frames[0].supply_breakdown.issuers.shock, "0");
     assert.ok(BigInt(frames[1].supply_breakdown.issuers.shock) > 0n);
     const report = savingsDiagnostics({ rows: frames.map(row) });
+    assert.deepEqual(report.daily[1].basketOwnership, frames[1].basket_ownership);
     assert.deepEqual(report.daily[1].supplyBreakdown, frames[1].supply_breakdown);
   });

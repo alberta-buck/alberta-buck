@@ -1,19 +1,30 @@
 // A slice's angle is its share of this close. Radius compares the same
-// category's absolute BUCK balance at two closes, independent of total growth.
+// category's absolute balance at two closes, independent of total growth.
 export const RING = 116;
 export const INNER = 58;
 export const RADIUS_RANGE = 40;
 const TAU = 2 * Math.PI;
 
 export function supplySlices(rows, index, view, days) {
-  const close = rows[index], current = close?.supplyBreakdown?.[view];
+  const basket = view === "shares" || view === "withoutSeed";
+  const book = (row) => {
+    if (!basket) return row?.supplyBreakdown?.[view];
+    const shares = row?.basketOwnership?.shares;
+    if (view !== "withoutSeed" || !shares) return shares;
+    const { deployer, simlp, ...remaining } = shares;
+    return remaining;
+  };
+  const close = rows[index], current = book(close);
   if (!current) return null;
   const start = close.day - days;
   const priorRow = rows[index - days]?.day === start ? rows[index - days]
     : rows.findLast((row) => row.day === start);
-  const prior = priorRow?.supplyBreakdown?.[view];
+  const prior = book(priorRow);
   const totalOf = (book) => Object.values(book).reduce((s, b) => s + BigInt(b), 0n);
   const total = totalOf(current);
+  // Filtering changes the angle denominator, never the price of a share.
+  const shares = basket ? BigInt(close.basketOwnership.totalShares) : 0n;
+  const mark = (n) => shares ? BigInt(close.basketOwnership.equityBuck) * n / shares : 0n;
   const compare = (now, before) => {
     const delta = before === null ? null : now - before;
     const growth = before === null || !before ? null : Number(delta) / Number(before);
@@ -32,9 +43,18 @@ export function supplySlices(rows, index, view, days) {
     const startAngle = total ? TAU * Number(counted) / Number(total) : 0;
     counted += now;
     const endAngle = total ? TAU * Number(counted) / Number(total) : 0;
-    slices.push({ key, ...change, share: total ? Number(now) / Number(total) : 0, radius, startAngle, endAngle });
+    const position = basket ? {
+      receipts: close.basketOwnership.receipts[key] ?? 0,
+      mark: mark(now),
+    } : {};
+    slices.push({ key, ...change, ...position, share: total ? Number(now) / Number(total) : 0, radius, startAngle, endAngle });
   }
-  return { day: close.day, from: prior ? start : null, slices, total: compare(total, prior ? totalOf(prior) : null) };
+  const summary = compare(total, prior ? totalOf(prior) : null);
+  if (basket) {
+    summary.mark = mark(total);
+    summary.receipts = slices.reduce((sum, s) => sum + s.receipts, 0);
+  }
+  return { day: close.day, from: prior ? start : null, slices, total: summary };
 }
 
 // Two arcs also cover a single holder owning 100% of the supply.
@@ -65,4 +85,23 @@ export const supplyGroups = {
   insurer: ["Insurance", "#b25394"],
   treasury: ["Gov / arbitrage", "#0d819f"],
   other: ["Other / rounding", "var(--s4)"],
+};
+
+// The ordinary opening comes from the deployer. A protected-core world
+// instead subscribes via SimLP. Treasury shares have no NFT.
+export const receiptGroups = {
+  deployer: ["Opening depositor", "#4174bd"],
+  simlp: supplyGroups.simlp,
+  citizens: supplyGroups.citizens,
+  businesses: supplyGroups.businesses,
+  debtor: ["Debtors", "#a46bd4"],
+  saver: ["Savers", "#149a87"],
+  investor: ["Investors", "#d88917"],
+  jubilee_fund: supplyGroups.jubilee_fund,
+  treasury: ["Treasury", "#ad537a"],
+  opening_property: supplyGroups.opening_property,
+  desk: supplyGroups.desk,
+  insurer: supplyGroups.insurer,
+  shock: supplyGroups.shock,
+  other: ["Other owners", "var(--s4)"],
 };
