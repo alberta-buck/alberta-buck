@@ -106,30 +106,39 @@ Limits
 - With zero growth firms' USDC still falls, from 38.8M to 3.7M by day
   696. SimLP also ends with 8.3M USDC of citizens' money unspent.
 
-** Sweep F, does K find the same level? Interim, days 370 to about 660
+** Sweeps F and G2, 730 closes, days 370-729
 Owners accept prices 3% lower, so K has to limit issuance. Principal and
-room are the owners' totals in M BUCK at day 650.
+unused room are owners' totals at day 729 in M BUCK. *K results here are
+provisional.* A bug in the owner agent, below, blocked some issuance.
 
-| Starting K | K day 200 | K day 650 | Principal | Room | Mean error |
-|------------+-----------+-----------+-----------+------+------------|
-|       0.35 |     0.260 |     0.337 |      31.5 |  3.5 |      0.32% |
-|       0.50 |     0.370 |     0.372 |      31.9 |  2.0 |      0.65% |
-|       0.75 |     0.610 |     0.537 |      31.3 | 12.6 |      1.19% |
+| Run                     | Starting K | End K | Mean error | Principal | Room |
+|-------------------------+------------+-------+------------+-----------+------|
+| d3-k35                  |       0.35 | 0.361 |      0.37% |      32.8 |  4.6 |
+| d3-k50                  |       0.50 | 0.393 |      0.61% |      33.2 |  2.5 |
+| d3-k75                  |       0.75 | 0.559 |      1.11% |      32.4 | 13.2 |
+| a180-k75, K0 follows K  |       0.75 | 0.558 |      0.49% |      31.3 | 14.2 |
+| l0-k75, no leak         |       0.75 | 0.547 |      0.40% |      31.7 | 12.9 |
+| d3-g0, zero growth      |       0.50 | 0.304 |      1.02% |      22.9 |  5.7 |
 
-- Owners owe nearly the same amount from every start. Demand sets the
-  quantity and K moves toward the level that supports it.
-- 0.75 stalls because the integrator leaks toward K0 with a one-year
-  constant. Staying away from K0 needs a standing price error.
-- Zero growth, d3-g0, finished 730 closes with K 0.29-0.33 and 11.5M of
-  unpaid USDC wages. Firms ran out of USDC. Not sustainable as modelled.
-- w-* on the revert, three-phase and sine tapes and with seed 7 had
-  0.24-0.45% mean error after day 370, never 2% from parity.
+- K0 following K, or no leak, removed the standing discount after a high
+  start. Neither brought K down to the level of the lower starts.
+- w-* on the revert, three-phase and sine tapes, seed 7, and four
+  ticks/day: 0.39-0.48% mean error, never 2% from parity, no arrears.
+- d3-g0 ended with firms' USDC at 1.3M and 11.5M of wages unpaid.
+
+** Owner cover bug, fixed in sweep H
+After K falls, active cover may not support existing principal. New cover
+was sized for the new draw only, so its quote was zero and the owner was
+reported as having no room. Cohort-days blocked while holding at least
+0.1M of both loans and room, of 3,650: 340 in d3-k35, 490 in d3-k50, 533
+in d3-k75, 849 in a180-k75, 963 in l0-k75. 77 in e/w over about 650 days.
+It withheld supply mostly where K had fallen, which props K up.
+[[file:../../../core/js/src/agents/owner-cohorts.js][coverageFor]] now cures the gap first. In the first ~100 days of d3-k75 and
+d3-k50 the count went from 6 and 5 to zero.
 
 ** Running
-- Rest of =sweep-f.sh=. =sweep-g2.sh= to g2/ repeats d3 with
-  [[file:../../../core/js/src/agents/k-anchor.js][K0 following K]] over 180 days (a180-*), and with no leak (l0-*). g/ holds
-  only a failed launch.
+- =sweep-h.sh= to h/ repeats the d3, a180, l0 and w cases with the fix.
 - WebEVM keeps every block and receipt, about 6 MB per simulated day at
   one tick. Node's default heap ends a run near day 700. A browser tab
   has the same growth. base.sh sets an 8 GB heap.
-- Superseded: b/, b-aborted/, b2/ exit runs, and c/ and d/ combined runs.
+- Superseded: b/, b-aborted/, b2/ exit runs, g/, c/ and d/ combined runs.

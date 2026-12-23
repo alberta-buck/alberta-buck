@@ -67,6 +67,16 @@ export function issueRoom({ enrolled, k, principal }) {
   return excess(enrolled * min(k, WAD) / WAD * UTILIZATION_BP / BP, principal);
 }
 
+/** Additional face to activate before drawing `amount`. After K falls the
+ *  active cover may no longer support existing principal, so the new cover
+ *  must make up that gap as well as support the draw and its premium. */
+export function coverageFor({ amount, principal, activated, k }) {
+  const spread = k - PREMIUM_WAD;
+  if (spread <= 0n) return null;
+  const short = excess(principal + amount, activated * k / WAD);
+  return short ? short * WAD * 1002n / (spread * 1000n) + 1n : 0n;
+}
+
 export class OwnerCohorts {
   constructor(settings) {
     this.settings = settings;
@@ -219,18 +229,21 @@ export class OwnerCohorts {
     await this.refresh(world, c);
   }
 
-  async issue(world, c, market, wanted) {
+  async issue(world, c, market, wanted, refinance) {
     const ops = world.netCreditOps, owner = { address: c.address };
     const free = await ops.quoteIssue(c.id, 0n);
     let amount = min(wanted, market.q.reserve_buck * DEPTH_BP / BP), coverage = 0n;
     if (amount > free.maxSpendable) {
-      const available = excess(min(c.enrolled, c.face), c.activated), spread = market.k - PREMIUM_WAD;
-      if (spread <= 0n) return false;
-      coverage = min(available, (amount - free.maxSpendable) * WAD * 1002n / (spread * 1000n) + 1n);
+      const available = excess(min(c.enrolled, c.face), c.activated);
+      const needed = coverageFor({ amount, principal: c.principal, activated: c.activated, k: market.k });
+      if (needed === null) return false;
+      coverage = min(available, needed);
     }
     const quote = coverage ? await ops.quoteIssue(c.id, coverage) : free;
     amount = min(amount, quote.maxSpendable);
     if (amount < MIN_LOT) { c.status = "no-room"; return false; }
+    // Restoring cover costs a premium once and reopens the whole refinancing.
+    if (quote.premium * 20n > refinance) { c.status = "premium"; return false; }
     if (quote.reserveShortfall) {
       // The gate wants BUCK in hand before the draw. Pay for it from savings.
       c.needGate = quote.reserveRequired * 102n / 100n;
@@ -303,7 +316,7 @@ export class OwnerCohorts {
     }
     c.status = !speed ? "price" : refinance < MIN_LOT ? "no-room" : "waiting";
     const wanted = max(refinance * speed / PPM, min(refinance, MIN_LOT));
-    return speed && refinance >= MIN_LOT ? this.issue(world, c, market, wanted) : false;
+    return speed && refinance >= MIN_LOT ? this.issue(world, c, market, wanted, refinance) : false;
   }
 
   async act(world, day) {

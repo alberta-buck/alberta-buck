@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { issueRoom, issueSpeed, ownerCohortSettings, retireSpeed, thresholds } from "../src/agents/owner-cohorts.js";
+import { coverageFor, issueRoom, issueSpeed, ownerCohortSettings, retireSpeed, thresholds } from "../src/agents/owner-cohorts.js";
 import { OperatingUsdcFlows } from "../src/agents/operating-usdc.js";
 import { nextAnchor } from "../src/agents/k-anchor.js";
 import { sleeveCredit } from "../src/agents/sleeve-parity.js";
@@ -91,4 +91,15 @@ test("sleeve credit falls to zero over the first percent of discount", () => {
 test("the resting K moves a fixed share of the way toward the working K", () => {
   assert.equal(nextAnchor(WAD * 3n / 4n, WAD / 2n, 100), WAD * 3n / 4n - WAD / 400n);
   assert.equal(nextAnchor(WAD / 2n, WAD / 2n, 100), WAD / 2n);
+});
+
+test("new cover restores support for existing debt after K falls", () => {
+  const full = { principal: 750_000n, activated: 1_000_000n };
+  const limit = (k, coverage) => (full.activated + coverage) * k / WAD;
+  const later = WAD * 55n / 100n;
+  const coverage = coverageFor({ amount: 50_000n, ...full, k: later });
+  // Supports the old debt, the draw and a 2.5% premium on the added cover.
+  assert.ok(limit(later, coverage) >= full.principal + 50_000n + coverage * 25n / 1000n);
+  assert.equal(coverageFor({ amount: 50_000n, ...full, k: WAD * 9n / 10n }), 0n);
+  assert.equal(coverageFor({ amount: 1n, ...full, k: WAD / 50n }), null);
 });
