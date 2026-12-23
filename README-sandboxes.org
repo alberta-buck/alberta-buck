@@ -133,16 +133,17 @@ chart also shows the planned TOKEN value in BUCK and which sizing limits
 reduced the plan. If available cash further reduced a buy at execution,
 the cash budget shown covers both its swap and its liquidity pairing.
 
-To serve the same build on the LAN, bind to the host's specific LAN address
-or bind to all IPv4 interfaces with =0.0.0.0=.
+The local Savings server listens on all IPv4 interfaces by default.
+Use it on a trusted network. To restrict access to this machine,
+run =make nix-sandbox-local SANDBOX_LOCAL_HOST=127.0.0.1=. To use a
+different port on the LAN, run
 
 #+begin_src sh
 make nix-sandbox-local SANDBOX_LOCAL_HOST=0.0.0.0 SANDBOX_LOCAL_PORT=8985
 #+end_src
 
 Open =http://<host-LAN-IP>:8985/?tab=savings&sim=local= from the other
-machine. =SANDBOX_LOCAL_HOST= inherits =SANDBOX_HOST=, which defaults to
-=127.0.0.1=.
+machine. The separate =sandbox= target still defaults to loopback.
 
 The browser starts with a =Custom household= alongside the automated
 debtors, savers, and investors configured in =World settings=. Its

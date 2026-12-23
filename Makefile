@@ -1024,6 +1024,8 @@ compare-null: sim-build core-build-py
 #   make nix-dashboard-compare-check       # the Compare tab, against a running dashboard with a comparison
 # Live sessions (New live session on the page) run inside the dashboard, one EVM each.
 DASHBOARD_PORT ?= 8890
+DASHBOARD_IFCE ?= 127.0.0.1
+
 .PHONY: dashboard dashboard-lan run-import dashboard-test dashboard-live-check dashboard-compare-check
 dashboard:
 	python -m alberta_buck.sim.dashboard --port $(DASHBOARD_PORT)
@@ -1031,8 +1033,9 @@ dashboard:
 # steer a session (the server also refuses live sessions off loopback). No authentication or TLS:
 # a trusted LAN only, never a forwarded port. For live control, tunnel to `dashboard` instead
 # (ssh -L 8890:127.0.0.1:8890 host).
+dashboard-lan: DASHBOARD_IFCE=0.0.0.0
 dashboard-lan:
-	python -m alberta_buck.sim.dashboard --host 0.0.0.0 --port $(DASHBOARD_PORT) --no-live
+	python -m alberta_buck.sim.dashboard --host $(DASHBOARD_IFCE) --port $(DASHBOARD_PORT) --no-live
 run-import:
 	python -m alberta_buck.sim.runrecord import $(VECTORS)
 dashboard-test:
@@ -1040,11 +1043,11 @@ dashboard-test:
 	cd core/js && node --test test/dashboard-series.test.js test/dashboard-compare.test.js
 dashboard-live-check:
 	mkdir -p build/test
-	cd core/js && node dashboard/bin/live-check.mjs http://127.0.0.1:$(DASHBOARD_PORT)/ ../../build/test/dashboard-live.png
+	cd core/js && node dashboard/bin/live-check.mjs http://$(DASHBOARD_IFCE):$(DASHBOARD_PORT)/ ../../build/test/dashboard-live.png
 # The Compare tab in Chromium, against a dashboard whose runs hold a comparison (make compare).
 dashboard-compare-check:
 	mkdir -p build/test
-	cd core/js && node dashboard/bin/compare-check.mjs http://127.0.0.1:$(DASHBOARD_PORT)/ ../../build/test/dashboard-compare.png
+	cd core/js && node dashboard/bin/compare-check.mjs http://$(DASHBOARD_IFCE):$(DASHBOARD_PORT)/ ../../build/test/dashboard-compare.png
 
 # Real-EVM basket research, separate from the household acceptance campaign.
 # Prepare artifacts once with sim-build and core-build-py. Re-running a study
@@ -1164,8 +1167,9 @@ basket-study-links:
 	  'http://127.0.0.1:$(DASHBOARD_PORT)/?tab=compare&comparison=stock-5y-discount-datasim-stock' \
 	  'http://127.0.0.1:$(DASHBOARD_PORT)/?tab=compare&comparison=stock-5y-combined-datasim-stock'
 
+
 basket-study-dashboard:
-	python -m alberta_buck.sim.dashboard --host 127.0.0.1 --port $(DASHBOARD_PORT) --runs "$(BASKET_RUNS)" --no-live
+	python -m alberta_buck.sim.dashboard --host $(DASHBOARD_IFCE) --port $(DASHBOARD_PORT) --runs "$(BASKET_RUNS)" --no-live
 
 basket-study-sync: basket-study-kind
 	@test -n "$(filter $(BASKET_STUDY),stock aged)" || { echo 'basket-study-sync pulls stock studies' >&2; exit 2; }
@@ -2248,10 +2252,10 @@ sandbox:	sandbox-build
 	python3 -m http.server -d $(SANDBOX_DIST) --bind "$(SANDBOX_HOST)" $(SANDBOX_PORT)
 
 # The sandbox with the Savings tab's world in the tab (no sim server: a Web Worker on webevm), built
-# and served on loopback by default. Open /?tab=savings&sim=local in the browser.
+# and served on all IPv4 interfaces by default. Use loopback for a private preview.
 #   make nix-sandbox-local
-#   make nix-sandbox-local SANDBOX_LOCAL_HOST=0.0.0.0 SANDBOX_LOCAL_PORT=9000
-SANDBOX_LOCAL_HOST ?= $(SANDBOX_HOST)
+#   make nix-sandbox-local SANDBOX_LOCAL_HOST=127.0.0.1 SANDBOX_LOCAL_PORT=9000
+SANDBOX_LOCAL_HOST ?= 0.0.0.0
 SANDBOX_LOCAL_PORT ?= 8988
 .PHONY: sandbox-local
 sandbox-local:	sandbox-build
