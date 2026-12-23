@@ -82,7 +82,7 @@ mark appear below the owner. Select a row for exact amounts.
 The local buck-savings-day-370.json predates the two ownership exports.
 Its first 274 closes agree with the day-273 export on supply, K and BVIB.
 Use the [[file:task-008.org][008 command]] with OWNER=0, PROJECTS=0, TICKS=4, CLOSES=371.
-The replay used the new receipt reader and writes to
+The replay uses the new receipt reader and writes to
 build/sim/circ-010/receipts/day370.jsonl. Its first 41 closes matched
 supply, K, BVIB, lien and equity. At opening the deployer had five
 receipts for 49,924,833.763352 shares (99.995622%). Jubilee held the
@@ -312,7 +312,7 @@ Check that a buyer's debit funds every seller's credit.
    unused credit, free USDC, desk turnover left and binding refusal.
    Reconcile gross flows to supply changes and distinguish a trade
    from a retirement. Replay days 67, 150–155, 210–216 and 273.
-2. Compare a recurring, funded property-owner cash flow with the
+2. Follow [[file:task-011.org][011]] to compare a recurring, funded property-owner cash flow with the
    one-time reserve using identical aggregate resources. Separate
    planned releases from discount bids. Split the passive LP from the
    price setter as in [[file:task-008.org][008]] before adding public-sector behaviour.

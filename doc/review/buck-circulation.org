@@ -19,11 +19,12 @@ Compare both openings before interpreting equilibrium K.
 - [-] [[file:buck-curculation/task-008.org][008 · Who buys discounted BUCK after the mature opening?]]
 - [-] [[file:buck-curculation/task-009.org][009 · Owner labour, savings and reappraisal]]
 - [-] [[file:buck-curculation/task-010.org][010 · BUCK supply, custody and responses to K]]
+- [ ] [[file:buck-curculation/task-011.org][011 · Active wealth issuers, funded exits and public liquidity]]
 
 The [[file:buck-curculation/task-010.org][day-370 follow-up]] separates outstanding debt, BUCK custody and
 basket receipt ownership. Check the parity limit from day 255 and
-USDC payroll arrears from day 319. Attribute gross flows and compare
-the sleeve with a matched control before changing K. Keep the 009 project
+USDC payroll arrears from day 319. Test staggered, funded property
+sales in 011 before changing K. Keep the 009 project
 calculator separate from executed cash flows until insured renewal
 and both household ledgers reconcile. In 004,
 match the Python opening and isolate the price divergence between

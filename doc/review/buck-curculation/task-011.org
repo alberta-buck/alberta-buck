@@ -1,0 +1,127 @@
+#+title: 011 · Active issuers and asset sales in an established economy
+[[file:../buck-circulation.org][Circulation index]] · [[file:task-010.org][Day-370 evidence]] · [[file:task-008.org][Existing owner and projects experiments]]
+
+* TODO Test the issuer response before tuning K
+Hypothesis: when much of the liability belongs to owners who may need
+clear title, discounts bring forward purchases to retire credit. Premiums
+attract eligible borrowers with uses for the proceeds. This should reduce
+time away from parity and at the K floor. A K floor is still possible
+if acquisition costs, cash constraints or new sales overwhelm these bids.
+
+** How much principal can respond?
+At day 370 the opening property loan plus all detailed household debt
+was 15.312M, only 20.72% of 73.907M BUCK. Even making every one of
+SimLP's 18M economically responsive would take that to 45.07%. The
+basket still owes 54.93%. A passive depositor with a basket receipt
+has a claim on equity. Giving that receipt to an active household
+does not move the basket's BuckCredit liability to the household.
+
+Run the following changes in order. Hold K policy, basket contracts,
+tape, seed, ticks, population and project settings fixed within each
+comparison. In A and B also preserve opening principal and trading
+depth. Log every remaining mismatch. C changes the capital structure
+and needs its own passive comparison.
+
+** A · Activate the existing property loan first
+- [ ] Start in [[file:../../../core/js/src/agents/operating-opening.js][operating-opening.js]] and [[file:../../../core/js/src/agents/operating-owner.js][operating-owner.js]]. Keep the
+  existing single facility as the control. Simulate a credit union
+  servicing a schedule of borrowers. Use a small number of real
+  owner proxies and distinct insured facilities for cohorts that
+  must release title independently. Create them at opening. An
+  activated [[file:../../../src/BuckCredit.sol][credit NFT]] cannot be handed to a new owner mid-run.
+  A single pooled facility can test bids first, but reducing 10% of
+  it does not prove that a particular property was released.
+- [ ] Split face, principal, financed premiums, the temporary premium
+  advance, settled proceeds and prior obligations. Return the advance.
+  Allocate rounding remainders once. Reconcile each facility to its
+  receipts, then aggregate against the passive opening. Preserve the
+  same purchases by operating wallets. Do not issue a second 14.489M.
+- [ ] Assign a known horizon and a paid-up reserve to each cohort.
+  Include long holders, sellers with an approaching closing date
+  and ongoing borrowers receiving rents or operating income. Stagger
+  sales independently of the realized price path. Fund each receipt
+  with an explicit payer debit, including external buyers with a
+  finite USDC budget. Subtract prior liens, insurance, expenses and
+  a cash floor. Do not recycle mortgage proceeds already paid out.
+- [ ] Compare no exits, scheduled exits alone, then the same exits
+  with optional early bids. At an eligible sale use existing BUCK
+  first. Buy shortfalls against executable net quotes capped by
+  uncommitted cash, depth and remaining debt. Track blocked sales.
+  Require confirmed principal reduction, deactivation and release
+  before reporting clear title. Disburse only residual proceeds.
+  [[file:../../../core/js/src/agents/credit-household.js][exitStep]] has the settlement sequence. [[file:../../../core/js/src/agents/household-calendar.js][scheduleSale]] credits
+  insured face as external income. Replace that assumption with
+  funded sale consideration for the new cohorts.
+- [ ] Make early bids sensitive to savings after fees, impact,
+  returned premium, expected relief forgone while waiting, lost
+  redraw capacity at low K and the value of releasing the asset.
+  Keep the existing 2% rule as a comparator. A willingness to buy
+  does not supply USDC. Do not assume every borrower wants to retire
+  a long-dated obligation just because spot is below parity.
+- [ ] In a separate arm allow new insured owners to issue when a
+  quoted sale pays down external debt or funds a real project on
+  favourable terms. Carry forward the new principal, insurance and
+  use of proceeds. Avoid automatic same-day round trips. Compare
+  against the identical schedule with premium issuance disabled.
+
+** B · Separate public liquidity provision from the price setter
+- [ ] In [[file:../../../core/js/src/scenarios/eqworld.js][eqworld.js]], keep the synthetic TOKEN/USDC price setter in
+  its own account. Create a distinct public LP with the existing
+  18M principal, funded matching inventory, positions and 3M starting
+  buffer. Preserve the opening premium bridge and both legs of every
+  pool. Verify active ticks, liquidity, quotes, K, supply and actors'
+  cash in a passive replay. Block transfers from synthetic inventory.
+- [ ] Give the public issuer a budget with LP fees, funded user fees
+  or taxes, costs, reserve requirements and a debt schedule. Debit
+  payers. Compare passive provision, scheduled reductions and earlier
+  discount purchases with the same revenue. Distinguish fees from
+  returned capital. Track if reducing debt requires withdrawing depth.
+  A public project needs its own asset and vendor payments. The LP
+  cannot also spend the same BUCK on construction.
+
+** C · Test majority wealth issuance without double counting
+- [ ] First give the opening basket investors explicit horizons and
+  beneficiaries. Transfer whole receipts or stage smaller deposits
+  at bootstrap. Verify the actual beneficiaries in the new pane.
+  Compare passive holding with staggered exits and reinvestment.
+  Account separately for basket debt retired on withdrawal, BUCK
+  distributed and what the recipient does with it. A withdrawal
+  can create sell pressure.
+- [ ] Build a separate opening allocation study. Move part of the
+  initial TOKEN inventory and matching BUCK-side financing out of
+  the basket's seed. Have insured wealth owners issue against their
+  own collateral and sell the proceeds to an independently funded
+  liquidity provider. That provider commits real consideration and
+  pairs purchased BUCK with the reallocated TOKEN inventory. Keep
+  total collateral, capital sources, premium funding and resulting
+  ownership explicit. Allow the smaller basket to draw only through
+  its normal wheel. Measure realized exposure, fees and pool depth.
+  Reject a match that requires dummy cash or double pledging assets.
+- [ ] Target 25%, 50% and 75% of outstanding principal with owners
+  capable of a funded exit as experimental contrasts. Report actual
+  fractions, including separate private, public and basket shares.
+  At the day-370 total, the gap to 50% is 3.642M even including the
+  entire public LP, or 21.642M counting only households and the
+  opening property owner. Recompute against each new opening. If
+  matching liquidity and supply is infeasible, report the differences
+  and compare active versus passive at each feasible allocation.
+
+** Evidence and handoff
+1. Implement a deterministic cash and decision ledger with shared
+   Python and JS fixtures first. Cover insufficient cash, missed
+   settlement, stale price, delayed confirmation, partial fills,
+   refund, relief, and a fall in K that prevents redrawing. Reuse
+   existing household execution. Use actual EVM receipts to settle.
+2. Test days 0–370 on seed 41404 at four ticks/day. Compare staggered
+   exits to the same scheduled sales without advance purchases.
+   Control the aggregate budget and vary the fraction allowed to bid.
+   Separate purchases from wallet reductions, interest saved, BUCK
+   retired, renewed issue, net market flow and unreleased properties.
+3. Chart time-weighted BVIB error, time outside ±2%, first day and
+   days at K minimum, liquidity, spread, cash depletion, payroll
+   arrears and basket coverage. Check before and after the first
+   missed payroll. A short recovery purchased by consuming the entire
+   reserve does not demonstrate a sustainable equilibrium.
+4. Repeat under zero growth and fresh seeds. Include a premium episode
+   and an adverse commodity path. Require bid and settlement parity
+   in both engines before promoting an arm to [[file:task-006.org][five-year trials]].
