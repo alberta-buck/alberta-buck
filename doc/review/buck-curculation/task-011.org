@@ -79,6 +79,47 @@ and needs its own passive comparison.
   A public project needs its own asset and vendor payments. The LP
   cannot also spend the same BUCK on construction.
 
+*** Public treasury choices at a discount
+The jurisdiction may own a basket investment, owe BUCK against insured
+assets, or both. Keep separate ledgers even when governance controls
+both. The existing deployer holds the five TOKEN receipts and does
+not owe the basket's lien. SimLP's debt is a different obligation.
+
+- [ ] First compare the same dated BUCK obligation paid at closing
+  versus reserved early. Use tax or service revenue already collected
+  from payers, after the operating floor. Buy in capped steps only
+  when executable net cost beats the appropriate alternative after
+  slippage, fees, forgone relief, refund, liquidity and redraw costs.
+  Use purchased BUCK against the issuer's own principal and confirm
+  the burn. If next month's payroll is payable in BUCK, pre-funding
+  it buys now but pays BUCK back into circulation later. Track those
+  balances separately from retirement. Holding idle BUCK incurs
+  demurrage. Relief depends on an actual eligible claim.
+- [ ] At day-370 BVIB 1.05405, 100,000 BUCK marks at about 94,872
+  reference baskets. The 5,128-basket difference is relative to a
+  parity benchmark. It is not a guaranteed saving versus waiting.
+  Use net USDC quotes for the actual size and the fresh commodity
+  reference. Score the realized cost against the matched sale-date
+  control. A deeper discount or another year's relief may favour
+  waiting. A fixed USDC bill does not become cheaper merely because
+  BUCK is discounted.
+- [ ] Separately test a time-limited public liquidity commitment.
+  Scale out as private depth replaces it and the standard payroll
+  and mortgage trades still clear within the chosen impact limits.
+  Compare selling existing receipts to funded private owners with
+  phased on-chain withdrawals. A receipt transfer preserves pool
+  depth but needs a willing buyer. A cash redemption can draw new
+  basket credit via fundExit or unwind LP positions. Measure net
+  supply, net market buys, lost depth, actual treasury proceeds and
+  remaining exposure after every step. See [[file:../../../src/basket/BasketExitFacet.sol][exit accounting]].
+  Where practical, also quote an in-kind exit followed by converting
+  the released TOKEN into discounted BUCK. Compare final net BUCK
+  and assets at common prices. Do not count foregone equity as income.
+- [ ] A holder with no BUCK obligation only gains from an unhedged
+  parity trade if later spending power or exit proceeds beat the
+  alternative after costs. Do not issue BUCK against another asset
+  just to buy the same BUCK back.
+
 ** C · Test majority wealth issuance without double counting
 - [ ] First give the opening basket investors explicit horizons and
   beneficiaries. Transfer whole receipts or stage smaller deposits

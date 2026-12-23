@@ -78,6 +78,33 @@ mark appear below the owner. Select a row for exact amounts.
   Share and BUCK quantities are raw integer strings. Counts are integers.
   Old downloads cannot recover all the owners from equity or NFT counts.
 
+** DONE Vary the opening deposit independently of other market seeds
+World settings → Opening basket deposit (BUCK) → New world. Enter a
+positive whole number. Default 50,000,000. This varies the total
+reference value of the five weighted TOKEN deposits for ordinary and
+accumulation worlds. The two fixed-unit treatments and their variants
+retain their separate SimLP subscription. Existing explicit bootstrap
+vectors still specify individual TOKEN amounts. See [[file:../../../core/js/src/scenarios/eqworld.js][world setup]].
+
+Short check, same control as below, days 0–14, four ticks per day.
+Use CLOSES=15 and append =--basket-opening-buck 5000000= or
+=--basket-opening-buck 1000000= to the 008 command. Daily closes
+follow work and trades. Quantities in M are millions of BUCK.
+
+| Opening target | Day 0 supply M | Day 0 basket lien M | Day 0 BUCK in TOKEN pools M | Day 14 opening stake | Mean abs BVIB error |
+|----------------+----------------+---------------------+-----------------------------+----------------------+---------------------|
+|            50M |         82.124 |              49.636 |                      54.629 |               99.30% |              0.162% |
+|             5M |         37.488 |               4.999 |                       9.984 |               94.39% |              0.340% |
+|             1M |         33.488 |               0.999 |                       5.987 |               80.70% |              0.640% |
+
+SimLP principal stays 18M. The BUCK/USDC position and the five
+TOKEN/USDC reference pools start at the same depth. The basket
+adds less liquidity to the TOKEN/BUCK pairs and draws less credit.
+This changes the amount of BUCK outstanding as well as its ownership
+mix. The short sample measures opening behaviour only. Directly quote
+a fixed trade size on each route before attributing the price error
+to slippage. See [[file:task-011.org][011]] for the public issuer comparison.
+
 ** ACTIVE Day 370, four ticks and the same control
 The local buck-savings-day-370.json predates the two ownership exports.
 Its first 274 closes agree with the day-273 export on supply, K and BVIB.
