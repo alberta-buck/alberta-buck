@@ -894,6 +894,7 @@ export function mountSavings(ctx) {
       delete S.sets["machine.accumulation_enabled"];
       delete S.sets["machine.protected_core"];
       delete S.sets["machine.sleeve_warmup_days"];
+      delete S.sets["machine.k_leak_days"];
       delete S.sets["scenario.citizens_per_household"];
       delete S.sets["scenario.citizen_arrival_rate"];
       delete S.sets["scenario.operating_capital_usd"];
@@ -1175,6 +1176,7 @@ export function mountSavings(ctx) {
       }
     }
     if (S.local && !kIn.reportValidity()) return;
+    if (S.local) sets["machine.k_leak_days"] = 0;
     if (S.local && !chooseProtected()) {
       if (!openingBasket.reportValidity() || !publicReserve.reportValidity()) return;
       sets["scenario.opening_depositor_usdc"] = publicReserve.valueAsNumber;

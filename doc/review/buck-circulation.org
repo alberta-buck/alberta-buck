@@ -21,15 +21,10 @@ Compare both openings before interpreting equilibrium K.
 - [-] [[file:buck-circulation/task-010.org][010 · BUCK supply, custody and responses to K]]
 - [-] [[file:buck-circulation/task-011.org][011 · Active wealth issuers, funded exits and public liquidity]]
 - [-] [[file:buck-circulation/task-012.org][012 · Hand the opening over to active issuers and savers]]
+- [ ] [[file:buck-circulation/task-013.org][013 · Local lending that returns repaid principal]]
 
-The [[file:buck-circulation/task-010.org][day-370 follow-up]] separates outstanding debt, BUCK custody and
-basket receipt ownership. Check the parity limit from day 255 and
-USDC payroll arrears from day 319. Test staggered, funded property
-sales in 011 before changing K. Keep the 009 project
-calculator separate from executed cash flows until insured renewal
-and both household ledgers reconcile. In 004,
-match the Python opening and isolate the price divergence between
-engines. See [[file:buck-circulation/task-007-results.org][007 measurements]].
+Start with [[file:buck-circulation/task-012.org][012]] for current findings, decisions and next steps. Open an
+older task only when 012 or 013 refers to it.
 
 * After qualification
 - [ ] [[file:buck-circulation/task-006.org][006 · Pinned five-year campaigns and dashboard comparison]]

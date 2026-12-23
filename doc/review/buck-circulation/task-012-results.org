@@ -1,0 +1,116 @@
+#+title: 012 · Handover measurements
+[[file:task-012.org][Findings and approach]] · [[file:../buck-circulation.org][Circulation index]]
+
+Evidence for 012, oldest first. Later sections correct earlier ones. All
+runs use WebEVM. Unless stated: seed 41404, history tape, one tick a day,
+16,000 opening citizens growing by 8,000 a year, 10% of wages in BUCK.
+Error is the mean absolute distance of the basket's cost in BUCK (BVIB)
+from one. Above one means BUCK is cheap. Compare runs with
+=python3 scripts/summarize-circulation-handover.py FILES= from the root.
+Records are in build/sim/circ-012/, one directory per sweep.
+
+* Sweeps
+| Sweep | Question                                        | Status          |
+|-------+-------------------------------------------------+-----------------|
+| a     | Deposit size, growth, spent savings, K0         | stopped ~d200   |
+| b2    | Each new actor alone and together               | stopped ~d250   |
+| c, d  | The same without accumulation or pair trading   | stopped ~d550   |
+| e     | Wages first, savings spent, lender spends income | stopped ~d650   |
+| f, g2 | Does K converge, other tapes, K0 drain           | 730 closes      |
+| h     | f and g2 cases with the owner cover fix         | running         |
+| r     | Recommended setup                               | running         |
+
+b, b-aborted and g hold failed launches. Commit ef86a770 fixes the cover
+bug that affects K in e, f and g2.
+
+* Measurements
+** Sweeps A to D, one tape and one seed
+- Accumulation adds to a discount but is not its main cause. Deposit
+  50M, all savings spent, day 120: BVIB 1.021 with it, 0.997 without.
+  Deposit 15M, half of savings spent, day ~257-291: 1.039 with it, 1.029
+  without, 1.020 without sleeve or pair trading. All three controls
+  drift to K 0.31-0.38. The first pair alone misled an earlier note.
+- The parity credit rule for the sleeve made no visible difference
+  (p-control against acc-control, day ~257: mean error 1.91% and 1.90%).
+- Interim, day 239-303: all 14 runs with owners, exit and basket saving
+  had mean error 0.55-0.70%. Twelve of them were never 2% from parity.
+  Exit alone made BUCK dear (K 0.75) and owners alone left it cheap
+  (K 0.35). SimLP's buybacks are temporary demand that ends near day
+  370, so judge equilibrium only on days 400-729.
+- Without accumulation BUCK tends to be slightly dear (5M deposit,
+  day 150: BVIB 0.979, K 0.591). There is room for active issuers.
+- Owner cohorts alone did not offset accumulation (15M, day 240: BVIB
+  1.031, K 0.300). They stopped issuing and repaid 2.1M.
+- Saved wages left idle turn operating wallets into net BUCK sellers.
+  At 5M with growth, day 190: BVIB 1.044 idle, 1.003 when all are spent.
+
+- Days 370 on, after the buybacks end: controls with half of savings
+  spent had mean error 2.3% (no accumulation) and 4.9% (accumulation, K
+  at its 0.10 floor). Combined runs without accumulation and with growth
+  had 0.8-1.2%. Zero growth had 2.2%.
+- Those combined results are not a sound equilibrium. By day ~534 firms
+  owed 2.9M BUCK of wages in m-all-i100 while holding 38.8M USDC. The
+  conversion floor protected 75% of opening cash even from wages due.
+- Money leaves the wage circuit. In m-all-g0 firms' USDC fell from 38.8M
+  to zero by day ~370, unpaid USDC wages reached 258M and K fell to 0.35.
+- m-control-i100 (all savings spent, no new actors) stayed within 0.56%
+  after day 370 with no arrears. Circulation of wages matters at least
+  as much as who issues. It still rests on the opening funders.
+
+** Sweep E, closed wage circuit, days 370 to about 610-720
+=sweep-e.sh=, stopped at the memory limit's approach. All runs use the
+history tape and one seed. w = owners, exit and basket saving together.
+"Kept" is the opening depositor's remaining share of the basket.
+
+| Run                       | Mean error | K range   | End K | SimLP debt | Kept | Unpaid wages |
+|---------------------------+------------+-----------+-------+------------+------+--------------|
+| control, zero growth      |      3.06% | 0.10-0.36 |  0.10 | 38%        | 74%  | 0            |
+| control, growth           |      0.68% | 0.64-0.70 |  0.64 | 30%        | 64%  | 0            |
+| w, zero growth            |      0.51% | 0.51-0.54 |  0.54 | 0          | 16%  | 0            |
+| w, growth                 |      0.40% | 0.56-0.57 |  0.57 | 0          | 13%  | 0            |
+| w, accumulation on        |      0.33% | 0.54-0.55 |  0.55 | 0          | 14%  | 0            |
+| w, 5M deposit             |      0.41% | 0.55-0.57 |  0.57 | 0          | 5%   | 0            |
+| w, 180-day exit           |      0.44% | 0.54-0.56 |  0.57 | 0          | 13%  | 0            |
+| w, K0 0.35                |      0.69% | 0.44-0.47 |  0.47 | 0          | 13%  | 0            |
+| w, K0 0.75                |      0.35% | 0.80-0.81 |  0.80 | 0          | 13%  | 0            |
+| w, 25% adoption           |      0.47% | 0.57-0.59 |  0.59 | 0          | 7%   | 1.78M BUCK   |
+| w, adoption 10% to 2%     |      0.89% | 0.42-0.50 |  0.42 | 0          | 21%  | 0            |
+
+Limits
+- K did not converge. It ends near its starting value because owners have
+  about 23M BUCK of unused room. K is not limiting anyone.
+- Owners' acceptable prices are centred on parity. That assumption helps
+  hold parity. Do not cite these runs as proof of an equilibrium K.
+- With zero growth firms' USDC still falls, from 38.8M to 3.7M by day
+  696. SimLP also ends with 8.3M USDC of citizens' money unspent.
+
+** Sweeps F and G2, 730 closes, days 370-729
+Owners accept prices 3% lower, so K has to limit issuance. Principal and
+unused room are owners' totals at day 729 in M BUCK. *K results here are
+provisional.* A bug in the owner agent, below, blocked some issuance.
+
+| Run                     | Starting K | End K | Mean error | Principal | Room |
+|-------------------------+------------+-------+------------+-----------+------|
+| d3-k35                  |       0.35 | 0.361 |      0.37% |      32.8 |  4.6 |
+| d3-k50                  |       0.50 | 0.393 |      0.61% |      33.2 |  2.5 |
+| d3-k75                  |       0.75 | 0.559 |      1.11% |      32.4 | 13.2 |
+| a180-k75, K0 follows K  |       0.75 | 0.558 |      0.49% |      31.3 | 14.2 |
+| l0-k75, no leak         |       0.75 | 0.547 |      0.40% |      31.7 | 12.9 |
+| d3-g0, zero growth      |       0.50 | 0.304 |      1.02% |      22.9 |  5.7 |
+
+- K0 following K, or no leak, removed the standing discount after a high
+  start. Neither brought K down to the level of the lower starts.
+- w-* on the revert, three-phase and sine tapes, seed 7, and four
+  ticks/day: 0.39-0.48% mean error, never 2% from parity, no arrears.
+- d3-g0 ended with firms' USDC at 1.3M and 11.5M of wages unpaid.
+
+** Owner cover bug, fixed in sweep H
+After K falls, active cover may not support existing principal. New cover
+was sized for the new draw only, so its quote was zero and the owner was
+reported as having no room. Cohort-days blocked while holding at least
+0.1M of both loans and room, of 3,650: 340 in d3-k35, 490 in d3-k50, 533
+in d3-k75, 849 in a180-k75, 963 in l0-k75. 77 in e/w over about 650 days.
+It withheld supply mostly where K had fallen, which props K up.
+[[file:../../../core/js/src/agents/owner-cohorts.js][coverageFor]] now cures the gap first. In the first ~100 days of d3-k75 and
+d3-k50 the count went from 6 and 5 to zero.
+

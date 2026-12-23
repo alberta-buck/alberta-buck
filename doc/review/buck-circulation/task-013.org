@@ -1,0 +1,24 @@
+#+title: 013 · Local lending that returns repaid principal
+[[file:../buck-circulation.org][Circulation index]] · Follows [[file:task-012.org][012]]
+
+* TODO Keep the economy solvent when growth stops
+Repaid principal currently leaves for an outside lender, and each
+property buyer's loan arrives from outside. In a zero-growth world firms
+run out of USDC in about two years. A local lender would lend repaid
+principal again to buyers and to owners who build.
+
+** Design
+- [ ] One lender wallet receives owners' repayments. Its USDC is visible.
+- [ ] Property buyers borrow from it first. Only the shortfall comes from
+  outside, booked separately.
+- [ ] Owners borrow what is left, at a set pace, to pay local firms for
+  building. The loan joins their conventional debt. Accepted collateral
+  rises by the amount spent and no more.
+- [ ] Reconcile lender cash, loans and firms' receipts on every close.
+
+** Test
+- [ ] Zero growth and growth, recommended setup, lending on and off.
+  Accept if firms' USDC stops falling, no wages are overdue and BVIB
+  error stays under 1% over days 370-729.
+- [ ] Watch supply. New loans can later refinance into BUCK, so more
+  lending should lower K. Report K beside total collateral.

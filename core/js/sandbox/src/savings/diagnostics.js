@@ -25,6 +25,7 @@ const SETTINGS_FIELDS = [
   "scenario.prices", "scenario.price_noise_pct", "scenario.sine_amplitude_pct",
   "scenario.usd_inflation_pct", "scenario.basket_opening_buck", "scenario.opening_depositor_usdc", "deploy.k0", "machine.rebalance_mode",
   "machine.protected_core", "machine.accumulation_enabled", "machine.sleeve_warmup_days",
+  "machine.k_leak_days", "machine.k_anchor_days", "machine.pair_trading", "machine.sleeve_parity",
   "machine.lending_enabled", "agents.BasketWheelAgent.chain",
   ...POPULATION_FIELDS.map((key) => `agents.HouseholdPopulationAgent.${key}`),
 ];

@@ -22,6 +22,8 @@ export const establishedOperatingSettings = {
   "scenario.operating_portfolio_days": 30,
   "scenario.operating_trade_diagnostics": true,
   "scenario.senior_liens": true,
+  // K floats under its PID. The contract default pulls it back over a year.
+  "machine.k_leak_days": 0,
   "agents.HouseholdPopulationAgent.debtor_rate": 0,
   "agents.HouseholdPopulationAgent.saver_rate": 0,
   "agents.HouseholdPopulationAgent.investor_rate": 0,

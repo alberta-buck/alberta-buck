@@ -73,7 +73,7 @@ if (args.help) {
   console.log(`${passThrough.map((key) => "--" + key).join(", ")}: whole numbers, see owner-cohorts.js and bootstrap-exit.js.`);
   console.log("--no-pair-trading with --maintenance-only leaves parity sizing only. --sleeve-parity cuts sleeve credit as BUCK gets cheap.");
   console.log("--wages-first lets firms use protected cash for BUCK bills due this pay period.");
-  console.log("--k-anchor-days N moves resting K toward working K by 1/N a day. --k-leak-days N sets the integrator leak, 0 for none.");
+  console.log("--k-anchor-days N moves resting K toward working K by 1/N a day. --k-leak-days N sets the pull back to resting K, default 0 for none. The contract default is 365.");
   console.log("--seed <integer>. --prices history|revert|three-phase|sine.");
   console.log("--days <closes> counts from day 0. Default is 31.");
   console.log("--citizens-per-household <integer> accepts 1–100,000. Default is 10.");
@@ -177,6 +177,8 @@ async function run() {
     "scenario.basket_opening_buck": integerOption("basket-opening-buck", DEFAULT_BASKET_OPENING_BUCK),
     "machine.accumulation_enabled": !args["maintenance-only"],
     "machine.protected_core": false,
+    // K floats under its PID by default, with no pull back to its starting value.
+    "machine.k_leak_days": 0,
     ...Object.fromEntries(["k-anchor-days", "k-leak-days"].filter((key) => args[key] != null)
       .map((key) => [`machine.${key.replaceAll("-", "_")}`, integerOption(key, 0, 36500, 0)])),
     ...(args["wages-first"] && { "scenario.operating_wages_first": true }),
