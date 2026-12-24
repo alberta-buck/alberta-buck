@@ -7,7 +7,7 @@
 // from its own state.
 //
 // Messages in:  {type: "start", sets}        build the world (once; "reset" rebuilds it)
-//               {type: "op", id, op}          {op: pause|resume|step|pace|shock|price-regime|reset|stop, ...}
+//               {type: "op", id, op}          {op: pause|resume|step|pace|shock|price-regime|tune|reset|stop, ...}
 //               {type: "rpc", id, reqs}       a JSON-RPC batch
 // Messages out: {type: "state", state, detail}    building | live | done | failed
 //               {type: "frame", frame}             one day (and, on start, every day so far)
@@ -64,6 +64,10 @@ function apply({ op, ...args }) {
     if (host.done) return "The world has finished its price tape";
     try { host.world.changePriceRegime(args.sets); } catch (e) { return e.message; }
     postPriceTape();
+  }
+  else if (op === "tune") {
+    if (!host.world) return "The world is still building";
+    try { host.world.tune(args.sets); } catch (e) { return e.message; }
   }
   else if (op === "stop") host.done = true;
   else if (op === "reset") return "reset";

@@ -3,12 +3,13 @@
 import { lineChart } from "./chart.js";
 import { ownerLabourPanel } from "./owner-labour.js";
 import { openingDepositorPanel } from "./opening-depositor.js";
+import { steerLines, steerPanel } from "./steer.js";
 import { supplyChart } from "./supply-chart.js";
 import { addr, amount, download, fill, h, parseAmount, prefs } from "./dom.js";
 import { savingsDiagnostics } from "../savings/diagnostics.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
-import { circulationDefaults, communitySettings, establishedOperatingSettings, matureCapital, maturePopulation } from "../savings/community.js";
+import { carriedSettings, circulationDefaults, communitySettings, establishedOperatingSettings, growthSettings, matureCapital, maturePopulation } from "../savings/community.js";
 import { CUSTOM_BORROWER_FIELDS, DEFAULT_BASKET_OPENING_BUCK, DEFAULT_DEPOSITOR_USDC, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
 import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
@@ -431,6 +432,7 @@ export function mountSavings(ctx) {
     matureOpeningIn.checked = [true, "true"].includes(sets[matureOpeningKey]);
     for (const { key, initial, input } of balanceFields) input.value = sets[key] ?? initial;
     conversionRoute.value = sets[conversionRouteKey] ?? "direct";
+    S.carried = Object.fromEntries(Object.keys(carriedSettings).filter((key) => sets[key] !== undefined).map((key) => [key, sets[key]]));
     citizensIn.value = sets["scenario.citizens_per_household"] ?? 10;
     citizenArrivalsIn.value = sets["scenario.citizen_arrival_rate"] ?? "";
     capitalIn.value = sets["scenario.operating_capital_usd"] ?? "";
@@ -471,7 +473,10 @@ export function mountSavings(ctx) {
     h("div", { class: "row" }, priceField("Operating demand", demandSel), incomeSetting.field), adoptionSettings);
   const worldLink = h("code", { class: "wrap" });
   const newWorldHint = h("p", { class: "hint" });
-  const worldSettings = h("details", {});
+  const growthButton = h("button", { type: "button", hidden: true, onclick: () => {
+    if (confirm("Start the default growing economy? This replaces the current world and its opening settings.")) startWorld({ ...growthSettings });
+  } }, "Default growing economy");
+  const worldSettings = h("details", {}), moreConditions = h("details", {});
   fill(worldSettings, h("summary", {}, "World settings"),
     h("div", { class: "form" },
       h("label", { class: "field" }, h("span", { class: "field-label" }, "Sim server"),
@@ -479,17 +484,19 @@ export function mountSavings(ctx) {
           h("button", { type: "button", onclick: () => { prefs.set("savings:server", serverIn.value.trim()); connect(); } },
             "Connect"))),
       h("div", { class: "row" },
-        h("label", { class: "field" }, h("span", { class: "field-label" }, "Prices"), pricesSel),
+        h("label", { class: "field" }, h("span", { class: "field-label" }, "Prices"), pricesSel), kField,
         h("label", { class: "field" }, h("span", { class: "field-label" }, "Seed"), seedIn),
-        h("label", { class: "field" }, h("span", { class: "field-label" }, "Ticks / day"), ticksSel), rebalanceField,
-        accumulationField, kField, openingField, publicField), openingHint,
+        h("label", { class: "field" }, h("span", { class: "field-label" }, "Ticks / day"), ticksSel)),
       h("div", { class: "row" }, noiseField), sineFields, priceAction,
-      h("h3", { class: "grid-title" }, "Simulated households"),
-      communityField, communityHint,
-      h("div", { class: "row" }, ...householdFields),
-      borrowerField, customFields, operatingSettings,
+      fill(moreConditions, h("summary", {}, "More opening conditions"),
+        h("p", { class: "hint" }, "These set the world's first day. Use Steer the economy to change a running world."),
+        h("div", { class: "row" }, rebalanceField, accumulationField, openingField, publicField), openingHint,
+        h("h3", { class: "grid-title" }, "Simulated households"),
+        communityField, communityHint,
+        h("div", { class: "row" }, ...householdFields),
+        borrowerField, customFields, operatingSettings),
       h("div", { class: "row" },
-        h("button", { type: "button", class: "danger", onclick: () => newWorld() }, "New world")),
+        h("button", { type: "button", class: "danger", onclick: () => newWorld() }, "New world"), growthButton),
       newWorldHint, worldLink));
 
   const noServer = h("div", { class: "notice", hidden: true });
@@ -564,7 +571,7 @@ export function mountSavings(ctx) {
     householdScope,
     h("div", { class: "row" }, priceField("Simulated household", financesSelector),
       h("button", { type: "button", onclick: () => {
-        worldSettings.open = true;
+        worldSettings.open = moreConditions.open = true;
         borrowerSel.value = "custom";
         drawBorrowerSettings();
         customInputs.property.focus();
@@ -574,7 +581,7 @@ export function mountSavings(ctx) {
   const rebalancesBox = h("div", { class: "card", hidden: true });
   const operatingMode = h("p", { class: "hint" });
   const openingGuide = h("p", { class: "hint", hidden: true },
-    "To keep your settings and start with existing balances, open World settings, check ",
+    "To keep your settings and start with existing balances, open World settings and More opening conditions, check ",
     h("strong", {}, "Fund mature operating balances at opening"), " and select New world. This resets the run.");
   const operatingPopulation = h("p", { class: "hint" });
   const adoptionChart = lineChart({ title: "BUCK adoption and K", fmt: pct2, series: [
@@ -672,7 +679,8 @@ export function mountSavings(ctx) {
     buck: lineChart({ title: "BUCK", ref: 1, fmt: f3, series: [
       { label: "USD per BUCK (pool)", color: S1 }, { label: "the basket, in BUCK", color: S2 }],
       note: "K steers the basket's BUCK price to 1; the BUCK/USDC pool says what a BUCK fetches." }),
-    k: lineChart({ title: "K: credit per unit of insured value", fmt: f4, series: [{ label: "K", color: S3 }] }),
+    k: lineChart({ title: "K: credit per unit of insured value", fmt: f4, ref: 0.5, series: [{ label: "K", color: S3 }],
+      note: "The guide marks 0.5. Mortgages need a K near their share of the property's value to refinance fully." }),
     index: lineChart({ title: "The savings index", ref: 1, fmt: f4, series: [
       { label: "share mark", color: S1 }, { label: `its commodities, held from day ${HOLD_FROM_DAY}`, color: S4, dash: true }],
       note: "The basket share price in BUCK, before withdrawal costs, compared with holding its declared commodities." }),
@@ -734,6 +742,7 @@ export function mountSavings(ctx) {
   const commodityGrid = h("div", { class: "chart-grid small" });
   S.commodity = [];
 
+  const steer = steerPanel(steerWorld);
   // Where the world runs decides the intro: a sim server's economy, or this tab's (connect()).
   const intro = h("p", { class: "intro" });
   const describe = (local) => fill(intro, local
@@ -755,7 +764,7 @@ export function mountSavings(ctx) {
       "world of their own: ", h("a", { href: "https://sandbox.albertabuck.ca/" }, "sandbox.albertabuck.ca"), ".")
       : null,
     h("div", { class: "cols savings-cols" },
-      h("div", { class: "stack" }, worldCard, walletCard, householdCard),
+      h("div", { class: "stack" }, worldCard, steer.el, walletCard, householdCard),
       h("div", { class: "stack" },
         coreCard, forecastBox, rebalancesBox,
         h("div", { class: "chart-grid" }, charts.buck.el, charts.index.el, charts.wheel.el, charts.k.el),
@@ -801,12 +810,27 @@ export function mountSavings(ctx) {
     clearWallet();
     clearPriceViews();
     clearHouseholdBooks();
+    steer.clear();
     keepReceipts([]);
     S.commodity = [];
     commodityGrid.replaceChildren();
     S.lean = [];
     leanGrid.replaceChildren();
     draw();
+  }
+
+  /** Change the running world and keep the change for a later new world. */
+  async function steerWorld(sets) {
+    await S.link.op({ op: "tune", sets });
+    for (const [key, value] of Object.entries(sets)) {
+      if (key in carriedSettings) S.carried[key] = value;
+      if (key === adoptionEnd.key) setAdoption(value, value, 0);
+      if (key === "scenario.citizen_arrival_rate") citizenArrivalsIn.value = value;
+      const item = [...demandFields, ...balanceFields].find((field) => field.key === key);
+      if (item && key !== adoptionEnd.key) item.input.value = value;
+    }
+    drawReserveHint();
+    if (S.status?.paused) pollStatus();
   }
 
   function toggleRun() {
@@ -827,6 +851,7 @@ export function mountSavings(ctx) {
     clearWallet();
     clearPriceViews();
     clearHouseholdBooks();
+    steer.clear();
     S.commodity = [];
     commodityGrid.replaceChildren();
     S.lean = [];
@@ -842,7 +867,7 @@ export function mountSavings(ctx) {
     serverIn.value = S.local ? "" : S.base;
     S.sid = q.get("world") || prefs.get("savings:sid", "") || newSid();
     prefs.set("savings:sid", S.sid);
-    const defaults = S.local && !q.has("world") ? establishedOperatingSettings : {};
+    const defaults = S.local && !q.has("world") ? growthSettings : {};
     S.sets = { ...(worldSettings ?? jsonPref("savings:sets", null) ?? defaults) };
     if (S.local) S.sets["scenario.borrower"] ||= "custom";
     if (S.local && !worldSettings) {
@@ -859,7 +884,7 @@ export function mountSavings(ctx) {
     }
     loadOperatingSettings(S.sets);
     accumulationField.hidden = !S.local;
-    kField.hidden = !S.local;
+    kField.hidden = growthButton.hidden = !S.local;
     tokenField.hidden = S.local;
     walletScope.textContent = S.local
       ? "Use the selected opening household’s USD cash to buy BUCK and save it in the basket."
@@ -1172,6 +1197,10 @@ export function mountSavings(ctx) {
           sets[usdcFlowsKey] = sets["scenario.senior_liens"] = sets["scenario.operating_trade_diagnostics"] = true;
           sets[matureOpeningKey] = matureOpeningIn.checked;
           if (conversionRoute.value !== "direct") sets[conversionRouteKey] = conversionRoute.value;
+          const owners = sets["scenario.owner_cohorts"] > 0;
+          const applies = { flows: true, owners, lentExit: owners && sets["scenario.bootstrap_exit_days"] > 0
+            && Number(S.carried["scenario.owner_local_lending"]) === 1 };
+          for (const [key, value] of Object.entries(S.carried)) if (applies[carriedSettings[key]]) sets[key] = value;
         }
       }
     }
@@ -1204,6 +1233,10 @@ export function mountSavings(ctx) {
     const chain = S.status?.chain;
     if (chain && chain !== "l2") sets["agents.BasketWheelAgent.chain"] = chain;
     if (sets["scenario.custom_borrower"]) prefs.set("savings:custom-borrower", JSON.stringify(sets["scenario.custom_borrower"]));
+    startWorld(sets);
+  }
+
+  function startWorld(sets) {
     prefs.set("savings:sets", JSON.stringify(sets));
     prefs.set("savings:sid", newSid());
     if (q.get("world")) {
@@ -1409,6 +1442,7 @@ export function mountSavings(ctx) {
     ] : [h("span", { class: "hint" }, S.link ? STATES[S.link.state] : "")]);
     drawControls();
     drawCore(last?.protectedCore, protectedCore);
+    steer.update(rows, S.link?.state === "live");
     supply.update(rows);
     ownership.update(rows);
     depositor.update(pendingDepositor?.rows === rows ? pendingDepositor.state : last?.openingDepositor);
@@ -1427,8 +1461,9 @@ export function mountSavings(ctx) {
     }
     drawRebalances(rows);
     const xs = rows.map((r) => r.day);
-    charts.buck.update(xs, [rows.map((r) => r.bu || null), rows.map((r) => r.bv || null)]);
-    charts.k.update(xs, [rows.map((r) => r.k || null)]);
+    const lines = steerLines(rows);
+    charts.buck.update(xs, [rows.map((r) => r.bu || null), rows.map((r) => r.bv || null)], [], lines);
+    charts.k.update(xs, [rows.map((r) => r.k || null)], [], lines);
     if (!circulationCharts.hidden) {
       const operating = (key, scale) => rows.map(({ operatingEconomy: e }) =>
         e?.[key] == null ? null : Number(e[key]) / scale);

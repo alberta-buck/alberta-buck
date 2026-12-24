@@ -92,7 +92,7 @@ export class LocalLink {
 
   /** A control op; resolves on the world's acknowledgement (applied at the next day boundary). */
   async op(msg) {
-    const r = await this._ask("op", { op: msg }, msg.op === "price-regime" ? RPC_TIMEOUT_MS : 30_000);
+    const r = await this._ask("op", { op: msg }, ["price-regime", "tune"].includes(msg.op) ? RPC_TIMEOUT_MS : 30_000);
     if (!r.ok) throw new Error(r.err ?? "the world refused that");
     return r;
   }

@@ -38,6 +38,7 @@ const { values: args } = parseArgs({
     "wages-first": { type: "boolean" },
     "save-buck-proceeds": { type: "boolean" },
     "firm-cash-days": { type: "string" },
+    tune: { type: "string", multiple: true },
     "senior-liens": { type: "boolean" },
     ...Object.fromEntries(["basket-opening-buck", "owner-reserve-pct", "improvement-pct", "citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct", "saver-rate", "investor-rate",
       "portfolio-days", "conversion-days", "payroll-buffer-days", "business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
@@ -74,6 +75,7 @@ if (args.help) {
   console.log("--ticks-per-day 1–48, --k0-pct 10–90, --debtor-rate 0–1000 per year, --adoption-days 0–36500.");
   console.log(`${passThrough.map((key) => "--" + key).join(", ")}: whole numbers, see owner-cohorts.js and bootstrap-exit.js.`);
   console.log("--no-pair-trading with --maintenance-only leaves parity sizing only. --sleeve-parity cuts sleeve credit as BUCK gets cheap.");
+  console.log("--tune DAY:setting=value changes a live setting before that day, such as 30:operating_portfolio_pct=10. Repeatable.");
   console.log("--firm-cash-days N lets firms fill BUCK reserves from cash above N days of USDC wages.");
   console.log("--save-buck-proceeds counts USDC from citizens' surplus BUCK wages as savings.");
   console.log("--wages-first lets firms use protected cash for BUCK bills due this pay period.");
@@ -246,8 +248,18 @@ async function run() {
   const reliefSelectors = ["ReliefLiquidityLimit()", "BadAuthorization()"].map((name) => toFunctionSelector(name));
   let fundingRefusals = 0, creditRefusals = 0, reliefRefusals = 0;
   const eventOffsets = new Map();
+  const tunes = (args.tune ?? []).map((text) => {
+    const match = /^(\d+):(\w+)=(\d+)$/.exec(text);
+    if (!match) throw new Error(`--tune ${text} must be DAY:setting=whole number`);
+    return { day: Number(match[1]), key: `scenario.${match[2]}`, value: Number(match[3]) };
+  });
+  // The schedules below are known only until a tune changes them.
+  const firstTune = (name) => Math.min(Infinity, ...tunes.filter(({ key }) => key === `scenario.${name}`).map(({ day }) => day));
+  const adoptionTuned = firstTune("operating_adoption_end_pct"), arrivalsTuned = firstTune("citizen_arrival_rate");
   let refinanceIssue = 0n, investmentIssue = 0n, premiums = 0n;
   for (let day = 0; day < days; day++) {
+    const due = tunes.filter((tune) => tune.day === day);
+    if (due.length) world.tune(Object.fromEntries(due.map(({ key, value }) => [key, value])));
     const frame = await world.step(null, { sampleBasket: true });
     const { operating_economy: op, households, sv, market_diagnostics: market } = frame;
     assert.equal(frame.day, day);
@@ -257,11 +269,11 @@ async function run() {
       }
       return Number(value) / scale;
     };
-    const expectedAdoption = adoptionDays > day
+    const expectedAdoption = day >= adoptionTuned ? op?.adoption_bp : adoptionDays > day
       ? start * 100 + Math.floor((end - start) * 100 * day / adoptionDays)
       : end * 100;
     assert.equal(op?.adoption_bp, expectedAdoption, `day ${day}: unexpected adoption`);
-    const arrivals = Math.floor(Math.min(day, citizenStop ?? day) * citizenRate * 4 / 1461);
+    const arrivals = day >= arrivalsTuned ? op.arrived_citizens : Math.floor(Math.min(day, citizenStop ?? day) * citizenRate * 4 / 1461);
     assert.equal(op.citizens, openingCitizens + arrivals, `day ${day}: unexpected operating population`);
     assert.equal(op.arrived_citizens, arrivals);
     assert.equal(BigInt(op.entrant_usdc), BigInt(op.opening_usdc) * BigInt(arrivals) / BigInt(openingCitizens));
@@ -365,6 +377,7 @@ async function run() {
       arm: args.arm, day, ...(day === 0 && { controls }),
       ...(opening && day === 0 && { mature_opening: opening }),
       ...(op.property_owner && { property_owner: op.property_owner }),
+      ...(frame.live_changes && { live_changes: frame.live_changes }),
       ...(frame.owner_cohorts && { owner_cohorts: frame.owner_cohorts }),
       ...(frame.bootstrap_exit && { bootstrap_exit: frame.bootstrap_exit }),
       k, k_at_floor: BigInt(frame.buckK) === kMin, k_at_ceiling: BigInt(frame.buckK) === kMax,

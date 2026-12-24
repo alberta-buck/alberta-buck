@@ -29,6 +29,47 @@ export const establishedOperatingSettings = {
   "agents.HouseholdPopulationAgent.investor_rate": 0,
 };
 
+/** The default opening: a growing economy that active property owners, firms
+ *  and savers take over from its opening funders within six months. */
+export const growthSettings = {
+  ...establishedOperatingSettings,
+  "deploy.k0": 0.5,
+  "scenario.ticks_per_day": 1,
+  "scenario.basket_opening_buck": 5_000_000,
+  "scenario.citizen_arrival_rate": 8000,
+  "agents.HouseholdPopulationAgent.debtor_rate": 2,
+  "agents.HouseholdPopulationAgent.saver_rate": 2,
+  "agents.HouseholdPopulationAgent.investor_rate": 6,
+  "scenario.operating_improvement_pct": 100,
+  "scenario.operating_basket_saving_pct": 25,
+  "scenario.operating_wages_first": true,
+  "scenario.operating_save_buck_proceeds": true,
+  "scenario.operating_firm_cash_days": 7,
+  "scenario.owner_cohorts": 4,
+  "scenario.owner_loans_usd": 40_000_000,
+  "scenario.owner_accept_discount_bp": 300,
+  "scenario.owner_interest_local_pct": 100,
+  "scenario.owner_local_lending": 1,
+  "scenario.bootstrap_exit_days": 180,
+  "scenario.bootstrap_exit_start": 5,
+  "scenario.bootstrap_floor_pct": 10,
+  "scenario.bootstrap_deposit_surplus": 1,
+};
+
+/** Settings the page carries into a new world without a field of their own,
+ *  and what each needs switched on. */
+export const carriedSettings = {
+  "scenario.operating_wages_first": "flows",
+  "scenario.operating_save_buck_proceeds": "flows",
+  "scenario.operating_firm_cash_days": "flows",
+  "scenario.owner_accept_discount_bp": "owners",
+  "scenario.owner_apr_bp": "owners",
+  "scenario.owner_prepay_x": "owners",
+  "scenario.owner_interest_local_pct": "owners",
+  "scenario.owner_local_lending": "owners",
+  "scenario.bootstrap_deposit_surplus": "lentExit",
+};
+
 export function communitySettings(sets) {
   if (!sets["scenario.community"]) return sets;
   if (sets["scenario.community"] !== "mature") throw new Error("Unknown community preset");

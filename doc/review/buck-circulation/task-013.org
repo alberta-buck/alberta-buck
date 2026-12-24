@@ -97,9 +97,81 @@ reserve target. d7 and d14 are the days of USDC wages kept.
 - With growth, K ends about 0.09 higher than in sweep s. Earlier K levels
   were too low because this demand was blocked.
 
-** Running, sweep x
-- [ ] =sweep-x.sh= to x/ changes one assumption at a time around v/base-d7:
-  owners' accepted discount, opening loans, property turnover, payments,
-  basket saving, firms' BUCK savings, and the seed. Rank them by the change
-  in K at day 729. serv4 was rejected because payments must cover interest,
-  so =sweep-x2.sh= runs serv6. The largest need evidence or wide public ranges.
+** Results, sweep x: what K depends on
+One assumption changed at a time from Growth d7. Owners' debt and pledged
+property are M BUCK at day 729. No run had overdue wages. All errors were
+0.35-0.55%.
+
+| Changed assumption             | End K | Owners' debt | Property | Unused credit |
+|--------------------------------+-------+--------------+----------+---------------|
+| none                           | 0.364 |         39.2 |    123.4 |           3.5 |
+| mortgages 80M, was 40M         | 0.212 |         41.6 |    208.2 |           3.3 |
+| mortgages 20M                  | 0.654 |         35.8 |     77.1 |          12.1 |
+| owners accept no discount      | 0.616 |         36.9 |    128.5 |          38.4 |
+| firms and citizens save 0% in BUCK | 0.324 |     32.8 |    113.4 |           2.1 |
+| yearly payments 16%, was 8%    | 0.376 |         39.1 |    144.1 |          12.4 |
+| yearly payments 6%             | 0.371 |         39.1 |    118.9 |           2.7 |
+| turnover 2% or 12%, was 6%     | 0.357, 0.372 | 39.4  |    123.6, 123.0 | 2.5, 4.0 |
+| basket saving 0% or 50%, was 25% | 0.369, 0.368 | 39.1, 39.4 | 123.3, 123.2 | 4.1, 3.7 |
+| owners accept 6%, was 3%       | 0.371 |         39.5 |    123.2 |           3.9 |
+| seed 7                         | 0.368 |         39.4 |    123.3 |           3.7 |
+
+- BUCK demand sets how much owners can owe, about 33-42M here. K then
+  settles near that demand divided by the property offered as security.
+- Doubling the mortgages took K from 0.36 to 0.21. Halving them took it to
+  0.65. The size of the mortgage pool relative to BUCK use is the main
+  assumption, and it needs evidence.
+- Basket saving does not raise K. Accepting no discount gives a high K
+  only because owners decline to issue. 38M of credit stays unused.
+
+* ACTIVE Find an economy that holds K at 0.5 or more
+A mortgage at 60% of value needs K near 0.6 to refinance fully. Growth d7
+leaves 31M of mortgages outside BUCK. At its property, K 0.5 needs owners
+to owe about 59M, so firms and citizens must hold about 19M more BUCK.
+
+** Built
+- [[file:../../../core/js/src/scenarios/live-settings.js][Live settings]]: twelve demand and supply settings that change a running
+  world, used by the sandbox and by =--tune DAY:setting=value=.
+- Savings opens on the Growth economy with K0 0.50. Steer the economy
+  holds the live controls. Other opening conditions are folded away.
+- The BUCK supply and BuckBasket receipt panes are unchanged.
+
+** Results, sweep y, K0 0.50, 730 closes
+Tuned on day 1 except late. Means and minimums cover days 370-729.
+Mortgages are what owners still owe outside BUCK, in M USD.
+
+| Run     | Demand change                                | Lowest K | End K | Error | Mortgages | BUCK wages overdue |
+|---------+----------------------------------------------+----------+-------+-------+-----------+--------------------|
+| base    | none                                         |    0.316 | 0.376 | 0.39% |      30.8 | 0                  |
+| save100 | all adopters' savings to basket              |    0.317 | 0.376 | 0.36% |      30.2 | 0                  |
+| late    | mid, but on day 365                          |    0.320 | 0.560 | 1.13% |      13.6 | 0                  |
+| adopt20 | 20% of pay in BUCK                           |    0.471 | 0.521 | 0.35% |      14.6 | 0                  |
+| port15  | 15% of wealth in BUCK, all cash convertible  |    0.475 | 0.536 | 0.38% |      13.3 | 0                  |
+| biz60   | firms keep 60 days                           |    0.457 | 0.538 | 0.44% |      13.6 | 0                  |
+| mid     | 20% pay, 10% wealth, 50% cash, 50% savings   |    0.509 | 0.573 | 0.38% |      10.4 | 0                  |
+| adopt30 | 30% of pay in BUCK                           |    0.515 | 0.582 | 0.42% |      10.0 | 7.45M              |
+| strong  | 30% pay, 15% wealth, more below              |    0.586 | 0.626 | 0.47% |       4.5 | 7.61M              |
+
+strong also makes all opening cash convertible, sends all savings to the
+basket and sets firms' reserve to 45 days. It missed 1.38M USDC of wages.
+
+- [X] mid holds K above 0.5 over days 370-729 with no wages overdue. It
+  still dipped to 0.458 before that.
+- K rises in a running world. late went from 0.32 to 0.52 in about 265 days,
+  but BUCK averaged 1.1% dear while K caught up.
+- K was still rising at the end of every run. Owners' mortgages are running out,
+  so part of the late rise is falling supply, not stronger demand.
+- At 30% firms cannot buy BUCK fast enough. They pay 845K a day and get
+  778K back in sales. Each firm group may buy 0.25% of the pool a day,
+  about $27K, $82K in all, and they already bought $78K. In adopt20
+  and adopt30 citizens end at least 4.8M and 5.7M BUCK over their targets
+  while firms are 12.3M and 29.9M short. The same limit slows both sides,
+  so K at higher adoption is not yet settled demand.
+
+** Next
+- [ ] Let BUCK/USDC liquidity grow with BUCK trade, then repeat mid and
+  adopt30. This decides how much of the higher K is real demand.
+- [ ] Give new citizens mortgages, so issuers do not run out.
+- [ ] Decide which demand changes are believable. Prefer uses of BUCK that
+  real firms and households have over larger assumed balances.
+- [ ] Trim WebEVM history so a browser tab can run past two years.

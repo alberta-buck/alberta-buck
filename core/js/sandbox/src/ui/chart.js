@@ -72,7 +72,7 @@ export function lineChart({ title, series, fmt = (v) => v.toPrecision(3), ref = 
     if (!playhead.hidden) playhead.style.left = `${100 * (progress - bounds[0]) / (bounds[1] - bounds[0])}%`;
   }
 
-  function update(xs, ys, markers = []) {
+  function update(xs, ys, markers = [], lines = []) {
     shown = { xs, ys };
     if (hover !== null && hover >= xs.length) hover = null;
     box.replaceChildren();
@@ -120,6 +120,14 @@ export function lineChart({ title, series, fmt = (v) => v.toPrecision(3), ref = 
       plot.append(h("span", { class: "xlab", style: `left:${at}%` }, `day ${Math.round(x)}`));
     }
 
+    for (const { x, detail } of lines) {
+      if (x < x0 || x > x1) continue;
+      const line = svg("line", { x1: X(x), x2: X(x), y1: 0, y2: H, class: "event-line", "vector-effect": "non-scaling-stroke" });
+      const title = svg("title");
+      title.textContent = detail;
+      line.append(title);
+      box.append(line);
+    }
     const every = Math.max(1, Math.ceil(xs.length / MAX_POINTS));
     series.forEach((s, k) => {
       let d = "";

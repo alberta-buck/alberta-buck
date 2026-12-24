@@ -61,9 +61,9 @@ function incomePolicy(sets) {
   };
 }
 
-function adoptionBp(policy, elapsed) {
+export function adoptionBp(policy, elapsed) {
   const { startBp, endBp, adoptionDays } = policy;
-  const days = Math.max(0, elapsed);
+  const days = Math.max(0, elapsed - (policy.rampFrom ?? 0));
   if (days >= adoptionDays) return endBp;
   return Math.floor((startBp * (adoptionDays - days) + endBp * days) / adoptionDays);
 }
@@ -220,6 +220,7 @@ export class OperatingEconomy {
     }
     this.adoptionBp = this.incomePolicy ? adoptionBp(this.incomePolicy, 0) : 0;
     this.arrived = 0;
+    this.arrivalOffset = 0n;
     this.businesses = BUSINESSES.map((firm, index) => ({
       ...firm, farm: settings.farm && index === BUSINESSES.length - 1,
       reserveDays: this.incomePolicy?.businessDays ?? firm.reserveDays,
@@ -450,11 +451,19 @@ export class OperatingEconomy {
     return min(cash, max(protectedOpening, this.payrollBuffers.get(wallet.address) ?? 0n));
   }
 
+  /** Change the arrival rate from this day on. Citizens already here stay. */
+  setArrivals(annual, elapsed) {
+    const day = this.arrivalDays == null ? elapsed : Math.min(elapsed, this.arrivalDays);
+    const micros = BigInt(Math.round(annual * Number(USD)));
+    this.arrivalOffset += BigInt(day) * (this.annualMicros - micros);
+    this.annualMicros = micros;
+  }
+
   async admit(world, day) {
     // Integer microcitizens per year keep fractional schedules reproducible.
     // The first elapsed calendar day is day 1, after opening closes.
     const elapsed = this.arrivalDays == null ? day : Math.min(day, this.arrivalDays);
-    const due = BigInt(elapsed) * this.annualMicros * 4n / (USD * YEAR_QUARTER_DAYS);
+    const due = (BigInt(elapsed) * this.annualMicros + this.arrivalOffset) * 4n / (USD * YEAR_QUARTER_DAYS);
     if (due <= BigInt(this.arrived)) return;
     const capital = this.wealth === null
       ? (this.initialCitizens ? this.opening * due / BigInt(this.initialCitizens) : DEFAULT_CITIZEN_CAPITAL * due)
@@ -780,11 +789,18 @@ export class OperatingEconomy {
     }
   }
 
+  retainedWages() {
+    const payroll = BigInt(this.usdcFlows.frame().payroll_usdc);
+    return payroll - payroll * SPENDING_BP / BP;
+  }
+
+  /** Basket saving that starts late applies only to wages saved from now on. */
+  markBasketSaving() { this.basketSavingBase = this.retainedWages(); }
+
   /** Weekly transfer of retained USDC wages, daily depth-limited BUCK purchases,
    *  then the ordinary fortnightly deposit. */
   async saveIntoBasket(world, elapsed) {
-    const { payroll_usdc } = this.usdcFlows.frame();
-    const retained = BigInt(payroll_usdc) - BigInt(payroll_usdc) * SPENDING_BP / BP;
+    const retained = this.retainedWages();
     this.basketSavingDue += (retained - this.basketSavingBase) * this.basketSavingPct * BigInt(this.adoptionBp) / (100n * BP);
     this.basketSavingBase = retained;
     if (elapsed % 7 === 0 && this.basketSavingDue > 0n) {

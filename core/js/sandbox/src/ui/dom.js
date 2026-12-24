@@ -25,6 +25,7 @@ export function h(tag, attrs = {}, ...children) {
 /** Replace a container's children. */
 export function fill(container, ...children) {
   container.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return container;
 }
 
 const group = (s) => s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");

@@ -27,6 +27,7 @@ import { savingsPriceTape } from "./savings-prices.js";
 import { rebalanceFills } from "./savings-rebalances.js";
 import { receiptReader } from "./savings-receipts.js";
 import { readSupplyBreakdown, readSupplyPools } from "./savings-supply.js";
+import { applyLiveSettings, readLiveSettings } from "./live-settings.js";
 import { KAnchorKeeper } from "../agents/k-anchor.js";
 import { SleeveParityKeeper } from "../agents/sleeve-parity.js";
 import { OwnerCohorts, ownerCohortSettings } from "../agents/owner-cohorts.js";
@@ -272,6 +273,7 @@ export class SavingsWorld {
       this.liquidityBuck = BigInt(liquidity) * E6;
     }
     this.enrolled = new Map();
+    this.liveChanges = [];
   }
 
   async boot({ beforeFirstDeposit, deployment, firstTickTimestamp } = {}) {
@@ -386,6 +388,13 @@ export class SavingsWorld {
     return frame;
   }
 
+  /** Change what agents want from the next day on. See live-settings.js. */
+  tune(sets) {
+    const changes = applyLiveSettings(this, sets);
+    this.liveChanges.push(...changes);
+    return changes;
+  }
+
   /** Replace future returns at a day boundary. The first unwritten close was
    *  already the endpoint of the previous day's interpolation, so keep it. */
   changePriceRegime(sets) {
@@ -448,6 +457,9 @@ export class SavingsWorld {
         .filter(([key]) => /_(usdc|buck|scaled)$/.test(key) || ["reserve_pct", "status"].includes(key))
         .map(([key, value]) => [key, typeof value === "bigint" ? String(value) : value]));
     }
+    frame.live_settings = readLiveSettings(this);
+    const changed = this.liveChanges.filter((change) => change.day === day);
+    if (changed.length) frame.live_changes = changed;
     if (this.owners) frame.owner_cohorts = await this.owners.frame(w);
     if (this.bootstrapExit) frame.bootstrap_exit = await this.bootstrapExit.frame(w);
     let basketCash;

@@ -103,10 +103,13 @@ make nix-sandbox-local SANDBOX_LOCAL_PORT=8985
 #+end_src
 
 Open =http://127.0.0.1:8985/?tab=savings=. With =sim-server.json= set to
-=null=, Savings starts a WebEVM worker in the tab. Its default population
-starts with two debtors, two savers and six investors and uses four ticks
-per day. World settings control the seed, price tape, ticks per day and
-household setup. Choose historical prices, a reverting tape with historical
+=null=, Savings starts a WebEVM worker in the tab. It opens a
+growing economy with K at 0.50 and one tick per day. Property owners
+refinance mortgages into BUCK, and the opening funders withdraw over 180
+days. World settings control the seed, price tape, starting K and ticks
+per day. =More opening conditions= holds the household and operating
+setup. A browser that has run another world keeps those settings. Choose
+=Default growing economy= to return to this one. Choose historical prices, a reverting tape with historical
 volatility, simulated 30-day commodity cycles, or sine waves with a
 separate period for each commodity and shared annual USD inflation.
 Opening or reloading the local tab starts with the historical tape and zero noise.
@@ -117,6 +120,15 @@ tick while the world runs. Pause the world to step one
 day at a time. Demand and supply shocks trade against BUCK/USDC as the
 world advances. Allow subsequent closes for the basket and households to
 respond. The local run ends at the last close on its price tape.
+
+=Steer the economy= changes the running world. Its sliders set how much
+BUCK firms and citizens use and hold, and how property owners issue and
+repay it. A change applies from the next simulated day. Dashed lines on
+the K and BUCK charts mark it, and =Changes so far= lists it. =Return to
+opening values= undoes every change. =New world= keeps the current slider
+values, and =Reset= restores the opening ones. The panel estimates how
+much more BUCK demand K would need to reach 0.5. The Node runner accepts
+the same settings as =--tune DAY:setting=value=.
 
 Use =Apply to future prices= to switch regimes or change noise in the
 current world. The worker applies the change between days using the
@@ -136,8 +148,8 @@ the cash budget shown covers both its swap and its liquidity pairing.
 Under =World settings=, =Opening basket deposit (BUCK)= sets the total
 value of the opening commodity deposits for standard and accumulation
 worlds. Enter a positive whole number and choose =New world=. The default
-is 50,000,000 across the five commodities. Try 5,000,000 to reduce the
-seed stake. The basket then supplies less TOKEN/BUCK liquidity. The
+is 5,000,000 across the five commodities. A larger seed stake gives the
+basket more TOKEN/BUCK liquidity. The
 separate bootstrap LP and TOKEN/USDC reference pools retain their start
 sizes. Fixed-unit worlds use a separate 10,000 BUCK subscription.
 The matching Node option is =--basket-opening-buck 5000000=.
@@ -162,7 +174,9 @@ over several days, set the daily amount and duration, then resume.
   executable price per net BUCK meets the minimum discount to the
   fresh basket reference. =World settings= → =Opening depositor
   reserve (USDC)= gives the depositor a separate, finite budget at
-  startup. It defaults to 1,000,000 USDC and can be zero.
+  startup. It defaults to 1,000,000 USDC and can be zero. The default
+  economy withdraws the deposit from day 5. Set =Withdraw opening funders
+  over days= to 0 to manage it yourself.
 - =Withdraw shares= redeems up to the requested shares from one
   receipt per day. The receipt's symbol identifies its original
   deposit. Each share owns the same fraction of the whole basket.

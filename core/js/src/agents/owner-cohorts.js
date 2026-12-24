@@ -16,7 +16,7 @@ const PREMIUM_RATE_BP = 25n, PREMIUM_WAD = PREMIUM_RATE_BP * 10n * WAD / BP;
 const YEAR = 365n, PAY_DAYS = 7;
 const DEPTH_BP = 50n;                 // one order: at most 0.5% of the pool's reserve
 const MIN_LOT = 2_000n * RAW;
-const UTILIZATION_BP = 9_500n;        // keep a little room below the K limit
+export const UTILIZATION_BP = 9_500n;        // keep a little room below the K limit
 const FACE_YEARS = 10n;               // unactivated face pledged once for later arrivals
 const min = (...v) => v.reduce((a, b) => a < b ? a : b);
 const max = (a, b) => a > b ? a : b;

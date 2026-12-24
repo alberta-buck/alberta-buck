@@ -12,6 +12,7 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { growthSettings } from "../sandbox/src/savings/community.js";
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
 let chromium = null;
@@ -36,6 +37,11 @@ function serve() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
+async function openSettings(page) {
+  await page.getByText("World settings", { exact: true }).click();
+  await page.getByText("More opening conditions", { exact: true }).click();
+}
+
 for (const mode of ["true", "core", "timed", "timed365"]) {
   test(`world settings start a local worker with basket treatment ${mode}`, { skip, timeout: 360_000 }, async (t) => {
     const server = await serve();
@@ -46,9 +52,9 @@ for (const mode of ["true", "core", "timed", "timed365"]) {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
-    await page.getByText("World settings", { exact: true }).click();
+    await openSettings(page);
     const openingK = page.getByLabel("Starting K", { exact: true });
-    assert.equal(await openingK.inputValue(), "0.75");
+    assert.equal(await openingK.inputValue(), "0.5");
     await openingK.fill("0.55");
     const treatment = page.getByLabel("Basket treatment", { exact: true });
     assert.equal(await treatment.inputValue(), "false");
@@ -96,6 +102,55 @@ for (const mode of ["true", "core", "timed", "timed365"]) {
   });
 }
 
+test("steering changes the running world, marks the charts and reaches the diagnostics", { skip, timeout: 240_000 }, async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+  const card = page.getByRole("region", { name: "Steer the economy", exact: true });
+  await card.waitFor({ timeout: WORLD_MS });
+  const wealth = card.getByLabel("Wealth held in BUCK"), key = "scenario.operating_portfolio_pct";
+  assert.equal(await wealth.inputValue(), "5");
+  await page.waitForFunction(() => globalThis.savings.rows.length >= 3, null, { timeout: DAY_MS });
+  await wealth.fill("15");
+  await page.waitForFunction((name) => globalThis.savings.rows.at(-1).liveSettings[name] === 15, key, { timeout: DAY_MS });
+  const seen = await page.evaluate((name) => {
+    const { rows } = globalThis.savings, change = rows.flatMap((row) => row.liveChanges ?? [])[0];
+    const target = (row) => Number(row.operatingEconomy.portfolio_target_buck);
+    return { change, name, before: target(rows[change.day - 1]), after: target(rows[change.day]), first: rows[0].day };
+  }, key);
+  assert.equal(seen.first, 0);
+  assert.equal(seen.change.from, 5);
+  assert.equal(seen.change.to, 15);
+  assert.ok(seen.after > 2.5 * seen.before);
+  assert.equal(await wealth.inputValue(), "15");
+  assert.match(await card.locator(".steer-readout").textContent(), /Owners' BUCK debt[\d.]+M on [\d.]+M of property/);
+  assert.doesNotMatch(await card.textContent(), /object|undefined|NaN/);
+  await card.getByText("Changes so far", { exact: true }).click();
+  await card.getByText(`Day ${seen.change.day}: Wealth held in BUCK, 5% to 15%`, { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll("#panel-savings .event-line").length >= 2, null, { timeout: DAY_MS });
+  for (const name of ["BUCK supply", "BuckBasket LP receipts"]) {
+    assert.ok(await page.getByRole("region", { name, exact: true }).isVisible(), name);
+  }
+  await card.getByRole("button", { name: "Return to opening values" }).click();
+  await page.waitForFunction((name) => globalThis.savings.rows.at(-1).liveSettings[name] === 5, key, { timeout: DAY_MS });
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download diagnostics" }).click();
+  const report = JSON.parse(readFileSync(await (await download).path(), "utf8"));
+  assert.deepEqual(report.daily.flatMap((day) => day.liveChanges).map(({ from, to }) => [from, to]), [[5, 15], [15, 5]]);
+  await page.setViewportSize({ width: 390, height: 800 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.STEER_SHOT) {
+    await page.setViewportSize({ width: 1400, height: 1500 });
+    await page.screenshot({ path: process.env.STEER_SHOT });
+  }
+  assert.deepEqual(errors, []);
+});
+
 test("opening depositor plan steps once, cancels and exports the confirmed withdrawal", { skip, timeout: 240_000 }, async (t) => {
   const server = await serve();
   t.after(() => server.close());
@@ -104,6 +159,9 @@ test("opening depositor plan steps once, cancels and exports the confirmed withd
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // The default economy withdraws this deposit on its own from day 5.
+  await page.addInitScript((sets) => localStorage.setItem("sandbox:savings:sets", JSON.stringify(sets)),
+    { ...growthSettings, "scenario.bootstrap_exit_days": 0 });
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   const card = page.getByRole("region", { name: "Opening depositor", exact: true });
   await card.waitFor({ timeout: WORLD_MS });
@@ -145,7 +203,7 @@ test("fresh local worlds use the established opening and conversion controls cle
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
-  await page.getByText("World settings", { exact: true }).click();
+  await openSettings(page);
   const field = (name) => page.getByLabel(name, { exact: true });
   const demand = field("Operating demand"), balanceSheet = field("Model USDC conversion balance sheets");
   const matureOpening = field("Fund mature operating balances at opening");
@@ -153,8 +211,9 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(await demand.inputValue(), "income");
   assert.equal(await field("Opening community").inputValue(), "mature");
   assert.equal(await field("Opening citizens per investor or debtor").inputValue(), "1000");
-  for (const label of ["New citizens per year", "New debtors / year", "New savers / year", "New investors / year"]) {
-    assert.equal(await field(label).inputValue(), "0", label);
+  for (const [label, value] of [["New citizens per year", "8000"], ["New debtors / year", "2"], ["New savers / year", "2"],
+    ["New investors / year", "6"], ["Starting K", "0.5"], ["Refinancing owner groups (0 = off)", "4"]]) {
+    assert.equal(await field(label).inputValue(), value, label);
   }
   assert.equal(await balanceSheet.isChecked(), true);
   assert.equal(await matureOpening.isChecked(), true);
@@ -193,7 +252,7 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(await supply.getByRole("button", { name: "Day" }).getAttribute("aria-pressed"), "true");
   assert.equal(fresh.daily_flows.opening_usdc, "0");
   assert.equal(fresh.property_owner, undefined);
-  assert.equal(await field("Saved wages for home improvements (%)").inputValue(), "0");
+  assert.equal(await field("Saved wages for home improvements (%)").inputValue(), "100");
   assert.equal(await field("Opening proceeds for debt retirement (%)").inputValue(), "0");
   assert.ok(BigInt(fresh.bought_usdc) < BigInt(initialSettlement.paid_usdc));
   await demand.selectOption("legacy");
@@ -218,12 +277,13 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(await field("BUCK portfolio target (%)").inputValue(), "5");
   assert.equal(await field("Portfolio conversion ramp (days)").inputValue(), "30");
   const openingDeposit = field("Opening basket deposit (BUCK)");
-  assert.equal(await openingDeposit.inputValue(), "50000000");
+  assert.equal(await openingDeposit.inputValue(), "5000000");
   const treatment = field("Basket treatment"), original = await treatment.inputValue();
   await treatment.selectOption("core");
   assert.equal(await openingDeposit.isVisible(), false);
   await treatment.selectOption(original);
-  await openingDeposit.fill("5000000");
+  await field("Refinancing owner groups (0 = off)").fill("0");
+  await field("Withdraw opening funders over days (0 = never)").fill("0");
   await field("Opening commercial borrowers").fill("3");
   await field("Saved wages for home improvements (%)").fill("25");
   await field("Opening proceeds for debt retirement (%)").fill("10");
@@ -360,7 +420,7 @@ test("saved USDC conversion runs without mature opening show filled and requeste
   await trades.getByRole("rowheader", { name: "Unspent after execution", exact: true }).waitFor();
 
   // Draft settings do not change the running economy.
-  await page.getByText("World settings", { exact: true }).click();
+  await openSettings(page);
   await page.getByLabel("Fund mature operating balances at opening", { exact: true }).check();
   assert.ok(await mode.isVisible());
 });
@@ -377,7 +437,7 @@ test("income and adoption controls drive funded operating wallets and the K char
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   const field = (name) => page.getByLabel(name, { exact: true });
   const button = (name) => page.getByRole("button", { name, exact: true }).click();
-  await page.getByText("World settings", { exact: true }).click();
+  await openSettings(page);
   assert.equal(await field("Operating demand").inputValue(), "legacy");
   assert.equal(await field("Annual income per citizen (USD)").isVisible(), false);
   await field("Opening community").selectOption("mature");
@@ -451,7 +511,7 @@ test("settings fund a local citizen and business economy", { skip, timeout: 360_
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", "{}"));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
-  await page.getByText("World settings", { exact: true }).click();
+  await openSettings(page);
   const citizens = page.getByLabel("Opening citizens per investor or debtor", { exact: true });
   assert.equal(await citizens.inputValue(), "10");
   const arrivals = page.getByLabel("New citizens per year", { exact: true });
@@ -700,7 +760,7 @@ test("mature community keeps grouped households, the featured wallet and farm bo
     page.on("pageerror", (e) => errors.push(e.message));
     await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", "{}"));
     await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
-    await page.getByText("World settings", { exact: true }).click();
+    await openSettings(page);
     const chooser = page.getByLabel("Opening community", { exact: true });
     await chooser.selectOption("mature");
     assert.equal(await page.getByLabel("Opening debtors").isVisible(), false);
@@ -838,7 +898,7 @@ test("the Savings tab runs its world in the tab: watch, save, pause and step, sh
       }
     }
 
-    await page.getByText("World settings", { exact: true }).click();
+    await openSettings(page);
     const previous = await page.evaluate(() => ({ rows: globalThis.savings.rows.map((r) => r.ref),
       tape: globalThis.savings.priceTape, sid: globalThis.savings.sid }));
     await page.getByLabel("prices", { exact: true }).selectOption("revert");

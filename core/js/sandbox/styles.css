@@ -446,3 +446,12 @@ ul.receipts { list-style: none; margin: .6rem 0 0; padding: 0; display: flex; fl
   .opening-controls .opening-field:first-child { grid-column: 1 / -1; }
   .opening-position-values { display: block; font-size: .72rem; }
 }
+
+/* ---- steering a running world ----------------------------------------- */
+.steer h4 { margin: .7rem 0 0; }
+.steer-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 .6rem; margin-top: .55rem; font-size: .88rem; }
+.steer-field[hidden] { display: none; }
+.steer-field input, .steer-field .hint { grid-column: 1 / -1; width: 100%; margin: 0; }
+.steer-readout { grid-template-columns: minmax(0, 1fr) max-content; }
+.steer-history { margin: .3rem 0; padding-left: 1.2rem; font-size: .82rem; color: var(--muted); }
+.event-line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
