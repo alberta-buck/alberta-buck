@@ -114,34 +114,34 @@ test("steering changes the running world, marks the charts and reaches the diagn
   const card = page.getByRole("region", { name: "Steer the economy", exact: true });
   await card.waitFor({ timeout: WORLD_MS });
   const wealth = card.getByLabel("Wealth held in BUCK"), key = "scenario.operating_portfolio_pct";
-  assert.equal(await wealth.inputValue(), "5");
+  assert.equal(await wealth.inputValue(), "10");
   await page.waitForFunction(() => globalThis.savings.rows.length >= 3, null, { timeout: DAY_MS });
-  await wealth.fill("15");
-  await page.waitForFunction((name) => globalThis.savings.rows.at(-1).liveSettings[name] === 15, key, { timeout: DAY_MS });
+  await wealth.fill("30");
+  await page.waitForFunction((name) => globalThis.savings.rows.at(-1).liveSettings[name] === 30, key, { timeout: DAY_MS });
   const seen = await page.evaluate((name) => {
     const { rows } = globalThis.savings, change = rows.flatMap((row) => row.liveChanges ?? [])[0];
     const target = (row) => Number(row.operatingEconomy.portfolio_target_buck);
     return { change, name, before: target(rows[change.day - 1]), after: target(rows[change.day]), first: rows[0].day };
   }, key);
   assert.equal(seen.first, 0);
-  assert.equal(seen.change.from, 5);
-  assert.equal(seen.change.to, 15);
+  assert.equal(seen.change.from, 10);
+  assert.equal(seen.change.to, 30);
   assert.ok(seen.after > 2.5 * seen.before);
-  assert.equal(await wealth.inputValue(), "15");
+  assert.equal(await wealth.inputValue(), "30");
   assert.match(await card.locator(".steer-readout").textContent(), /Owners' BUCK debt[\d.]+M on [\d.]+M of property/);
   assert.doesNotMatch(await card.textContent(), /object|undefined|NaN/);
   await card.getByText("Changes so far", { exact: true }).click();
-  await card.getByText(`Day ${seen.change.day}: Wealth held in BUCK, 5% to 15%`, { exact: true }).waitFor();
+  await card.getByText(`Day ${seen.change.day}: Wealth held in BUCK, 10% to 30%`, { exact: true }).waitFor();
   await page.waitForFunction(() => document.querySelectorAll("#panel-savings .event-line").length >= 2, null, { timeout: DAY_MS });
   for (const name of ["BUCK supply", "BuckBasket LP receipts"]) {
     assert.ok(await page.getByRole("region", { name, exact: true }).isVisible(), name);
   }
   await card.getByRole("button", { name: "Return to opening values" }).click();
-  await page.waitForFunction((name) => globalThis.savings.rows.at(-1).liveSettings[name] === 5, key, { timeout: DAY_MS });
+  await page.waitForFunction((name) => globalThis.savings.rows.at(-1).liveSettings[name] === 10, key, { timeout: DAY_MS });
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download diagnostics" }).click();
   const report = JSON.parse(readFileSync(await (await download).path(), "utf8"));
-  assert.deepEqual(report.daily.flatMap((day) => day.liveChanges).map(({ from, to }) => [from, to]), [[5, 15], [15, 5]]);
+  assert.deepEqual(report.daily.flatMap((day) => day.liveChanges).map(({ from, to }) => [from, to]), [[10, 30], [30, 10]]);
   await page.setViewportSize({ width: 390, height: 800 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.STEER_SHOT) {
@@ -161,7 +161,7 @@ test("opening depositor plan steps once, cancels and exports the confirmed withd
   page.on("pageerror", (error) => errors.push(error.message));
   // The default economy withdraws this deposit on its own from day 5.
   await page.addInitScript((sets) => localStorage.setItem("sandbox:savings:sets", JSON.stringify(sets)),
-    { ...growthSettings, "scenario.bootstrap_exit_days": 0 });
+    { ...growthSettings, "scenario.bootstrap_exit_days": 0, "scenario.liquidity_wage_days": 0 });
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   const card = page.getByRole("region", { name: "Opening depositor", exact: true });
   await card.waitFor({ timeout: WORLD_MS });
@@ -217,7 +217,7 @@ test("fresh local worlds use the established opening and conversion controls cle
   }
   assert.equal(await balanceSheet.isChecked(), true);
   assert.equal(await matureOpening.isChecked(), true);
-  assert.ok(await page.getByText(/The opening also targets \$250\.00 per citizen for the full BUCK portfolio/).isVisible());
+  assert.ok(await page.getByText(/The opening also targets \$500\.00 per citizen for the full BUCK portfolio/).isVisible());
   await page.waitForFunction(() => globalThis.savings?.rows[0]?.operatingEconomy?.mature_opening,
     null, { timeout: WORLD_MS });
   const fresh = await page.evaluate(() => globalThis.savings.rows[0].operatingEconomy);
@@ -226,7 +226,7 @@ test("fresh local worlds use the established opening and conversion controls cle
   const initialSettlement = fresh.mature_opening;
   assert.equal(initialSettlement.reserve_shortfall_buck, "0");
   assert.equal(initialSettlement.portfolio_shortfall_buck, "0");
-  assert.equal(initialSettlement.received_buck, "13764383561464");
+  assert.equal(initialSettlement.received_buck, "17764383561464");
   assert.equal(initialSettlement.paid_usdc, initialSettlement.received_buck);
   const supply = page.getByRole("region", { name: "BUCK supply", exact: true });
   await supply.getByText("Opening owner", { exact: true }).waitFor();
@@ -272,9 +272,9 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(await field("Opening commercial borrowers").isVisible(), false);
   await field("Opening community").selectOption("mature");
   assert.equal(await field("Opening wealth per citizen (USDC)").inputValue(), "5000");
-  assert.equal(await field("Opening cash available to convert (%)").inputValue(), "25");
+  assert.equal(await field("Opening cash available to convert (%)").inputValue(), "50");
   assert.equal(await field("USDC payroll reserve (days)").inputValue(), "1");
-  assert.equal(await field("BUCK portfolio target (%)").inputValue(), "5");
+  assert.equal(await field("BUCK portfolio target (%)").inputValue(), "10");
   assert.equal(await field("Portfolio conversion ramp (days)").inputValue(), "30");
   const openingDeposit = field("Opening basket deposit (BUCK)");
   assert.equal(await openingDeposit.inputValue(), "5000000");
@@ -307,8 +307,8 @@ test("fresh local worlds use the established opening and conversion controls cle
   }));
   const expected = {
     "scenario.operating_improvement_pct": 25, "scenario.operating_owner_reserve_pct": 10,
-    "scenario.operating_payroll_buffer_days": 1, "scenario.operating_wealth_usd": 5000, "scenario.operating_convert_pct": 25,
-    "scenario.operating_portfolio_pct": 5, "scenario.operating_portfolio_days": 30,
+    "scenario.operating_payroll_buffer_days": 1, "scenario.operating_wealth_usd": 5000, "scenario.operating_convert_pct": 50,
+    "scenario.operating_portfolio_pct": 10, "scenario.operating_portfolio_days": 30,
     "scenario.operating_usdc_flows": true, "scenario.senior_liens": true, "scenario.operating_trade_diagnostics": true,
     "scenario.operating_citizens": 40, "scenario.business_borrowers": 3, "scenario.operating_conversion_days": 2,
     "scenario.operating_arrival_days": 0, "agents.HouseholdPopulationAgent.arrival_days": 0,

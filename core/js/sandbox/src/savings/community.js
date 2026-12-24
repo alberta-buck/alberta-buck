@@ -30,18 +30,27 @@ export const establishedOperatingSettings = {
 };
 
 /** The default opening: a growing economy that active property owners, firms
- *  and savers take over from its opening funders within six months. */
+ *  and savers take over from its opening funders within six months. BUCK's
+ *  share of pay doubles in the first 60 days. */
 export const growthSettings = {
   ...establishedOperatingSettings,
   "deploy.k0": 0.5,
   "scenario.ticks_per_day": 1,
+  "scenario.operating_adoption_start_pct": 10,
+  "scenario.operating_adoption_end_pct": 20,
+  "scenario.operating_adoption_days": 60,
+  "scenario.operating_portfolio_pct": 10,
+  "scenario.operating_convert_pct": 50,
+  "scenario.operating_firm_assets_pct": 100,
+  "scenario.owner_newcomer_loan_pct": 50,
+  "scenario.liquidity_wage_days": 30,
   "scenario.basket_opening_buck": 5_000_000,
   "scenario.citizen_arrival_rate": 8000,
   "agents.HouseholdPopulationAgent.debtor_rate": 2,
   "agents.HouseholdPopulationAgent.saver_rate": 2,
   "agents.HouseholdPopulationAgent.investor_rate": 6,
   "scenario.operating_improvement_pct": 100,
-  "scenario.operating_basket_saving_pct": 25,
+  "scenario.operating_basket_saving_pct": 50,
   "scenario.operating_wages_first": true,
   "scenario.operating_save_buck_proceeds": true,
   "scenario.operating_firm_cash_days": 7,
@@ -62,6 +71,10 @@ export const carriedSettings = {
   "scenario.operating_wages_first": "flows",
   "scenario.operating_save_buck_proceeds": "flows",
   "scenario.operating_firm_cash_days": "flows",
+  "scenario.operating_firm_assets_pct": "flows",
+  "scenario.operating_firm_credit_days": "flows",
+  "scenario.liquidity_wage_days": "exit",
+  "scenario.owner_newcomer_loan_pct": "owners",
   "scenario.owner_accept_discount_bp": "owners",
   "scenario.owner_apr_bp": "owners",
   "scenario.owner_prepay_x": "owners",

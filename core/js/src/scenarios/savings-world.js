@@ -14,6 +14,7 @@
 import { encodeFunctionData, parseUnits } from "viem";
 import { generatePrivateKey, privateKeyToAccount, toAccount } from "viem/accounts";
 
+import { trimHistory } from "../webevm.js";
 import { DAY, DEPLOY_DEFAULTS, fundAccount, onboard } from "../buckworld.js";
 import { buildEquilibriumWorld, DayClock, PidKeeper, WheelKeeper } from "./eqworld.js";
 import { PinWhale } from "../agents/whale.js";
@@ -31,11 +32,13 @@ import { applyLiveSettings, readLiveSettings } from "./live-settings.js";
 import { KAnchorKeeper } from "../agents/k-anchor.js";
 import { SleeveParityKeeper } from "../agents/sleeve-parity.js";
 import { OwnerCohorts, ownerCohortSettings } from "../agents/owner-cohorts.js";
+import { CommunityLiquidity } from "../agents/community-liquidity.js";
 import { BootstrapExit, bootstrapExitSettings } from "./bootstrap-exit.js";
 import { OperatingEconomy, operatingSettings } from "../agents/operating-economy.js";
 import { LegacyPropertyOwner, operatingOwnerReservePct } from "../agents/operating-owner.js";
 
 const E6 = 10n ** 6n;
+const HISTORY_DAYS = 7;       // blocks, receipts and logs older than this are dropped weekly
 const E18 = 10n ** 18n;
 
 /** The savings world's node (webevmSession's nodeOptions): the world acts as a visitor it enrolls
@@ -267,6 +270,11 @@ export class SavingsWorld {
     }
     if (this.ownerSettings && this.ownerReservePct) throw new Error("Choose owner cohorts or an opening owner reserve");
     if (this.exitSettings && this.protectedCore) throw new Error("The bootstrap exit applies to ordinary opening deposits");
+    this.liquidityDays = sets["scenario.liquidity_wage_days"] ?? 0;
+    if (!Number.isSafeInteger(this.liquidityDays) || this.liquidityDays < 0 || this.liquidityDays > 365) {
+      throw new Error("scenario.liquidity_wage_days must be a whole number from 0 to 365");
+    }
+    if (this.liquidityDays && !this.exitSettings) throw new Error("Community liquidity follows the bootstrap exit");
     const liquidity = sets["scenario.liquidity_buck"];
     if (liquidity !== undefined) {
       if (!Number.isSafeInteger(liquidity) || liquidity < 100_000) throw new Error("Opening BUCK/USDC liquidity must be at least 100,000 BUCK");
@@ -274,6 +282,7 @@ export class SavingsWorld {
     }
     this.enrolled = new Map();
     this.liveChanges = [];
+    this.dayBlocks = [];
   }
 
   async boot({ beforeFirstDeposit, deployment, firstTickTimestamp } = {}) {
@@ -341,7 +350,12 @@ export class SavingsWorld {
     this.owners = this.ownerSettings ? new OwnerCohorts(this.ownerSettings) : null;
     this.bootstrapExit = this.exitSettings ? new BootstrapExit(this.exitSettings, this.owners?.lender) : null;
     if (this.owners) await this.owners.setup(w, this.operatingEconomy);
-    if (this.bootstrapExit) await this.bootstrapExit.setup(w, this.operatingEconomy);
+    // Citizens take over the opening position, then may add to it.
+    this.liquidity = this.bootstrapExit ? new CommunityLiquidity(this.liquidityDays) : null;
+    if (this.liquidity) {
+      await this.liquidity.setup(w, this.operatingEconomy);
+      await this.bootstrapExit.setup(w, this.operatingEconomy);
+    }
     this.frames = [];
     this.holdBasis = null;
     return this.cast.length;
@@ -373,6 +387,7 @@ export class SavingsWorld {
       if (!k) {
         await this.owners?.act(w, d);
         await this.bootstrapExit?.step(w, d, this.depositor);
+        if (this.liquidity && d > this.exitSettings.exit_start + this.exitSettings.exit_days) await this.liquidity.step(w);
         await this.depositor?.step(w, d);
       }
       fills.push(...rebalanceFills(w, d, k));
@@ -385,6 +400,8 @@ export class SavingsWorld {
     frame.rebalance_fills = fills;
     this.frames.push(frame);
     this.day += 1;
+    this.dayBlocks.push(Number(await w.session.client.getBlockNumber()));
+    if (this.day % HISTORY_DAYS === 0) await trimHistory(this.session, this.dayBlocks.at(-1 - HISTORY_DAYS) ?? 0);
     return frame;
   }
 
@@ -457,6 +474,7 @@ export class SavingsWorld {
         .filter(([key]) => /_(usdc|buck|scaled)$/.test(key) || ["reserve_pct", "status"].includes(key))
         .map(([key, value]) => [key, typeof value === "bigint" ? String(value) : value]));
     }
+    if (this.liquidity?.days) frame.community_liquidity = this.liquidity.frame();
     frame.live_settings = readLiveSettings(this);
     const changed = this.liveChanges.filter((change) => change.day === day);
     if (changed.length) frame.live_changes = changed;

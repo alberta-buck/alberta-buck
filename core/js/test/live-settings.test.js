@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { OperatingEconomy, operatingSettings } from "../src/agents/operating-economy.js";
+import { CommunityLiquidity } from "../src/agents/community-liquidity.js";
 import { OwnerCohorts, ownerCohortSettings, thresholds } from "../src/agents/owner-cohorts.js";
 import { ADOPTION_RAMP_DAYS, LIVE_SETTINGS, applyLiveSettings, readLiveSettings } from "../src/scenarios/live-settings.js";
 
@@ -10,7 +11,7 @@ function world({ day = 100, owners = true } = {}) {
     "scenario.operating_wealth_usd": 5000, "scenario.operating_portfolio_pct": 5 };
   const operatingEconomy = new OperatingEconomy(operatingSettings(sets, {}), 10);
   operatingEconomy.fund = async () => {};
-  return { day, operatingSettings: { startDay: 0 }, operatingEconomy,
+  return { day, operatingSettings: { startDay: 0 }, operatingEconomy, liquidity: new CommunityLiquidity(0),
     owners: owners ? new OwnerCohorts(ownerCohortSettings({ "scenario.owner_cohorts": 4 })) : null };
 }
 

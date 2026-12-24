@@ -95,6 +95,7 @@ export function row(f) {
     basketOwnership: f.basket_ownership ?? null,
     openingDepositor: f.opening_depositor ?? null,
     ownerCohorts: f.owner_cohorts ?? null,
+    communityLiquidity: f.community_liquidity ?? null,
     liveSettings: f.live_settings ?? null,
     liveChanges: f.live_changes ?? null,
     bootstrapExit: f.bootstrap_exit ?? null,

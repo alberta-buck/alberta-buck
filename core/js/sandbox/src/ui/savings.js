@@ -824,7 +824,9 @@ export function mountSavings(ctx) {
     await S.link.op({ op: "tune", sets });
     for (const [key, value] of Object.entries(sets)) {
       if (key in carriedSettings) S.carried[key] = value;
-      if (key === adoptionEnd.key) setAdoption(value, value, 0);
+      // A world that opened by ramping up does so again, to the new level.
+      const ramps = adoptionDays.input.valueAsNumber > 0;
+      if (key === adoptionEnd.key) setAdoption(ramps ? adoptionStart.input.value : value, value, ramps ? adoptionDays.input.value : 0);
       if (key === "scenario.citizen_arrival_rate") citizenArrivalsIn.value = value;
       const item = [...demandFields, ...balanceFields].find((field) => field.key === key);
       if (item && key !== adoptionEnd.key) item.input.value = value;
@@ -1198,7 +1200,7 @@ export function mountSavings(ctx) {
           sets[matureOpeningKey] = matureOpeningIn.checked;
           if (conversionRoute.value !== "direct") sets[conversionRouteKey] = conversionRoute.value;
           const owners = sets["scenario.owner_cohorts"] > 0;
-          const applies = { flows: true, owners, lentExit: owners && sets["scenario.bootstrap_exit_days"] > 0
+          const applies = { flows: true, owners, exit: sets["scenario.bootstrap_exit_days"] > 0, lentExit: owners && sets["scenario.bootstrap_exit_days"] > 0
             && Number(S.carried["scenario.owner_local_lending"]) === 1 };
           for (const [key, value] of Object.entries(S.carried)) if (applies[carriedSettings[key]]) sets[key] = value;
         }
@@ -1566,7 +1568,7 @@ export function mountSavings(ctx) {
         h("dt", {}, label), h("dd", {}, walletCurrency(value, unit)),
       ]));
     }
-    const { ownerCohorts: owners, bootstrapExit: exit } = S.rows.at(-1) ?? {};
+    const { ownerCohorts: owners, bootstrapExit: exit, communityLiquidity: added } = S.rows.at(-1) ?? {};
     handover.hidden = !owners && !exit;
     fill(handoverBalances, [
       ["Owners' BUCK debt", owners?.principal_buck, "BUCK"],
@@ -1574,9 +1576,13 @@ export function mountSavings(ctx) {
       ["Conventional loans left", owners?.loans_usdc, "USDC"],
       ["BUCK issued by owners", owners?.issued_buck, "BUCK"],
       ["BUCK debt repaid by owners", owners?.retired_buck, "BUCK"],
+      ["Firms' BUCK debt", economy.firm_debt_buck, "BUCK"],
+      ["Firms' assets pledged", economy.firm_pledged_buck, "BUCK"],
       ["Bootstrap LP debt left", exit?.principal_buck, "BUCK"],
       ["Bootstrap LP debt retired", exit?.retired_buck, "BUCK"],
       ["Paid by citizens for liquidity", exit?.sold_position_usdc, "USDC"],
+      ["Savings added to the BUCK/USDC pool", added?.savings_usdc, "USDC"],
+      ["Spare BUCK added to the pool", added?.citizens_buck, "BUCK"],
       ["Waiting for buybacks", exit?.fund_usdc, "USDC"],
       ["Saved wages sent to the basket", economy.basket_saving_usdc, "USDC"],
     ].filter(([, value]) => value != null).flatMap(([label, value, unit]) => [

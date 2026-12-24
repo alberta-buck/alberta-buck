@@ -168,10 +168,100 @@ basket and sets firms' reserve to 45 days. It missed 1.38M USDC of wages.
   while firms are 12.3M and 29.9M short. The same limit slows both sides,
   so K at higher adoption is not yet settled demand.
 
+** Built for the next test
+All are off unless set, and with them off a run repeats sweep y exactly.
+- [[file:../../../core/js/src/agents/community-liquidity.js][Trading depth]]: once the opening funders leave, citizens add spare BUCK and
+  saved USDC until each side of the BUCK/USDC pool holds N days of BUCK
+  wages. =--liquidity-wage-days=
+- [[file:../../../core/js/src/agents/firm-credit.js][Firm credit]]: firms issue BUCK against insured buildings, vehicles and
+  stock. They draw only for bills they cannot cover and repay from BUCK
+  above their reserve. Pledged assets are a share of yearly BUCK wages, an
+  assumption. =--operating-firm-assets-pct=
+- Newcomers' mortgages: each new citizen brings a share of what a founding
+  citizen owed. =--owner-newcomer-loan-pct=
+- The simulator drops blocks older than about a week. Contract state is kept.
+
+** Results, sweep z
+Means and minimums cover the last 360 closes. L is 30 days of trading depth,
+F is firm assets of 100%, and N is newcomers' mortgages of 100%. N50 is 50%.
+Overdue wages are the most seen at any close.
+
+| Run              | Closes | Lowest K | End K | Error | Mortgages | Overdue BUCK, USDC |
+|------------------+--------+----------+-------+-------+-----------+--------------------|
+| mid L            |    730 |    0.536 | 0.607 | 0.41% |       6.6 | 0, 0               |
+| mid F            |    730 |    0.510 | 0.570 | 0.37% |      10.3 | 0, 0               |
+| mid N            |    730 |    0.316 | 0.316 | 0.92% |      72.0 | 0, 0               |
+| mid L N50 F      |    730 |    0.469 | 0.481 | 0.40% |      30.8 | 0, 0               |
+| mid L N F        |    730 |    0.415 | 0.421 | 0.51% |      59.2 | 0, 0               |
+| 30% pay, L       |    730 |    0.607 | 0.711 | 0.59% |       2.6 | 3.33M, 11.12M      |
+| 30% pay, F       |    730 |    0.517 | 0.574 | 0.44% |      10.6 | 0, 0.03M           |
+| 30% pay, L N F   |    730 |    0.450 | 0.457 | 0.50% |      53.1 | 0, 0.25M           |
+| base L N F       |    730 |    0.201 | 0.213 | 0.51% |      86.9 | 0, 0               |
+| opens at mid     |    730 |    0.293 | 0.337 | 0.37% |      74.3 | 0, 0               |
+| mid              |   1460 |    0.585 | 0.703 | 0.64% |       1.5 | 13.89M, 0.25M      |
+| mid L N F        |   1460 |    0.320 | 0.323 | 0.55% |     125.5 | 0, 0               |
+
+- Newcomers' mortgages decide K. Without them mid climbs to 0.70 in four
+  years as owners run out of loans to refinance. With them it falls to 0.32.
+  The K above 0.5 in sweep y was partly a shortage of mortgages.
+- A growing economy tends toward one K: BUCK debt per person over property
+  per person. Holding 0.5 needs more BUCK use per person, or less mortgage.
+- Firm credit pays the overdue wages at 30%. Firms end owing 23.8M. Total
+  issue rises by that debt, so it does not raise K.
+- Deeper trading alone moves the shortage. At 30% it drains the USDC firms
+  need for wages. Firm credit and trading depth work better together.
+- mid also falls behind on BUCK wages after two years. Two-year runs
+  were too short to show it.
+- Opening directly at 20% of pay needs far more BUCK issued on day 0. K
+  settles near 0.3. BUCK use must grow from a smaller start.
+
+** Results, sweep aa: four years
+All include firm assets of 100%. New is newcomers' mortgages. Firms owe is
+their own BUCK debt at the end, in M. K is over the last 360 closes.
+
+| Pay in BUCK | New  | Trading depth | Mean K | End K | Error | Owners owe | Firms owe | Most USDC wages overdue |
+|-------------+------+---------------+--------+-------+-------+------------+-----------+-------------------------|
+| 20%         |  50% | 30 days       |  0.421 | 0.416 | 0.43% |       74.4 |      18.3 | 0                       |
+| 20%         |  50% | none          |  0.359 | 0.341 | 0.66% |       68.4 |      30.1 | 0                       |
+| 30%         |  50% | 30 days       |  0.349 | 0.318 | 0.60% |       64.5 |      71.9 | 2.39M                   |
+| 30%         |  50% | none          |  0.352 | 0.335 | 0.70% |       65.6 |      84.0 | 0                       |
+| 30%         | 100% | 30 days       |  0.326 | 0.283 | 0.63% |       78.1 |      62.8 | 1.71M                   |
+| 40%         | 100% | 30 days       |  0.211 | 0.100 | 1.44% |       58.7 |     114.8 | 5.10M                   |
+
+- No run holds K at 0.5 for four years. K was falling at the end of each.
+- More BUCK pay does not raise K here. Firms issue the extra BUCK
+  themselves and crowd out owners. At 40% K falls to its floor.
+- Cause: citizens return 90% of BUCK wages to firms as spending and save
+  the rest. Nothing brings the other 10% back. In year four firms paid
+  328M of BUCK wages at 20% pay and received 297M. At 40% the gap was 63M.
+- Firms fill the gap by buying BUCK with USDC and by drawing on assets.
+  They repaid nothing in year four, so credit meant for short gaps became
+  permanent supply. Saved USDC already returns through home improvements.
+  Saved BUCK has no such route.
+- Trading depth helps at 20%. It lets citizens' spare BUCK reach firms.
+
+Openings that ramp from 10% to 20% of pay over 60 days, 730 closes, all
+three features, newcomers at 50%:
+
+| Wealth in BUCK | Lowest K | Mean K | End K | Error |
+|----------------+----------+--------+-------+-------|
+| 5%             |    0.442 |  0.456 | 0.466 | 0.34% |
+| 10%            |    0.438 |  0.448 | 0.464 | 0.36% |
+
+- The sandbox now opens on the 10% version, the moderate mix. No wages were
+  overdue. It is a sound start but does not reach K 0.5.
+- A browser tab ran this world to day 904 with no errors. Memory peaked at
+  about 890 MB.
+
 ** Next
-- [ ] Let BUCK/USDC liquidity grow with BUCK trade, then repeat mid and
-  adopt30. This decides how much of the higher K is real demand.
-- [ ] Give new citizens mortgages, so issuers do not run out.
-- [ ] Decide which demand changes are believable. Prefer uses of BUCK that
-  real firms and households have over larger assumed balances.
-- [ ] Trim WebEVM history so a browser tab can run past two years.
+- [X] Let BUCK/USDC liquidity grow with BUCK trade, then repeat.
+- [X] Give new citizens mortgages, so issuers do not run out.
+- [X] Trim WebEVM history so a browser tab can run past two years.
+- [ ] Return saved BUCK to firms. Citizens spend BUCK above their targets on
+  local projects, as they already do with saved USDC. Accept if firms'
+  debt stops growing and K stops falling over four years.
+- [ ] Give firm credit a purpose and an end. Draw to buy buildings, vehicles
+  and stock that then join the pledge, and repay on a schedule from sales.
+  Limit draws for wages to short gaps.
+- [ ] Find evidence for newcomers' mortgages and firms' assets per person.
+  K in a growing economy follows debt per person over property per person.

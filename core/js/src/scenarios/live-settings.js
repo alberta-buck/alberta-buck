@@ -63,6 +63,10 @@ export const LIVE_SETTINGS = [
       e.firmCashDays = value;
       e.firmCashFloors.clear();
     }, { target: (world) => world.operatingEconomy?.usdcFlows ? world.operatingEconomy : null }),
+  economy("liquidity_wage_days", "BUCK trading depth",
+    "Citizens add spare BUCK and saved USDC until each side of the pool holds this many days of BUCK wages. Starts once the opening funders have left.",
+    { group: "demand", minor: true, unit: "days", min: 0, max: 90, step: 5 },
+    (l) => l.days, (l, value) => { l.days = value; }, { target: (world) => world.liquidity ?? null }),
   economy("citizen_arrival_rate", "New citizens",
     "Each brings starting money, a job and spending.",
     { group: "demand", unit: "a year", min: 0, max: 50_000, step: 500 },
@@ -75,6 +79,19 @@ export const LIVE_SETTINGS = [
         const levels = thresholds(o.settings.cohorts, value);
         for (const c of o.cohorts) c.threshold = c.legacy ? BigInt(-value * 100) : levels[c.index];
       } }),
+  economy("operating_firm_assets_pct", "Firms' assets pledged for BUCK",
+    "Insured buildings, vehicles and stock, as a share of yearly BUCK wages. Firms draw on them for bills they cannot cover.",
+    { group: "supply", unit: "%", min: 0, max: 300, step: 10 },
+    (e) => e.firmCredit.assetsPct, (e, value) => { e.firmCredit.assetsPct = value; },
+    { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
+  economy("operating_firm_credit_days", "Bills firms cover with their own BUCK",
+    "How many days of coming BUCK bills a firm may cover by drawing.",
+    { group: "supply", minor: true, unit: "days", min: 0, max: 60, step: 1 },
+    (e) => e.firmCredit.days, (e, value) => { e.firmCredit.days = value; },
+    { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
+  owner("newcomer_loan_pct", "Mortgages new citizens bring",
+    "Compared with what each founding citizen owed.",
+    { group: "supply", unit: "%", min: 0, max: 300, step: 10 }),
   owner("service_pct", "Owners' yearly debt payments",
     "Share of all their debt, paid from saved wages. Must cover the mortgage interest.",
     { group: "supply", unit: "%", min: 6, max: 30, step: 1 }, {

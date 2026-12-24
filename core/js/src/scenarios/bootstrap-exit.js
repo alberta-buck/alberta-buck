@@ -5,6 +5,7 @@ import { encodeFunctionData, encodePacked, keccak256 } from "viem";
 import { buyBuck, openTrading } from "../market.js";
 import { netPurchaseExpected, observeNetMarket } from "../net-market-quote.js";
 import { TransactionReverted } from "../session.js";
+import { mintHeld } from "../agents/community-liquidity.js";
 import { retirePrincipal } from "../agents/retire-principal.js";
 import { fullRangeTicks } from "../v3.js";
 
@@ -112,13 +113,7 @@ export class BootstrapExit {
     const buckPart = out.buck * share / (BP * BP), usdcPart = out.usdc * share / (BP * BP);
     if (buckPart) await this.exec(world, buck, "transfer", [this.lp.address, buckPart]);
     if (usdcPart) await this.exec(world, usdc, "transfer", [this.lp.address, usdcPart]);
-    // The pool pays out BUCK net of the demurrage it has accrued, but a new
-    // position is charged the nominal amount. Size it from the cash in hand.
-    const [heldBuck, heldUsdc] = await Promise.all([session.call(buck, "balanceOf", [this.lp.address]),
-      session.call(usdc, "balanceOf", [this.lp.address])]);
-    const minted = min(heldBuck * total / q.reserve_buck, heldUsdc * total / q.reserve_usdc) * 9_990n / BP;
-    if (minted) await session.send(this.lp, "mint", [p.pool.address, p.lo, p.hi, minted, p.t0, p.t1],
-      { tag: "bootstrap:community-mint", gas: 3_000_000n });
+    const minted = await mintHeld(world, this.lp, q, total);
     this.book.released_buck += out.buck;
     this.book.released_usdc += out.usdc;
     this.book.sold_position_usdc += paid;

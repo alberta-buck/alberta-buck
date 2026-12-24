@@ -63,6 +63,21 @@ export async function webevmSession({ accountIndex = 0, journal = null, engine =
   return session;
 }
 
+/** Forget blocks, receipts and logs below `block`, apart from genesis. State is
+ *  untouched: loading a dump without accounts, code or storage only rebuilds the
+ *  node's history. Its archive otherwise grows by megabytes a simulated day. */
+export async function trimHistory(session, block) {
+  const node = session.webevm;
+  if (!node || !(block > 0)) return;
+  const dump = await node.dumpState();
+  const blocks = dump.blocks.filter((b) => b.number === 0 || b.number >= block);
+  if (blocks.length === dump.blocks.length) return;
+  const kept = blocks.flatMap((b) => b.transactions);
+  const only = (rows) => Object.fromEntries(kept.filter((hash) => hash in rows).map((hash) => [hash, rows[hash]]));
+  await node.loadState({ ...dump, accounts: {}, code: {}, storage: {}, blocks,
+    receipts: only(dump.receipts), transactions: only(dump.transactions) });
+}
+
 /** The whole chain as JSON-safe data: state, every block, receipt and log (webevm's dumpState). */
 export async function snapshotWebevm(session) {
   if (!session.webevm) throw new Error("snapshotWebevm: not a webevm session");

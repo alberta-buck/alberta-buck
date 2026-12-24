@@ -106,7 +106,10 @@ Open =http://127.0.0.1:8985/?tab=savings=. With =sim-server.json= set to
 =null=, Savings starts a WebEVM worker in the tab. It opens a
 growing economy with K at 0.50 and one tick per day. Property owners
 refinance mortgages into BUCK, and the opening funders withdraw over 180
-days. World settings control the seed, price tape, starting K and ticks
+days. The share of pay in BUCK rises from 10% to 20% over 60 days. New
+citizens bring mortgages half the size of the founders', firms can issue
+BUCK against their own insured assets, and citizens deepen the BUCK/USDC
+pool once the opening funders have left. World settings control the seed, price tape, starting K and ticks
 per day. =More opening conditions= holds the household and operating
 setup. A browser that has run another world keeps those settings. Choose
 =Default growing economy= to return to this one. Choose historical prices, a reverting tape with historical
@@ -122,8 +125,8 @@ world advances. Allow subsequent closes for the basket and households to
 respond. The local run ends at the last close on its price tape.
 
 =Steer the economy= changes the running world. Its sliders set how much
-BUCK firms and citizens use and hold, and how property owners issue and
-repay it. A change applies from the next simulated day. Dashed lines on
+BUCK firms and citizens use and hold, and how property owners and firms
+issue and repay it. A change applies from the next simulated day. Dashed lines on
 the K and BUCK charts mark it, and =Changes so far= lists it. =Return to
 opening values= undoes every change. =New world= keeps the current slider
 values, and =Reset= restores the opening ones. The panel estimates how

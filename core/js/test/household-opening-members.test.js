@@ -110,7 +110,7 @@ test("local savings frames read an installed sleeve's valuation", async () => {
       if (contract === sleeve) observed.push(name);
       return 0n;
     } },
-    pop: { members: [] }, shock: {}, keeper: { responseCounters: {}, arb: { triangles: 0 } },
+    pop: { members: [] }, liveChanges: [], shock: {}, keeper: { responseCounters: {}, arb: { triangles: 0 } },
     savings: async () => null,
   });
   assert.equal((await sim.frame(0)).sleeve_value, "0");

@@ -40,7 +40,7 @@ export async function readSupplyBreakdown(sim, frame, pools, basketCash) {
     simlp: [simlp.address],
     opening_depositor: sim.depositor?.proxy ? [sim.depositor.proxy.address] : [],
     owners: sim.owners ? sim.owners.cohorts.filter((c) => !c.legacy).map((c) => c.address) : [],
-    community_lp: sim.bootstrapExit ? [sim.bootstrapExit.lp.address] : [],
+    community_lp: sim.liquidity ? [sim.liquidity.lp.address] : [],
     desk: desk ? [desk.address] : [],
     opening_property: openingProperty ? [openingProperty] : [],
     shock: shock ? [shock] : [],
@@ -85,9 +85,10 @@ export async function readSupplyBreakdown(sim, frame, pools, basketCash) {
     return read(s.contractAt(claimBookAbi, address), "deferredPrincipal");
   };
   const [simlpPrincipal, ownersPrincipal, deskPrincipal, propertyPrincipal, shockPrincipal, deferred,
-    basketPrincipal, cash] = await Promise.all([
+    firmsPrincipal, basketPrincipal, cash] = await Promise.all([
     principalOf(rawHolders.simlp), principalOf(rawHolders.owners), principalOf(rawHolders.desk), principalOf(rawHolders.opening_property),
-    principalOf(rawHolders.shock), deferredPrincipal(), frame.sv?.L ?? read(basket, "lien"),
+    principalOf(rawHolders.shock), deferredPrincipal(),
+    op?.firmCredit.lines.size ? principalOf(op.businesses.map((firm) => firm.wallet.address)) : null, frame.sv?.L ?? read(basket, "lien"),
     Promise.all(Object.entries(rawHolders).map(async ([group, owners]) => [group,
       group === "basket" && basketCash != null ? basketCash
         : sum(await Promise.all(owners.map((owner) => read(buck, "netBalanceOf", [owner]))))])),
@@ -96,7 +97,7 @@ export async function readSupplyBreakdown(sim, frame, pools, basketCash) {
   return {
     issuers: reconcile(frame.supply, {
       basket: basketPrincipal, simlp: simlpPrincipal, owners: ownersPrincipal, opening_property: propertyPrincipal,
-      households: householdPrincipal, desk: deskPrincipal, shock: shockPrincipal, jubilee_deferred: deferred,
+      households: householdPrincipal, desk: deskPrincipal, ...(firmsPrincipal == null ? {} : { businesses: firmsPrincipal }), shock: shockPrincipal, jubilee_deferred: deferred,
     }),
     holders: reconcile(frame.supply, {
       pool_buck_usdc, pools_token_buck, ...Object.fromEntries(cash), households: householdCash,

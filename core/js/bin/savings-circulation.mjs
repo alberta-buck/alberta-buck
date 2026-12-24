@@ -13,12 +13,14 @@ import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-wor
 
 // Whole-number scenario settings passed through unchanged when present.
 const passThrough = ["owner-cohorts", "owner-loans-usd", "owner-loans-per-year-usd", "owner-ltv-pct", "owner-apr-bp", "owner-service-pct", "owner-turnover-pct", "owner-prepay-x", "owner-interest-local-pct", "owner-accept-discount-bp", "owner-local-lending", "bootstrap-exit-days", "bootstrap-exit-start", "bootstrap-floor-pct", "bootstrap-deposit-surplus", "liquidity-buck",
-  "operating-basket-saving-pct"];
+  "operating-basket-saving-pct", "operating-firm-assets-pct", "operating-firm-credit-days", "owner-newcomer-loan-pct", "liquidity-wage-days"];
 const arms = {
   "fixed-2": { start: 2, end: 2, adoptionDays: 0 },
   "fixed-5": { start: 5, end: 5, adoptionDays: 0 },
   "fixed-10": { start: 10, end: 10, adoptionDays: 0 },
+  "fixed-20": { start: 20, end: 20, adoptionDays: 0 },
   "fixed-25": { start: 25, end: 25, adoptionDays: 0 },
+  "grow-20": { start: 10, end: 20, adoptionDays: 60 },
   slow: { start: 2, end: 10, adoptionDays: 730 },
   launch: { start: 0, end: 10, adoptionDays: 90 },
   rapid: { start: 2, end: 10, adoptionDays: 90 },
@@ -379,6 +381,7 @@ async function run() {
       ...(op.property_owner && { property_owner: op.property_owner }),
       ...(frame.live_changes && { live_changes: frame.live_changes }),
       ...(frame.owner_cohorts && { owner_cohorts: frame.owner_cohorts }),
+      ...(frame.community_liquidity && { community_liquidity: frame.community_liquidity }),
       ...(frame.bootstrap_exit && { bootstrap_exit: frame.bootstrap_exit }),
       k, k_at_floor: BigInt(frame.buckK) === kMin, k_at_ceiling: BigInt(frame.buckK) === kMax,
       price: scaled(frame.buck_usd, "USD/BUCK"),

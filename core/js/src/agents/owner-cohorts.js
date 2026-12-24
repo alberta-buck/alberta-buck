@@ -4,19 +4,19 @@
 // retained USDC wages. The lender outside the economy is an explicit book.
 import { buyBuck, openTrading, sellBuck } from "../market.js";
 import { netPurchaseExpected, netSaleExpected, observeNetMarket } from "../net-market-quote.js";
-import { IssuancePending } from "../net-world.js";
 import { TransactionReverted } from "../session.js";
+import { PREMIUM_RATE_BP, UTILIZATION_BP, coverageFor, executeDraw, issueRoom, planDraw } from "./issue-principal.js";
 import { LocalLender, buildingLoan } from "./local-lender.js";
 import { retirePrincipal } from "./retire-principal.js";
 import { fairUsdc } from "./net-household.js";
 
-const RAW = 1_000_000n, BP = 10_000n, PPM = 1_000_000n, WAD = 10n ** 18n;
+export { UTILIZATION_BP, coverageFor, issueRoom };
+
+const RAW = 1_000_000n, BP = 10_000n, PPM = 1_000_000n;
 const LENDER = "0x000000000000000000000000000000000000dEaD";
-const PREMIUM_RATE_BP = 25n, PREMIUM_WAD = PREMIUM_RATE_BP * 10n * WAD / BP;
 const YEAR = 365n, PAY_DAYS = 7;
 const DEPTH_BP = 50n;                 // one order: at most 0.5% of the pool's reserve
 const MIN_LOT = 2_000n * RAW;
-export const UTILIZATION_BP = 9_500n;        // keep a little room below the K limit
 const FACE_YEARS = 10n;               // unactivated face pledged once for later arrivals
 const min = (...v) => v.reduce((a, b) => a < b ? a : b);
 const max = (a, b) => a > b ? a : b;
@@ -28,6 +28,7 @@ const FIELDS = {
   owner_apr_bp: [550, 0, 10_000], owner_service_pct: [8, 0, 100], owner_turnover_pct: [6, 0, 100],
   owner_prepay_x: [2, 0, 100], owner_interest_local_pct: [0, 0, 100],
   owner_accept_discount_bp: [0, 0, 2_000], owner_local_lending: [0, 0, 1],
+  owner_newcomer_loan_pct: [0, 0, 300],
 };
 
 export function ownerCohortSettings(sets) {
@@ -63,21 +64,6 @@ export function issueSpeed(premiumPpm, threshold) {
   return premiumPpm <= threshold ? 0n : 33_333n * min(premiumPpm - threshold, 10_000n) / 10_000n;
 }
 
-/** Refinancing capacity at K. Existing principal is never called when K falls. */
-export function issueRoom({ enrolled, k, principal }) {
-  return excess(enrolled * min(k, WAD) / WAD * UTILIZATION_BP / BP, principal);
-}
-
-/** Additional face to activate before drawing `amount`. After K falls the
- *  active cover may no longer support existing principal, so the new cover
- *  must make up that gap as well as support the draw and its premium. */
-export function coverageFor({ amount, principal, activated, k }) {
-  const spread = k - PREMIUM_WAD;
-  if (spread <= 0n) return null;
-  const short = excess(principal + amount, activated * k / WAD);
-  return short ? short * WAD * 1002n / (spread * 1000n) + 1n : 0n;
-}
-
 export class OwnerCohorts {
   constructor(settings) {
     this.settings = settings;
@@ -107,8 +93,10 @@ export class OwnerCohorts {
       c.arrivals = BigInt(loans_per_year_usd) * RAW / n;
       c.enrolled = c.loan * 100n / ltv;
       c.book.opening_loans_usdc = c.loan;
+      c.citizens = operating.citizens;
       // Building adds collateral later. The unactivated face costs nothing.
-      const face = c.enrolled * (this.lender ? 2n : 1n) + c.arrivals * FACE_YEARS * 100n / ltv;
+      const newcomers = operating.annualMicros / RAW * FACE_YEARS * this.newcomerLoan(100) / n;
+      const face = c.enrolled * (this.lender ? 2n : 1n) + (c.arrivals * FACE_YEARS + newcomers) * 100n / ltv;
       const proxy = await world.proxyFor(c.key);
       c.address = proxy.address;
       if (face) {
@@ -136,6 +124,12 @@ export class OwnerCohorts {
       await this.refresh(world, c);
       c.book.opening_principal_buck = c.principal;
     }
+  }
+
+  /** Mortgage each new citizen brings, as a share of what a founding citizen owed. */
+  newcomerLoan(pct = this.settings.newcomer_loan_pct) {
+    const founders = BigInt(this.operating.initialCitizens);
+    return founders ? BigInt(this.settings.loans_usd) * RAW * BigInt(pct) / (100n * founders) : 0n;
   }
 
   async refresh(world, c) {
@@ -179,7 +173,11 @@ export class OwnerCohorts {
   async payday(world, c, day, { q, fair }) {
     const days = BigInt(day - c.paidThrough), s = this.settings;
     c.paidThrough = day;
-    const arrived = c.arrivals * days / YEAR;
+    let arrived = c.arrivals * days / YEAR;
+    if (!c.legacy) {
+      arrived += BigInt(this.operating.citizens - c.citizens) * this.newcomerLoan() / BigInt(this.settings.cohorts);
+      c.citizens = this.operating.citizens;
+    }
     c.loan += arrived;
     c.enrolled += arrived * 100n / BigInt(s.ltv_pct);
     c.book.arrived_loans_usdc += arrived;
@@ -254,17 +252,10 @@ export class OwnerCohorts {
   }
 
   async issue(world, c, market, wanted, refinance) {
-    const ops = world.netCreditOps, owner = { address: c.address };
-    const free = await ops.quoteIssue(c.id, 0n);
-    let amount = min(wanted, market.q.reserve_buck * DEPTH_BP / BP), coverage = 0n;
-    if (amount > free.maxSpendable) {
-      const available = excess(min(c.enrolled, c.face), c.activated);
-      const needed = coverageFor({ amount, principal: c.principal, activated: c.activated, k: market.k });
-      if (needed === null) return false;
-      coverage = min(available, needed);
-    }
-    const quote = coverage ? await ops.quoteIssue(c.id, coverage) : free;
-    amount = min(amount, quote.maxSpendable);
+    const owner = { address: c.address };
+    const plan = await planDraw(world.netCreditOps, c, min(wanted, market.q.reserve_buck * DEPTH_BP / BP), market.k);
+    if (!plan) return false;
+    const { amount, quote } = plan;
     if (amount < MIN_LOT) { c.status = "no-room"; return false; }
     // Restoring cover costs a premium once and reopens the whole refinancing.
     if (quote.premium * 20n > refinance) { c.status = "premium"; return false; }
@@ -279,12 +270,7 @@ export class OwnerCohorts {
       return this.buy(world, c, market, cost);
     }
     c.needGate = quote.reserveRequired * 102n / 100n;
-    const pool = await world.session.call(world.buck, "insurerPool", [world.operator.account.address]);
-    try {
-      await ops.issueCandidate(owner, { tokenId: c.id, coverage, requestedSpendable: amount,
-        maxPremium: quote.premium, premiumPool: pool, reasons: [] });
-    } catch (error) {
-      if (!(error instanceof IssuancePending) || !error.reverted) throw error;
+    if (!await executeDraw(world, owner, c.id, plan)) {
       c.book.refusals += 1n;
       c.status = "issue-refused";
       return false;
