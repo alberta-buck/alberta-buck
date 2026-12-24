@@ -165,6 +165,13 @@ test("portfolio marks at reference parity and freezes the funded target", async 
   assert.deepEqual(totals, { buy_intended_usdc: 5250n, buy_cash_limited_usdc: 2250n, buy_depth_limited_usdc: 500n,
     buy_unquoted_usdc: 0n, buy_refused_usdc: 2500n, buy_filled_usdc: 0n, buy_unfilled_usdc: 0n,
     buy_quoted_buck: 2493n, buy_quoted_usdc: 2500n, buy_received_buck: 0n });
+  // A firm may use cash above its USDC wage floor: 11,000 less 7,000 here.
+  economy.firmCashFloors.set(citizen.address, 7_000n);
+  const priorFlows = { ...economy.flows };
+  await economy.reserve(world, citizen, 4000n, { portfolio: true });
+  assert.equal(buyTotals().buy_cash_limited_usdc - totals.buy_cash_limited_usdc, 1250n);
+  economy.firmCashFloors.clear();
+  economy.flows = priorFlows;
   held = 4750n;
   await economy.markPortfolio(world, 2);
   await economy.reserve(world, citizen, 4000n, { portfolio: true });

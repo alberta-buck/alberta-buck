@@ -37,6 +37,7 @@ const { values: args } = parseArgs({
     "sleeve-parity": { type: "boolean" },
     "wages-first": { type: "boolean" },
     "save-buck-proceeds": { type: "boolean" },
+    "firm-cash-days": { type: "string" },
     "senior-liens": { type: "boolean" },
     ...Object.fromEntries(["basket-opening-buck", "owner-reserve-pct", "improvement-pct", "citizens", "citizen-stop-day", "household-stop-day", "portfolio-pct", "saver-rate", "investor-rate",
       "portfolio-days", "conversion-days", "payroll-buffer-days", "business-borrowers", "wealth-usd", "convert-pct", "ticks-per-day", "k0-pct", "debtor-rate", "adoption-days"]
@@ -73,6 +74,7 @@ if (args.help) {
   console.log("--ticks-per-day 1–48, --k0-pct 10–90, --debtor-rate 0–1000 per year, --adoption-days 0–36500.");
   console.log(`${passThrough.map((key) => "--" + key).join(", ")}: whole numbers, see owner-cohorts.js and bootstrap-exit.js.`);
   console.log("--no-pair-trading with --maintenance-only leaves parity sizing only. --sleeve-parity cuts sleeve credit as BUCK gets cheap.");
+  console.log("--firm-cash-days N lets firms fill BUCK reserves from cash above N days of USDC wages.");
   console.log("--save-buck-proceeds counts USDC from citizens' surplus BUCK wages as savings.");
   console.log("--wages-first lets firms use protected cash for BUCK bills due this pay period.");
   console.log("--k-anchor-days N moves resting K toward working K by 1/N a day. --k-leak-days N sets the pull back to resting K, default 0 for none. The contract default is 365.");
@@ -184,6 +186,7 @@ async function run() {
     ...Object.fromEntries(["k-anchor-days", "k-leak-days"].filter((key) => args[key] != null)
       .map((key) => [`machine.${key.replaceAll("-", "_")}`, integerOption(key, 0, 36500, 0)])),
     ...(args["wages-first"] && { "scenario.operating_wages_first": true }),
+    ...(args["firm-cash-days"] != null && { "scenario.operating_firm_cash_days": integerOption("firm-cash-days", 0, 365, 0) }),
     ...(args["save-buck-proceeds"] && { "scenario.operating_save_buck_proceeds": true }),
     ...(args["no-pair-trading"] && { "machine.pair_trading": false }),
     ...(args["sleeve-parity"] && { "machine.sleeve_parity": true }),

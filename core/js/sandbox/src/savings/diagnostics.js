@@ -20,7 +20,7 @@ const SETTINGS_FIELDS = [
   "scenario.operating_adoption_days", "scenario.operating_short_days", "scenario.operating_mid_days",
   "scenario.operating_business_days", "scenario.operating_start_day", "scenario.operating_reserve_currency",
   "scenario.operating_basket_saving_pct", "scenario.owner_cohorts", "scenario.owner_loans_usd", "scenario.owner_loans_per_year_usd",
-  "scenario.owner_ltv_pct", "scenario.owner_apr_bp", "scenario.owner_service_pct", "scenario.owner_turnover_pct", "scenario.owner_prepay_x", "scenario.owner_interest_local_pct", "scenario.owner_accept_discount_bp", "scenario.owner_local_lending", "scenario.operating_wages_first", "scenario.operating_save_buck_proceeds", "scenario.bootstrap_deposit_surplus",
+  "scenario.owner_ltv_pct", "scenario.owner_apr_bp", "scenario.owner_service_pct", "scenario.owner_turnover_pct", "scenario.owner_prepay_x", "scenario.owner_interest_local_pct", "scenario.owner_accept_discount_bp", "scenario.owner_local_lending", "scenario.operating_wages_first", "scenario.operating_save_buck_proceeds", "scenario.operating_firm_cash_days", "scenario.bootstrap_deposit_surplus",
   "scenario.bootstrap_exit_days", "scenario.bootstrap_exit_start", "scenario.bootstrap_floor_pct", "scenario.liquidity_buck",
   "scenario.prices", "scenario.price_noise_pct", "scenario.sine_amplitude_pct",
   "scenario.usd_inflation_pct", "scenario.basket_opening_buck", "scenario.opening_depositor_usdc", "deploy.k0", "machine.rebalance_mode",

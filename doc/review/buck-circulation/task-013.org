@@ -40,14 +40,66 @@ principal again to buyers and to owners who build.
   was never counted as savings, so nothing spent it.
 - K sat at its 0.10 floor for 83 closes, 78 without the lender.
 
-** Running, sweep s
-- [ ] =--save-buck-proceeds= counts that USDC as savings.
-- [ ] =--bootstrap-deposit-surplus 1= lends SimLP's surplus through the local
-  lender once its BUCK debt is gone. The lender owes it back. Whether an
-  opening funder would do this is an assumption.
-- g0-p and g0-s test each alone, g0-ps both, plus the revert tape and
-  growth from K0 0.25, 0.40 and 0.75. All include the lender.
-- Accept if firms' USDC stops falling over days 370-729 at zero growth and
-  K leaves the 0.10 floor.
-- Confirm SimLP's deposit happens near day 200. The short trial ended
-  before its debt was gone.
+** Results, sweep s, 730 closes
+p counts BUCK sale proceeds as savings. s lends SimLP's surplus.
+Firms' USDC is the mean of days 370-459 and of days 640-729.
+
+| Run (zero growth)    | Firms' USDC, M | End K | Closes at floor | Error |
+|----------------------+----------------+-------+-----------------+-------|
+| lender only, l/g0    | 21.5 to 14.4   | 0.185 |              98 | 0.77% |
+| p                    | 25.6 to 22.3   | 0.184 |              96 | 0.73% |
+| s                    | 23.9 to 23.1   | 0.167 |              84 | 0.70% |
+| p and s              | 28.1 to 31.3   | 0.167 |              95 | 0.69% |
+| p and s, revert tape | 19.8 to 21.8   | 0.204 |              69 | 0.84% |
+
+- [X] Firms' USDC stops falling with both fixes. No wages are overdue.
+- [ ] K leaves the floor. It returns to 0.17-0.20 but still sat at 0.10
+  for 69-95 closes. Cash was not the cause.
+- [X] SimLP deposits 8.7-9.1M on days 221-226 and the lender reconciles.
+- With growth and both fixes, starts of 0.25, 0.40 and 0.75 end at 0.256,
+  0.274 and 0.267, a spread of 0.018. Errors are 0.37%, 0.46% and 1.12%.
+  The 0.75 start still overshoots, to 0.20.
+
+** Next cause: firms could not buy the BUCK they need
+The model froze 75% of each firm's opening USDC. In s/g0-ps firms held
+31.7M USDC and needed about 1.5M for a day's wages, yet held 3.9M BUCK
+against a 6.7M target. Almost every purchase they intended was refused
+for lack of convertible cash. With growth they held 7.6M against 13.3M.
+This removes BUCK demand and would push K down.
+
+=--firm-cash-days N= lets a firm keep N days of USDC wages and fill its
+BUCK reserve target from the rest. The targets, 21 to 56 days of BUCK
+bills, are assumptions.
+
+** Results, sweep v, 730 closes
+BUCK is firms' mean holding over days 640-729 as a share of their payment
+reserve target. d7 and d14 are the days of USDC wages kept.
+
+| Run                | Lowest K | End K | Error | BUCK | Outside 2% |
+|--------------------+----------+-------+-------+------+------------|
+| Zero growth, off   |    0.100 | 0.167 | 0.69% |  67% |         2% |
+| Zero growth, d7    |    0.199 | 0.214 | 0.44% | 133% |         0% |
+| Zero growth, d14   |    0.167 | 0.204 | 0.55% | 121% |         0% |
+| d7, revert tape    |    0.232 | 0.248 | 0.38% | 138% |         0% |
+| d7, K0 0.75        |    0.138 | 0.148 | 1.18% | 133% |        11% |
+| Growth, d7         |    0.267 | 0.364 | 0.39% | 123% |         0% |
+| Growth, d14        |    0.267 | 0.367 | 0.39% | 123% |         0% |
+| Growth d7, K0 0.25 |    0.167 | 0.345 | 0.36% | 123% |         0% |
+| Growth d7, K0 0.75 |    0.326 | 0.373 | 0.74% | 123% |         2% |
+
+- [X] K stays off the floor at zero growth. No wages are overdue.
+- [X] Firms reach their reserve target. They hold more than it because
+  =--portfolio-pct 5= also has them hold BUCK as savings.
+- [ ] Error under 1%. Seven of eight pass. Zero growth from K0 0.75 has
+  1.18%. K takes over 600 days to fall from 0.75, and BUCK is cheap until it does.
+- Growth from K0 0.25, 0.40 and 0.75 ends within 0.028. Zero growth from
+  0.40 and 0.75 ends 0.066 apart, with the 0.75 start still recovering.
+- With growth, K ends about 0.09 higher than in sweep s. Earlier K levels
+  were too low because this demand was blocked.
+
+** Running, sweep x
+- [ ] =sweep-x.sh= to x/ changes one assumption at a time around v/base-d7:
+  owners' accepted discount, opening loans, property turnover, payments,
+  basket saving, firms' BUCK savings, and the seed. Rank them by the change
+  in K at day 729. serv4 was rejected because payments must cover interest,
+  so =sweep-x2.sh= runs serv6. The largest need evidence or wide public ranges.
