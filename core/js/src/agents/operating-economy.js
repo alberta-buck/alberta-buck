@@ -6,6 +6,7 @@ import { HouseholdLivingVendors } from "./household-calendar.js";
 import { settleOperatingOpening } from "./operating-opening.js";
 import { OperatingUsdcFlows } from "./operating-usdc.js";
 import { FirmCredit } from "./firm-credit.js";
+import { FirmShares } from "./firm-shares.js";
 import { fairUsdc } from "./net-household.js";
 import { buyBuck, openTrading, sellBuck } from "../market.js";
 import { netPurchaseExpected, netSaleExpected, observeNetMarket } from "../net-market-quote.js";
@@ -129,6 +130,10 @@ export function operatingSettings(sets, population) {
   const firmAssetsPct = optionalWhole(sets, "operating_firm_assets_pct", 0, 1000) ?? 0;
   if (firmAssetsPct && !policy) throw new Error("scenario.operating_firm_assets_pct requires scenario.operating_income_usd");
   const firmCreditDays = optionalWhole(sets, "operating_firm_credit_days", 0, 365) ?? 14;
+  const firmRepayPct = policySetting(sets, "operating_firm_repay_pct", 0, 0, 100);
+  const shareSavingPct = policySetting(sets, "operating_share_saving_pct", 0, 0, 100);
+  if (shareSavingPct && !policy) throw new Error("scenario.operating_share_saving_pct requires scenario.operating_income_usd");
+  const shareYieldPct = policySetting(sets, "operating_share_yield_pct", 5, 0, 20);
   const payrollBufferDays = optionalWhole(sets, "operating_payroll_buffer_days", 0, 365) ?? 0;
   if (!matureOpening && !perHousehold && !annualMicros && initialCitizens === null) return null;
   const startDay = Number(sets["scenario.operating_start_day"] ?? 0);
@@ -148,7 +153,7 @@ export function operatingSettings(sets, population) {
     tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays,
     matureOpening, improvementPct, basketSavingPct,
     wagesFirst: String(wagesFirst) === "true", saveProceeds: String(saveProceeds) === "true",
-    firmCashDays, firmAssetsPct, firmCreditDays };
+    firmCashDays, firmAssetsPct, firmCreditDays, firmRepayPct, shareSavingPct, shareYieldPct };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -206,7 +211,9 @@ export class OperatingEconomy {
     this.saveProceeds = settings.saveProceeds ?? false;
     this.firmCashDays = settings.firmCashDays ?? 0;
     this.firmCashFloors = new Map();
-    this.firmCredit = new FirmCredit({ assetsPct: settings.firmAssetsPct ?? 0, days: settings.firmCreditDays ?? 14 });
+    this.firmCredit = new FirmCredit({ assetsPct: settings.firmAssetsPct ?? 0, days: settings.firmCreditDays ?? 14,
+      repayPct: settings.firmRepayPct ?? 0 });
+    this.firmShares = new FirmShares({ pct: settings.shareSavingPct ?? 0, yieldPct: settings.shareYieldPct ?? 5 });
     // Adopters move this share of retained USDC wages into the basket.
     this.basketSavingPct = BigInt(settings.basketSavingPct ?? 0);
     this.basketSavings = 0n;
@@ -737,6 +744,7 @@ export class OperatingEconomy {
       await this.reserve(world, this.midTerm, this.midTarget, { portfolio: true });
     }
     await this.citizenBudget(world, wages);
+    if (this.incomePolicy && this.reserveCurrency === "BUCK") await this.firmShares.step(world, this, elapsed);
     if (this.reserveCurrency === "BUCK") {
       await this.reserve(world, this.citizen, this.shortTarget, { portfolio: true });
       await this.reserve(world, this.midTerm, this.midTarget, { portfolio: true });
@@ -914,6 +922,7 @@ export class OperatingEconomy {
       policy.portfolio_target_buck = String([...this.portfolioTargets.values()].reduce((sum, amount) => sum + amount, 0n));
     }
     if (this.firmCredit.lines.size) Object.assign(policy, this.firmCredit.frame());
+    if (this.firmShares.capital.size) Object.assign(policy, this.firmShares.frame());
     if (this.payrollBufferDays) {
       const desired = this.businesses.map((firm) => this.payrollBuffers.get(firm.wallet.address) ?? 0n);
       policy.payroll_buffer_usdc = String(desired.reduce((sum, amount) => sum + amount, 0n));

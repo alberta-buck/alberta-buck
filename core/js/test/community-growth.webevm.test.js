@@ -31,6 +31,7 @@ test("firms draw on their assets, citizens deepen the pool and old blocks are dr
     urArtifact: json("alberta_buck/sim/artifacts/UniversalRouter.json"),
     sets: communitySettings({ ...growthSettings, "scenario.borrower": "", "scenario.bootstrap_exit_days": 14,
       "scenario.bootstrap_exit_start": 1, "scenario.operating_firm_assets_pct": 100, "scenario.operating_firm_credit_days": 60,
+      "scenario.operating_adoption_end_pct": 60, "scenario.operating_adoption_days": 5,
       "scenario.liquidity_wage_days": 90, "scenario.owner_newcomer_loan_pct": 100 }) });
   await sim.boot();
   const { poolUB } = sim.world;

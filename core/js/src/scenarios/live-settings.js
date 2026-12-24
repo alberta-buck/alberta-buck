@@ -13,7 +13,7 @@ const owner = (field, label, hint, range, extra) => ({ key: `scenario.owner_${fi
   write: (o, value) => { o.settings = { ...o.settings, [field]: value }; }, ...extra });
 
 export const LIVE_SETTINGS = [
-  economy("operating_adoption_end_pct", "Wages and bills paid in BUCK",
+  economy("operating_adoption_end_pct", "Wages and bills paid in BUCKs",
     `Moves over ${ADOPTION_RAMP_DAYS} days. Firms and citizens need larger BUCK reserves as it rises.`,
     { group: "demand", unit: "%", min: 0, max: 60, step: 1 },
     (e) => e.incomePolicy.endBp / 100,
@@ -29,13 +29,13 @@ export const LIVE_SETTINGS = [
       e.incomePolicy = { ...e.incomePolicy, businessDays: value };
       for (const firm of e.businesses) firm.reserveDays = value;
     }, { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
-  economy("operating_mid_days", "Citizens' emergency BUCK",
-    "Days of BUCK spending citizens set aside from wages.",
-    { group: "demand", minor: true, unit: "days", min: 0, max: 180, step: 1 },
+  economy("operating_mid_days", "Citizens' cash cushion",
+    "Days of spending citizens keep in BUCKs beyond the money they are about to spend.",
+    { group: "demand", unit: "days", min: 0, max: 180, step: 1 },
     (e) => e.incomePolicy.midDays,
     (e, value) => { e.incomePolicy = { ...e.incomePolicy, midDays: value }; },
     { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
-  economy("operating_portfolio_pct", "Wealth held in BUCK",
+  economy("operating_portfolio_pct", "Wealth held in BUCKs",
     "Share of their starting money that firms and citizens want to hold as BUCK savings.",
     { group: "demand", unit: "%", min: 0, max: 50, step: 1 },
     (e) => Number(e.portfolioBp) / 100,
@@ -43,18 +43,28 @@ export const LIVE_SETTINGS = [
       e.portfolioBp = BigInt(value * 100);
       if (!value) for (const address of e.portfolioTargets.keys()) e.portfolioTargets.set(address, 0n);
     }),
-  economy("operating_convert_pct", "Citizens' cash that may become BUCK",
-    "Limits how much of their opening USDC citizens can spend on BUCK.",
+  economy("operating_convert_pct", "Citizens' cash that may become BUCKs",
+    "Limits how much of their opening USDC citizens can spend on BUCKs.",
     { group: "demand", minor: true, unit: "%", min: 0, max: 100, step: 5 },
     (e) => Number(e.convertBp) / 100, (e, value) => { e.convertBp = BigInt(value * 100); }),
   economy("operating_basket_saving_pct", "Saved wages put in the basket",
-    "BUCK users' share of saved USDC wages that buys BUCK and joins the BuckBasket.",
+    "BUCK users' share of saved USDC wages that buys BUCKs and joins the BuckBasket.",
     { group: "demand", unit: "%", min: 0, max: 100, step: 5 },
     (e) => Number(e.basketSavingPct),
     (e, value) => {
       if (!e.basketSavingPct) e.markBasketSaving();
       e.basketSavingPct = BigInt(value);
     }, { target: (world) => world.operatingEconomy?.usdcFlows ? world.operatingEconomy : null }),
+  economy("operating_share_saving_pct", "Spare BUCKs put into firms' shares",
+    "Citizens' BUCKs above their own targets, invested each week. Firms retire their own BUCKs with it first.",
+    { group: "demand", unit: "%", min: 0, max: 100, step: 5 },
+    (e) => e.firmShares.pct, (e, value) => { e.firmShares.pct = value; },
+    { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
+  economy("operating_share_yield_pct", "What firms' shares pay",
+    "Yearly, in BUCKs, on the capital citizens put in. Firms pay it once a week of bills is covered.",
+    { group: "demand", minor: true, unit: "%", min: 0, max: 20, step: 1 },
+    (e) => e.firmShares.yieldPct, (e, value) => { e.firmShares.yieldPct = value; },
+    { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
   economy("operating_firm_cash_days", "Firms' USDC wage reserve",
     "Firms keep this many days of USDC wages and can fill BUCK reserves from the rest. Zero freezes most of their opening cash.",
     { group: "demand", minor: true, unit: "days", min: 0, max: 60, step: 1 },
@@ -64,7 +74,7 @@ export const LIVE_SETTINGS = [
       e.firmCashFloors.clear();
     }, { target: (world) => world.operatingEconomy?.usdcFlows ? world.operatingEconomy : null }),
   economy("liquidity_wage_days", "BUCK trading depth",
-    "Citizens add spare BUCK and saved USDC until each side of the pool holds this many days of BUCK wages. Starts once the opening funders have left.",
+    "Citizens add spare BUCKs and saved USDC until each side of the pool holds this many days of BUCK wages. Starts once the opening funders have left.",
     { group: "demand", minor: true, unit: "days", min: 0, max: 90, step: 5 },
     (l) => l.days, (l, value) => { l.days = value; }, { target: (world) => world.liquidity ?? null }),
   economy("citizen_arrival_rate", "New citizens",
@@ -72,22 +82,27 @@ export const LIVE_SETTINGS = [
     { group: "demand", unit: "a year", min: 0, max: 50_000, step: 500 },
     (e) => Number(e.annualMicros) / 1e6, (e, value, elapsed) => e.setArrivals(value, elapsed)),
   owner("accept_discount_bp", "Discount owners accept",
-    "How far below parity owners still sell new BUCK to pay off their mortgages.",
+    "How far below parity owners still sell new BUCKs to pay off their mortgages.",
     { group: "supply", unit: "%", min: 0, max: 1_000, step: 50, scale: 100 }, {
       write: (o, value) => {
         o.settings = { ...o.settings, accept_discount_bp: value };
         const levels = thresholds(o.settings.cohorts, value);
         for (const c of o.cohorts) c.threshold = c.legacy ? BigInt(-value * 100) : levels[c.index];
       } }),
-  economy("operating_firm_assets_pct", "Firms' assets pledged for BUCK",
+  economy("operating_firm_assets_pct", "Firms' assets insured for BUCKs",
     "Insured buildings, vehicles and stock, as a share of yearly BUCK wages. Firms draw on them for bills they cannot cover.",
     { group: "supply", unit: "%", min: 0, max: 300, step: 10 },
     (e) => e.firmCredit.assetsPct, (e, value) => { e.firmCredit.assetsPct = value; },
     { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
-  economy("operating_firm_credit_days", "Bills firms cover with their own BUCK",
+  economy("operating_firm_credit_days", "Bills firms cover with their own BUCKs",
     "How many days of coming BUCK bills a firm may cover by drawing.",
     { group: "supply", minor: true, unit: "days", min: 0, max: 60, step: 1 },
     (e) => e.firmCredit.days, (e, value) => { e.firmCredit.days = value; },
+    { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
+  economy("operating_firm_repay_pct", "BUCKs firms repay each year",
+    "Share of what firms owe that they retire from sales. Zero leaves it out until they hold more than their reserve.",
+    { group: "supply", unit: "%", min: 0, max: 100, step: 5 },
+    (e) => e.firmCredit.repayPct, (e, value) => { e.firmCredit.repayPct = value; },
     { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
   owner("newcomer_loan_pct", "Mortgages new citizens bring",
     "Compared with what each founding citizen owed.",
@@ -96,11 +111,11 @@ export const LIVE_SETTINGS = [
     "Share of all their debt, paid from saved wages. Must cover the mortgage interest.",
     { group: "supply", unit: "%", min: 6, max: 30, step: 1 }, {
       check: (o, value) => value * 100 < o.settings.apr_bp ? "Payments must cover the mortgage interest" : null }),
-  owner("prepay_x", "Extra repayment when BUCK is cheap",
+  owner("prepay_x", "Extra repayment when the BUCK is cheap",
     "At a 3% discount owners add this many times their usual BUCK payment.",
     { group: "supply", minor: true, unit: "times", min: 0, max: 20, step: 1 }),
   owner("turnover_pct", "Property sold each year",
-    "A sale pays off the seller's BUCK debt. The buyer starts with a mortgage.",
+    "A sale retires the BUCKs the seller issued. The buyer starts with a mortgage.",
     { group: "supply", minor: true, unit: "%", min: 0, max: 30, step: 1 }),
 ];
 const BY_KEY = new Map(LIVE_SETTINGS.map((item) => [item.key, item]));

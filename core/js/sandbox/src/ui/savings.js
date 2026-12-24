@@ -1576,7 +1576,7 @@ export function mountSavings(ctx) {
       ["Conventional loans left", owners?.loans_usdc, "USDC"],
       ["BUCK issued by owners", owners?.issued_buck, "BUCK"],
       ["BUCK debt repaid by owners", owners?.retired_buck, "BUCK"],
-      ["Firms' BUCK debt", economy.firm_debt_buck, "BUCK"],
+      ["BUCKs issued by firms", economy.firm_debt_buck, "BUCK"],
       ["Firms' assets pledged", economy.firm_pledged_buck, "BUCK"],
       ["Bootstrap LP debt left", exit?.principal_buck, "BUCK"],
       ["Bootstrap LP debt retired", exit?.retired_buck, "BUCK"],

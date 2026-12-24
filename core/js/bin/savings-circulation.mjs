@@ -13,7 +13,7 @@ import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-wor
 
 // Whole-number scenario settings passed through unchanged when present.
 const passThrough = ["owner-cohorts", "owner-loans-usd", "owner-loans-per-year-usd", "owner-ltv-pct", "owner-apr-bp", "owner-service-pct", "owner-turnover-pct", "owner-prepay-x", "owner-interest-local-pct", "owner-accept-discount-bp", "owner-local-lending", "bootstrap-exit-days", "bootstrap-exit-start", "bootstrap-floor-pct", "bootstrap-deposit-surplus", "liquidity-buck",
-  "operating-basket-saving-pct", "operating-firm-assets-pct", "operating-firm-credit-days", "owner-newcomer-loan-pct", "liquidity-wage-days"];
+  "operating-basket-saving-pct", "operating-firm-assets-pct", "operating-firm-credit-days", "operating-firm-repay-pct", "operating-share-saving-pct", "operating-share-yield-pct", "operating-mid-days", "owner-newcomer-loan-pct", "liquidity-wage-days"];
 const arms = {
   "fixed-2": { start: 2, end: 2, adoptionDays: 0 },
   "fixed-5": { start: 5, end: 5, adoptionDays: 0 },

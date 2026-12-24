@@ -179,7 +179,7 @@ export class OwnerCohorts {
       c.citizens = this.operating.citizens;
     }
     c.loan += arrived;
-    c.enrolled += arrived * 100n / BigInt(s.ltv_pct);
+    c.enrolled += arrived * 100n * fair.den / (BigInt(s.ltv_pct) * fair.num);
     c.book.arrived_loans_usdc += arrived;
     const interest = c.loan * BigInt(s.apr_bp) * days / (BP * YEAR);
     c.loan += interest;

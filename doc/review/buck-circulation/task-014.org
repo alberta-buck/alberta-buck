@@ -68,14 +68,28 @@ There are no dollars, conventional mortgages or trading.
 - [[file:../../../alberta_buck/sim/insurer_shares.py][Insurers' pools]] need K 0.55 to earn 10% on 4% bonds, and 0.75 on the
   1.7% that bonds have paid since 1900. Insured bonds also lower K.
 
+** Sandbox changes, first step
+- [X] [[file:../../../core/js/src/agents/firm-shares.js][Shares in firms]]: citizens put BUCKs above their own targets into firms
+  each week. Firms retire their own BUCKs with it first, keep the rest, and
+  pay 5% a year. =--operating-share-saving-pct=
+- [X] Firms repay a share of what they issued each year, from sales.
+  =--operating-firm-repay-pct=
+- [X] Newcomers' property is valued at the BUCK's market price. It counted
+  one dollar as one BUCK.
+- [X] Firms no longer draw past their reserve. They drew and repaid the
+  same BUCKs daily when credit reached further than the reserve.
+- [X] All are live controls and off by default. A run without them repeats
+  sweep z exactly.
+- Citizens keep about 14 days of spending in the sandbox. The paper assumes
+  two months. The cash cushion is now a main control.
+- [ ] Sweep ab: four years with shares, repayment and two months' cash.
+
 ** Next
 - [ ] Asset books in the sandbox: wear by kind of asset, and output that
   follows firms' assets.
 - [ ] Firm stages beside the household stages in =household_policy=.
-- [ ] Firms repay from sales. Compare with task 013's four-year runs.
-- [ ] Citizens spend saved BUCKs, as task 013 proposes, and buy shares.
-- [ ] Move wages with the basket's labour price, and value newcomers'
-  property in BUCKs. Both now assume one dollar is one BUCK.
+- [ ] Move wages with the basket's labour price. They stay at a fixed
+  number of dollars.
 - [ ] Evidence for assets insured, cash held and assets over output.
 - [ ] Contract checks: a full 50-year release, a sale while over the limit,
   and who bears the demurrage carried by basket pools as they refresh.

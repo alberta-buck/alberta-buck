@@ -8,8 +8,8 @@ import { fill, h } from "./dom.js";
 const TARGET_K = 0.5;
 const millions = (raw) => `${(Number(raw) / 1e12).toFixed(1)}M`;
 const shown = ({ scale = 1, unit }, value) => `${value / scale}${unit === "%" ? "%" : ` ${unit}`}`;
-const GROUPS = [["demand", "BUCK demand", "More BUCK held and used supports a higher K."],
-  ["supply", "BUCK supply from owners and firms", "Owners issue BUCK against insured property to pay off mortgages. Firms issue against their own assets to pay bills."]];
+const GROUPS = [["demand", "BUCK demand", "More BUCKs held and used support a higher K."],
+  ["supply", "BUCK supply from owners and firms", "Owners issue BUCKs against insured property to pay off mortgages. Firms issue against their own assets to pay bills."]];
 
 /** What the economy holds, what owners owe, and how far that is from the target K. */
 export function steerReadout(row) {
@@ -17,11 +17,12 @@ export function steerReadout(row) {
   if (!e || e.business_buck == null) return null;
   const held = BigInt(e.business_buck) + BigInt(e.citizen_buck);
   const wanted = BigInt(e.liquid_target_buck ?? 0) + BigInt(e.portfolio_target_buck ?? 0);
-  if (!o) return { held, wanted };
+  const shares = BigInt(e.shares_bought_buck ?? 0);
+  if (!o) return { held, wanted, shares };
   const debt = BigInt(o.principal_buck), pledged = BigInt(o.enrolled_buck);
   const firmDebt = BigInt(e.firm_debt_buck ?? 0), firmPledged = BigInt(e.firm_pledged_buck ?? 0);
   const gap = pledged * BigInt(TARGET_K * 100) * UTILIZATION_BP / 1_000_000n - debt;
-  return { held, wanted, debt, pledged, firmDebt, firmPledged, loans: BigInt(o.loans_usdc), gap: gap > 0n ? gap : 0n };
+  return { held, wanted, shares, debt, pledged, firmDebt, firmPledged, loans: BigInt(o.loans_usdc), gap: gap > 0n ? gap : 0n };
 }
 
 /** Every change so far, oldest first. */
@@ -110,13 +111,14 @@ export function steerPanel(submit) {
     }
     const r = steerReadout(last);
     fill(readout, r ? [
-      h("dt", {}, "BUCK held by firms and citizens"), h("dd", {}, `${millions(r.held)} of ${millions(r.wanted)} wanted`),
+      h("dt", {}, "BUCKs held by firms and citizens"), h("dd", {}, `${millions(r.held)} of ${millions(r.wanted)} wanted`),
+      ...(r.shares ? [h("dt", {}, "Citizens' shares in firms"), h("dd", {}, `${millions(r.shares)} put in`)] : []),
       ...(r.debt == null ? [] : [
-        h("dt", {}, "Owners' BUCK debt"), h("dd", {}, `${millions(r.debt)} on ${millions(r.pledged)} of property`),
-        ...(r.firmPledged ? [h("dt", {}, "Firms' BUCK debt"),
+        h("dt", {}, "BUCKs issued by owners"), h("dd", {}, `${millions(r.debt)} on ${millions(r.pledged)} of property`),
+        ...(r.firmPledged ? [h("dt", {}, "BUCKs issued by firms"),
           h("dd", {}, `${millions(r.firmDebt)} on ${millions(r.firmPledged)} of assets`)] : []),
-        h("dt", {}, "Owners' mortgages outside BUCK"), h("dd", {}, `$${millions(r.loans)}`),
-        h("dt", { title: "What owners would owe with K at the target and their credit fully used, less what they owe now. Other issuers change it." },
+        h("dt", {}, "Owners' mortgages outside BUCKs"), h("dd", {}, `$${millions(r.loans)}`),
+        h("dt", { title: "What owners could have issued with K at the target and their limit fully used, less what they have issued now. Other issuers change it." },
           `More BUCK demand needed for K ${TARGET_K}`), h("dd", {}, r.gap ? `about ${millions(r.gap)}` : "none")]),
     ] : []);
     const changes = steerChanges(rows);

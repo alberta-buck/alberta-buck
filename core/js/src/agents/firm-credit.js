@@ -1,6 +1,7 @@
 // Firms issue BUCK against their own insured assets: buildings, vehicles,
 // equipment and stock. A firm draws only what its coming BUCK bills need
-// beyond the BUCK it holds, and repays before it builds BUCK savings.
+// beyond the BUCKs it holds, and repays before it builds BUCK savings. It can
+// also repay a share of what it owes each year, from sales.
 import { PREMIUM_RATE_BP, executeDraw, issueRoom, planDraw } from "./issue-principal.js";
 import { retirePrincipal } from "./retire-principal.js";
 
@@ -13,16 +14,16 @@ const excess = (a, b) => a > b ? a - b : 0n;
 export class FirmCredit {
   /** `assetsPct` is each firm's pledged assets as a share of its yearly BUCK
    *  wages, so they grow with the business. `days` is how far ahead credit
-   *  may cover BUCK bills. */
-  constructor({ assetsPct, days }) {
-    Object.assign(this, { assetsPct, days, lines: new Map() });
+   *  may cover BUCK bills. `repayPct` is the share repaid a year. */
+  constructor({ assetsPct, days, repayPct = 0 }) {
+    Object.assign(this, { assetsPct, days, repayPct, lines: new Map() });
   }
 
   async open(world, firm, yearlyWages) {
     const face = yearlyWages * FACE_YEARS;
     await world.pledgeInsured(firm.wallet.key, [face], PREMIUM_RATE_BP, { tag: "firm:assets" });
     const [id] = world._credits.get(firm.wallet.key.address);
-    const line = { id, face, status: "ready", issued: 0n, premium: 0n, retired: 0n, refusals: 0 };
+    const line = { id, face, status: "ready", issued: 0n, premium: 0n, retired: 0n, due: 0n, refusals: 0 };
     this.lines.set(firm.wallet.address, line);
     return this.refresh(world, line);
   }
@@ -46,15 +47,23 @@ export class FirmCredit {
     await this.refresh(world, line);
     line.enrolled = min(line.face, wages * BigInt(this.assetsPct) / 100n);
     const owner = { address: firm.wallet.address };
+    // Scheduled repayments come from BUCKs beyond the bills credit would cover.
+    line.due = min(line.principal, line.due + line.principal * BigInt(this.repayPct) / 36_500n);
+    const scheduled = line.due < MIN_LOT ? 0n
+      : min(line.due, excess(line.spendable, bills + daily * BigInt(this.days) + 1n));
     const spare = excess(line.spendable, target + 1n);
-    if (line.principal && spare >= min(MIN_LOT, line.principal)) {
-      const done = await retirePrincipal(world, owner, line.id, min(line.principal, spare));
+    const amount = min(line.principal, spare > scheduled ? spare : scheduled);
+    if (line.principal && amount >= min(MIN_LOT, line.principal)) {
+      const done = await retirePrincipal(world, owner, line.id, amount);
       line.retired += done.retired;
+      line.due = excess(line.due, done.retired);
       line.status = done.retired ? "repaid" : done.status;
       await this.refresh(world, line);
       return;
     }
-    const short = excess(bills + daily * BigInt(this.days), line.spendable);
+    // Never draw past the reserve. Whatever is above it is repaid the next day.
+    const reach = min(bills + daily * BigInt(this.days), bills > target ? bills : target);
+    const short = excess(reach, line.spendable);
     line.status = "ready";
     if (!this.days || short < MIN_LOT) return;
     const k = await world.session.call(world.kctrl, "currentBuckK");

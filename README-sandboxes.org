@@ -124,9 +124,10 @@ day at a time. Demand and supply shocks trade against BUCK/USDC as the
 world advances. Allow subsequent closes for the basket and households to
 respond. The local run ends at the last close on its price tape.
 
-=Steer the economy= changes the running world. Its sliders set how much
-BUCK firms and citizens use and hold, and how property owners and firms
-issue and repay it. A change applies from the next simulated day. Dashed lines on
+=Steer the economy= changes the running world. Its sliders set how many
+BUCKs firms and citizens use and hold, and how property owners and firms
+issue and repay them. Citizens can also put spare BUCKs into shares of the
+firms, and firms can repay a share of their BUCKs each year. A change applies from the next simulated day. Dashed lines on
 the K and BUCK charts mark it, and =Changes so far= lists it. =Return to
 opening values= undoes every change. =New world= keeps the current slider
 values, and =Reset= restores the opening ones. The panel estimates how

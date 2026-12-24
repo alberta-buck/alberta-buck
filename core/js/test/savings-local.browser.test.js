@@ -113,7 +113,7 @@ test("steering changes the running world, marks the charts and reaches the diagn
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   const card = page.getByRole("region", { name: "Steer the economy", exact: true });
   await card.waitFor({ timeout: WORLD_MS });
-  const wealth = card.getByLabel("Wealth held in BUCK"), key = "scenario.operating_portfolio_pct";
+  const wealth = card.getByLabel("Wealth held in BUCKs"), key = "scenario.operating_portfolio_pct";
   assert.equal(await wealth.inputValue(), "10");
   await page.waitForFunction(() => globalThis.savings.rows.length >= 3, null, { timeout: DAY_MS });
   await wealth.fill("30");
@@ -128,10 +128,10 @@ test("steering changes the running world, marks the charts and reaches the diagn
   assert.equal(seen.change.to, 30);
   assert.ok(seen.after > 2.5 * seen.before);
   assert.equal(await wealth.inputValue(), "30");
-  assert.match(await card.locator(".steer-readout").textContent(), /Owners' BUCK debt[\d.]+M on [\d.]+M of property/);
+  assert.match(await card.locator(".steer-readout").textContent(), /BUCKs issued by owners[\d.]+M on [\d.]+M of property/);
   assert.doesNotMatch(await card.textContent(), /object|undefined|NaN/);
   await card.getByText("Changes so far", { exact: true }).click();
-  await card.getByText(`Day ${seen.change.day}: Wealth held in BUCK, 10% to 30%`, { exact: true }).waitFor();
+  await card.getByText(`Day ${seen.change.day}: Wealth held in BUCKs, 10% to 30%`, { exact: true }).waitFor();
   await page.waitForFunction(() => document.querySelectorAll("#panel-savings .event-line").length >= 2, null, { timeout: DAY_MS });
   for (const name of ["BUCK supply", "BuckBasket LP receipts"]) {
     assert.ok(await page.getByRole("region", { name, exact: true }).isVisible(), name);
