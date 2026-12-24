@@ -1,0 +1,79 @@
+#+title: 014 · K in growing, steady and retiring economies
+[[file:../buck-circulation.org][Circulation index]] · Follows [[file:task-013.org][013]]
+
+* ACTIVE Learn which behaviours set K before adding them to the sandbox
+The sandbox economy gains people but no output per person. A new building
+adds collateral and nothing else. Firms' assets are a share of wages, and
+nothing wears out. It cannot show what productive investment does to K.
+
+** Decisions from the discussion
+- Every asset joins its owner's book as a BuckCredit and loses insured
+  value as it wears. Relief retires about 2% of the issue a year.
+- Young households and firms expand and redraw. Retired households and
+  closing firms do not, so their limit falls below what they owe.
+- A home passes to the children with its lien, released after 50 years. A
+  firm that closes owing more than its assets loses them to the lien holder.
+- Dollar prices cancel. The BUCK measures the basket, so only prices
+  relative to it matter.
+- The basket holds idle BUCK without absorbing it. It issues what it pairs.
+
+** Model
+[[file:../../../alberta_buck/sim/growth_economy.py][growth_economy.py]] is a monthly model of one economy in constant BUCK.
+Households aged 25-89 and firms aged 0-39 keep asset books, balances,
+principal and Jubilee claims. Each month it solves K so that owners issue
+the BUCK people want to hold. It checks that output is all used and that
+all BUCK is held. The settings are round assumptions, not evidence.
+: python -m alberta_buck.sim.growth_economy --dials
+
+There are no dollars, conventional mortgages or trading, and K acts at once.
+
+** Results, 30 years from one steady start at K 0.436
+Output is per person against the start. BUCK is over yearly output.
+
+| Economy                               | End K | Output | BUCK | Firms' assets |
+|---------------------------------------+-------+--------+------+---------------|
+| retiring: poor renewal, population -2% | 0.594 |   1.17 | 1.04 |          0.56 |
+| retiring, population +1%              | 0.478 |   1.34 | 0.86 |          0.59 |
+| retiring, population +1%, live off homes | 0.412 | 1.34 | 0.84 |          0.59 |
+| steady                                | 0.434 |   1.57 | 0.81 |          0.79 |
+| home-building                         | 0.397 |   1.57 | 0.81 |          0.79 |
+| business-building, firms redraw       | 0.366 |   1.95 | 0.75 |          1.18 |
+| business-building, firms repay        | 0.494 |   1.99 | 0.74 |          1.23 |
+
+Changes to the steady economy, one at a time:
+| Change                     | End K | Change                       | End K |
+|----------------------------+-------+------------------------------+-------|
+| 20% of savings in BUCK     | 0.266 | 80% of savings in BUCK       | 0.755 |
+| half of payments in BUCK   | 0.221 | half of assets pledged       | 0.868 |
+| home prices rise 2% a year | 0.281 | mature firms repay 20% a year | 0.520 |
+| retired draw on their homes | 0.378 | all new BUCK is consumed    | 0.452 |
+| all new BUCK builds homes  | 0.396 | all new BUCK builds firms    | 0.387 |
+| no technology growth       | 0.426 | technology 3% a year         | 0.454 |
+
+- K does not measure productivity. It is BUCK wanted over assets offered.
+  A new asset raises K only if it brings more demand than the average asset
+  already pledged. Extra capital has falling returns, so K drifts down.
+- The productive economy still carries the most BUCK. Per person it is
+  1.46 with business-building, 1.27 steady and 1.22 retiring.
+- Repayment matters most among firms' choices. Retiring BUCK from sales
+  lifts K by 0.13 with business-building and costs no output.
+- Better technology raises K a little. It adds output without collateral.
+- The retiring economy has a high K because few of its owners redraw. K
+  falls when they live off their homes.
+- K 0.5 needs 34% of savings held as BUCK when retiring, 48% when steady,
+  54% with home-building and 63% with business-building.
+- Closing firms pass their limit in most declining economies. They owe more
+  than their assets are worth only when K was high, near 0.9.
+
+** Next
+- [ ] Asset books in the sandbox: wear by kind of asset, and output that
+  follows firms' assets.
+- [ ] Firm stages beside the household stages in =household_policy=.
+- [ ] Firms repay from sales. Compare with task 013's four-year runs.
+- [ ] Citizens spend saved BUCK, as task 013 proposes.
+- [ ] Move wages with the basket's labour price, and value newcomers'
+  property in BUCK. Both now assume one dollar is one BUCK.
+- [ ] Evidence for savings kept as BUCK and for assets over output. These
+  two matter most.
+- [ ] Contract checks: a full 50-year release, a sale while over the limit,
+  and who bears the demurrage carried by basket pools as they refresh.

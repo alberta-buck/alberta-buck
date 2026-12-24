@@ -22,9 +22,10 @@ Compare both openings before interpreting equilibrium K.
 - [-] [[file:buck-circulation/task-011.org][011 · Active wealth issuers, funded exits and public liquidity]]
 - [-] [[file:buck-circulation/task-012.org][012 · Hand the opening over to active issuers and savers]]
 - [ ] [[file:buck-circulation/task-013.org][013 · Local lending that returns repaid principal]]
+- [ ] [[file:buck-circulation/task-014.org][014 · K in growing, steady and retiring economies]]
 
 Start with [[file:buck-circulation/task-012.org][012]] for current findings, decisions and next steps. Open an
-older task only when 012 or 013 refers to it.
+older task only when 012 to 014 refer to it.
 
 * After qualification
 - [ ] [[file:buck-circulation/task-006.org][006 · Pinned five-year campaigns and dashboard comparison]]
