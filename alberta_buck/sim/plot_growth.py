@@ -1,0 +1,170 @@
+"""Figures for alberta-buck-levers.org. Each function draws one file and returns its path."""
+from __future__ import annotations
+
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+from alberta_buck.sim import consols as uk
+from alberta_buck.sim import growth_economy as ge
+from alberta_buck.sim import insurer_shares
+
+INK, MUTED, GRID                = "#191919", "#666666", "#dddddd"
+RAMP                            = ("#84b9f3", "#519ced", "#2370cd", "#1757ac", "#0e3d7e")     # light to dark is low to high dose
+SERIES                          = ("#257de0", "#f47230", "#00b894")
+STYLE                           = {
+    "font.family": "sans-serif", "font.size": 9, "text.color": INK, "axes.labelcolor": MUTED,
+    "axes.edgecolor": GRID, "axes.titlesize": 9.5, "axes.titlelocation": "left", "axes.spines.top": False,
+    "axes.spines.right": False, "axes.grid": True, "grid.color": GRID, "grid.linewidth": .6, "axes.axisbelow": True,
+    "xtick.color": MUTED, "ytick.color": MUTED, "xtick.major.size": 0, "ytick.major.size": 0, "lines.linewidth": 1.8,
+    "legend.frameon": False, "savefig.dpi": 200, "savefig.bbox": "tight", "savefig.facecolor": "white"}
+
+
+def _save(fig, path):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, metadata={"Software": None})
+    plt.close(fig)
+    return str(path)
+
+
+def _dots(ax, x, y, colors):
+    ax.plot(x, y, color=MUTED, linewidth=1, zorder=2)
+    ax.scatter(x, y, c=colors, s=46, edgecolors="white", linewidths=1.5, zorder=3)
+
+
+def dose(field, path, years=30):
+    """How K and BVIB move for each dose of one lever, and where K and output end."""
+    lever                       = ge.LEVERS[field]
+    runs                        = ge.dose(field, years=years)
+    neutral                     = getattr(ge.NEUTRAL, field)
+    with plt.rc_context(STYLE):
+        fig, axes               = plt.subplots(2, 2, figsize=(7.2, 4.9), layout="constrained")
+        (k, bvib), (last, out)  = axes
+        for color, (d, r) in zip(RAMP, runs.items(), strict=False):
+            name                = lever.label(d) + (" (neutral)" if d == neutral else "")
+            k.plot(r["year"], r["k"], color=color, label=name)
+            bvib.plot(r["year"], r["bvib"], color=color)
+        k.set(title="K", ylim=(0, 1), xlabel="years")
+        bvib.set(title="BVIB: what the basket costs in BUCKs", xlabel="years")
+        low, high               = bvib.get_ylim()
+        bvib.set_ylim(min(low, .97), max(high, 1.03))
+        x, colors               = list(runs), RAMP[:len(runs)]
+        _dots(last, x, [ge.end(r) for r in runs.values()], colors)
+        last.set(title=f"K after {years} years, by dose", ylim=(0, 1), xticks=x, xticklabels=[lever.label(d) for d in x])
+        ends                    = [ge.end(r, "growth") for r in runs.values()]
+        _dots(out, x, ends, colors)
+        out.set(title="Output a person, start = 1", xticks=x, xticklabels=[lever.label(d) for d in x],
+                ylim=(min(1, .95 * min(ends)), max(2., 1.08 * max(ends))))
+        for ax in (last, out):
+            ax.grid(axis="x", visible=False)
+            ax.tick_params(axis="x", labelsize=8)
+        fig.legend(*k.get_legend_handles_labels(), title=lever.name, loc="outside upper center", ncols=len(runs))
+        return _save(fig, path)
+
+
+def summary(path, years=30):
+    """Every lever's reach: K at its lowest dose, its highest, and neutral."""
+    ends                        = {f: (lever.doses[0], lever.doses[-1]) for f, lever in ge.LEVERS.items()}
+    ge.neutral()
+    with ProcessPoolExecutor() as pool:
+        jobs                    = {(f, d): pool.submit(ge.run, years, **{f: d}) for f, pair in ends.items() for d in pair}
+        k                       = {key: ge.end(job.result()) for key, job in jobs.items()}
+    base                        = ge.end(ge.run(years))
+    order                       = sorted(ends, key=lambda f: abs(k[f, ends[f][0]] - k[f, ends[f][1]]))
+    with plt.rc_context(STYLE | {"axes.grid": False}):
+        fig, ax                 = plt.subplots(figsize=(7.2, 4.2), layout="constrained")
+        ax.grid(axis="x")
+        ax.axvline(base, color=MUTED, linewidth=1)
+        for y, f in enumerate(order):
+            pair                = [k[f, d] for d in ends[f]]
+            ax.plot(pair, [y, y], color=GRID, linewidth=5, solid_capstyle="round", zorder=2)
+            for i, (d, x) in enumerate(zip(ends[f], pair, strict=True)):
+                ax.scatter(x, y, color=(RAMP[0], RAMP[4])[i], s=60, edgecolors="white", linewidths=1.5, zorder=3,
+                           label=("lowest dose", "highest dose")[i] if y == 0 else None)
+                right           = x > pair[1 - i] or (x == pair[1 - i] and i)
+                ax.annotate(ge.LEVERS[f].label(d), (x, y), xytext=(8 if right else -8, 0), textcoords="offset points",
+                            ha="left" if right else "right", va="center", fontsize=8, color=MUTED)
+        ax.set(xlim=(0, 1.05), yticks=range(len(order)), yticklabels=[ge.LEVERS[f].name for f in order],
+               xlabel=f"K after {years} years")
+        ax.spines["left"].set_visible(False)
+        ax.tick_params(axis="y", labelcolor=INK)
+        ax.annotate("neutral", (base, 1), xycoords=("data", "axes fraction"), xytext=(0, 3), textcoords="offset points",
+                    ha="center", fontsize=8, color=MUTED)
+        fig.legend(loc="outside lower center", ncols=2)
+        return _save(fig, path)
+
+
+def mixes(path, years=30):
+    """Whole economies: K, BVIB is close to 1 in all, against output and BUCKs in use."""
+    runs                        = {"neutral": ge.run(years)} | {name: ge.run(years, **c) for name, c in ge.MIXES.items()}
+    first                       = runs["neutral"]["issued"][0]
+    panels                      = (("K", {n: ge.end(r) for n, r in runs.items()}),
+                                   ("Output a person", {n: ge.end(r, "growth") for n, r in runs.items()}),
+                                   ("BUCKs in use a person", {n: ge.end(r, "issued") * ge.end(r, "growth") / first for n, r in runs.items()}))
+    with plt.rc_context(STYLE | {"axes.grid": False}):
+        fig, axes               = plt.subplots(1, 3, figsize=(7.2, 2.3), layout="constrained", sharey=True)
+        for ax, (title, values) in zip(axes, panels, strict=True):
+            names               = list(values)[::-1]
+            ax.barh(names, [values[n] for n in names], color=[MUTED if n == "neutral" else SERIES[0] for n in names], height=.55)
+            for y, n in enumerate(names):
+                ax.annotate(f"{values[n]:.2f}", (values[n], y), xytext=(4, 0), textcoords="offset points", va="center", fontsize=8)
+            ax.set(title=title, xlim=(0, 1.25 * max(values.values())), xticks=[])
+            ax.spines[["left", "bottom"]].set_visible(False)
+            ax.tick_params(axis="y", labelcolor=INK)
+        return _save(fig, path)
+
+
+def insurer(path, bonds=(.02, .03, .04)):
+    """What a premium pool earns at each K, for three bond yields after inflation."""
+    k                           = np.linspace(.1, .8, 141)
+    with plt.rc_context(STYLE):
+        fig, ax                 = plt.subplots(figsize=(7.2, 3.1), layout="constrained")
+        for color, bond in zip(SERIES, bonds, strict=True):
+            y                   = insurer_shares.pool_yield(k, bond)
+            ax.plot(k, y, color=color, label=f"bonds pay {bond:.0%}")
+            ax.annotate(f"{bond:.0%}", (k[-1], y[-1]), xytext=(5, 0), textcoords="offset points", va="center", fontsize=8)
+        ax.axhline(insurer_shares.POOL_NEED, color=INK, linewidth=1)
+        ax.annotate("what the policies need", (.11, insurer_shares.POOL_NEED), xytext=(0, 4), textcoords="offset points",
+                    fontsize=8, color=MUTED)
+        ax.set(xlabel="K", title="Yearly return on the premium pool, in BUCKs", ylim=(0, None), xlim=(.1, .8))
+        ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1, 0))
+        ax.legend(loc="upper left", bbox_to_anchor=(0, .92))
+        return _save(fig, path)
+
+
+def pension(path, pension=3000, rates=(.02, .035, .05), years=30):
+    """What a fixed monthly pension still buys."""
+    t                           = np.linspace(0, years, 121)
+    with plt.rc_context(STYLE):
+        fig, ax                 = plt.subplots(figsize=(7.2, 2.8), layout="constrained")
+        ax.plot(t, np.full_like(t, pension), color=INK, label="paid in BUCKs")
+        for color, rate in zip(SERIES, rates, strict=True):
+            y                   = insurer_shares.purchasing_power(pension, rate, t)
+            ax.plot(t, y, color=color, label=f"prices rise {rate:.1%} a year".replace(".0%", "%"))
+            ax.annotate(f"${y[-1]:,.0f}", (years, y[-1]), xytext=(5, 0), textcoords="offset points", va="center", fontsize=8)
+        ax.set(xlabel="years retired", title="What $3,000 a month still buys, in today's dollars", ylim=(0, 3300), xlim=(0, years))
+        ax.yaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("${x:,.0f}"))
+        ax.legend(loc="lower left", ncols=2)
+        return _save(fig, path)
+
+
+def consols(path, start=1821, end=1975, off_gold=1914):
+    """What the income from one British consol bought, year by year."""
+    years                       = np.arange(start, end + 1)
+    y                           = np.array([uk.income(t, start) for t in years])
+    with plt.rc_context(STYLE):
+        fig, ax                 = plt.subplots(figsize=(7.2, 2.9), layout="constrained")
+        ax.plot(years, y, color=SERIES[0])
+        ax.axvline(off_gold, color=MUTED, linewidth=1)
+        ax.annotate("on gold", (off_gold, 1), xycoords=("data", "axes fraction"), xytext=(-6, -10), textcoords="offset points",
+                    ha="right", fontsize=8, color=MUTED)
+        ax.annotate("off gold", (off_gold, 1), xycoords=("data", "axes fraction"), xytext=(6, -10), textcoords="offset points",
+                    fontsize=8, color=MUTED)
+        ax.annotate(f"{y[-1]:.2f}", (end, y[-1]), xytext=(5, 0), textcoords="offset points", va="center", fontsize=8)
+        ax.set(title=f"What the income from a consol buys, {start} = 1", ylim=(0, 1.45), xlim=(start, end))
+        return _save(fig, path)

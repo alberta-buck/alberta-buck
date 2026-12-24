@@ -18,62 +18,64 @@ nothing wears out. It cannot show what productive investment does to K.
 - The basket holds idle BUCK without absorbing it. It issues what it pairs.
 
 ** Model
-[[file:../../../alberta_buck/sim/growth_economy.py][growth_economy.py]] is a monthly model of one economy in constant BUCK.
+[[file:../../../alberta_buck/sim/growth_economy.py][growth_economy.py]] is a monthly model of one economy in constant BUCKs.
 Households aged 25-89 and firms aged 0-39 keep asset books, balances,
-principal and Jubilee claims. Each month it solves K so that owners issue
-the BUCK people want to hold. It checks that output is all used and that
-all BUCK is held. The settings are round assumptions, not evidence.
-: python -m alberta_buck.sim.growth_economy --dials
+principal and Jubilee claims. It checks that output is all used and that
+all BUCKs are held. The settings are round assumptions, not evidence.
+: python -m alberta_buck.sim.growth_economy
 
-There are no dollars, conventional mortgages or trading, and K acts at once.
+Reworked on 2026-12-24 for how people save. They keep two months' spending
+in BUCKs and six in the basket. The rest buys shares of firms.
+- Every run starts from one settled economy at K 0.50 and BVIB 1. A lever
+  eases in over a year. K closes a sixth of its gap each month.
+- About a fifth of assets are insured for BUCKs, chosen to give K 0.50.
+  Assets bought with new BUCKs are insured in full.
+- Owners retire more when the BUCK is cheap.
 
-** Results, 30 years from one steady start at K 0.436
-Output is per person against the start. BUCK is over yearly output.
+There are no dollars, conventional mortgages or trading.
 
-| Economy                               | End K | Output | BUCK | Firms' assets |
-|---------------------------------------+-------+--------+------+---------------|
-| retiring: poor renewal, population -2% | 0.594 |   1.17 | 1.04 |          0.56 |
-| retiring, population +1%              | 0.478 |   1.34 | 0.86 |          0.59 |
-| retiring, population +1%, live off homes | 0.412 | 1.34 | 0.84 |          0.59 |
-| steady                                | 0.434 |   1.57 | 0.81 |          0.79 |
-| home-building                         | 0.397 |   1.57 | 0.81 |          0.79 |
-| business-building, firms redraw       | 0.366 |   1.95 | 0.75 |          1.18 |
-| business-building, firms repay        | 0.494 |   1.99 | 0.74 |          1.23 |
+** Results, 30 years after moving one lever
+[[file:../../../alberta-buck-levers.org][What Moves K]] explains these with a figure for the main levers.
 
-Changes to the steady economy, one at a time:
-| Change                     | End K | Change                       | End K |
-|----------------------------+-------+------------------------------+-------|
-| 20% of savings in BUCK     | 0.266 | 80% of savings in BUCK       | 0.755 |
-| half of payments in BUCK   | 0.221 | half of assets pledged       | 0.868 |
-| home prices rise 2% a year | 0.281 | mature firms repay 20% a year | 0.520 |
-| retired draw on their homes | 0.378 | all new BUCK is consumed    | 0.452 |
-| all new BUCK builds homes  | 0.396 | all new BUCK builds firms    | 0.387 |
-| no technology growth       | 0.426 | technology 3% a year         | 0.454 |
+| Lever                              | Low to high dose  | End K          |
+|------------------------------------+-------------------+----------------|
+| BUCKs kept as cash, months         | 0.5, 2, 4, 8      | 0.30, 0.50, 0.73, 0.90 |
+| Assets insured for BUCKs           | 10%, 19%, 30%, 40% | 0.87, 0.50, 0.33, 0.26 |
+| Payments made in BUCKs             | 25%, 50%, 100%    | 0.14, 0.26, 0.50 |
+| Mature firms that repay            | 0, 50%, 100%      | 0.50, 0.59, 0.68 |
+| Technology growth a year           | 0, 1%, 3%         | 0.44, 0.50, 0.64 |
+| Home prices against the basket     | -1%, 0, 2%, 3%    | 0.58, 0.50, 0.36, 0.29 |
+| New BUCKs put into firms           | 0, 15%, 85%       | 0.52, 0.50, 0.41 |
+| New BUCKs put into homes           | 0, 15%, 85%       | 0.52, 0.50, 0.42 |
+| Limit drawn by the retired         | 0, 50%, 100%      | 0.50, 0.49, 0.45 |
 
-- K does not measure productivity. It is BUCK wanted over assets offered.
-  A new asset raises K only if it brings more demand than the average asset
-  already pledged. Extra capital has falling returns, so K drifts down.
-- The productive economy still carries the most BUCK. Per person it is
-  1.46 with business-building, 1.27 steady and 1.22 retiring.
-- Repayment matters most among firms' choices. Retiring BUCK from sales
-  lifts K by 0.13 with business-building and costs no output.
-- Better technology raises K a little. It adds output without collateral.
-- The retiring economy has a high K because few of its owners redraw. K
-  falls when they live off their homes.
-- K 0.5 needs 34% of savings held as BUCK when retiring, 48% when steady,
-  54% with home-building and 63% with business-building.
-- Closing firms pass their limit in most declining economies. They owe more
-  than their assets are worth only when K was high, near 0.9.
+| Economy                     | End K | Output a person | BUCKs a person |
+|-----------------------------+-------+-----------------+----------------|
+| neutral                     |  0.50 |            1.52 |           1.52 |
+| retiring                    |  0.59 |            1.32 |           1.35 |
+| home-building               |  0.43 |            1.51 |           1.50 |
+| business-building           |  0.41 |            1.64 |           1.60 |
+| business-building, repaying |  0.62 |            1.64 |           1.59 |
+
+- K is BUCKs wanted over insured assets in use. It does not measure
+  productivity. More assets lower it. More output from the same assets
+  raises it.
+- Repayment by mature firms raises K by 0.18 and costs no output.
+- Two months' cash supports K 0.5 on about a fifth of assets. BUCKs in use
+  are then a quarter of a year's output, far less than all mortgages.
+- At a K limit BVIB leaves 1 and stays away. Eight months' cash left the
+  BUCK dear for 30 years.
+- [[file:../../../alberta_buck/sim/insurer_shares.py][Insurers' pools]] need K 0.55 to earn 10% on 4% bonds, and 0.75 on the
+  1.7% that bonds have paid since 1900. Insured bonds also lower K.
 
 ** Next
 - [ ] Asset books in the sandbox: wear by kind of asset, and output that
   follows firms' assets.
 - [ ] Firm stages beside the household stages in =household_policy=.
 - [ ] Firms repay from sales. Compare with task 013's four-year runs.
-- [ ] Citizens spend saved BUCK, as task 013 proposes.
+- [ ] Citizens spend saved BUCKs, as task 013 proposes, and buy shares.
 - [ ] Move wages with the basket's labour price, and value newcomers'
-  property in BUCK. Both now assume one dollar is one BUCK.
-- [ ] Evidence for savings kept as BUCK and for assets over output. These
-  two matter most.
+  property in BUCKs. Both now assume one dollar is one BUCK.
+- [ ] Evidence for assets insured, cash held and assets over output.
 - [ ] Contract checks: a full 50-year release, a sale while over the limit,
   and who bears the demurrage carried by basket pools as they refresh.

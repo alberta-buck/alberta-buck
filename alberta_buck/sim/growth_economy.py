@@ -1,27 +1,35 @@
-"""Where does K settle in economies that grow, stand still or run down?
+"""Which behaviours decide where K settles, and what do they do to BVIB on the way?
 
-    python -m alberta_buck.sim.growth_economy [--dials] [--years 30] [--json PATH]
+    python -m alberta_buck.sim.growth_economy [--years 30] [--json PATH]
 
-A monthly model of one closed economy, measured in BUCK of constant purchasing
+A monthly model of one closed economy, measured in BUCKs of constant purchasing
 power. Households (by age, 25-89) and firms (by age, 0-39) each keep an asset
 book, a BUCK balance, issued principal and an accrued Jubilee claim. Assets
-wear out, are renewed from income, and grow from what new BUCK buys. Output
-comes from workers and firms' assets, so homes add issuing room and no output.
+wear out, are renewed from income, and grow from what new BUCKs and new shares
+buy. Output comes from workers and firms' assets. Homes add none.
 
-K is solved each month: the limit at which owners issue exactly the BUCK that
-people want to hold. Outside [K_MIN, K_MAX] it is clipped, and `gap` is the
-BUCK in excess of what people want, a sign that BUCK would buy less.
+Households keep `cash_months` of spending in BUCKs and `basket_months` in the
+BuckBasket. The basket stores goods and holds no BUCKs, because it issues what
+it pairs. Everything else they save buys shares of the firms.
+
+`neutral()` settles one economy at K 0.5 and BVIB 1. `run(**changes)` copies it,
+changes some settings and continues, so one lever moves at a time. K follows
+the limit at which owners would issue exactly the BUCKs people want to hold,
+closing 1 / K_MONTHS of the gap a month within [K_MIN, K_MAX]. BVIB is read off
+the difference: 1% more BUCKs than people want makes the basket cost 1% more.
 
 Every BUCK issued is held by someone or by the Jubilee fund, and every month's
-output is consumed, invested or stored. `step` checks both. Basket savings
-store goods and hold no BUCK, because the basket issues what it pairs.
+output is consumed, invested or stored. `step` checks both.
 
-This is a map of directions and sizes, not a forecast. The defaults are round
-assumptions. Household stages match household_policy (retire at 65).
+This is a map of directions and sizes, not a forecast. The settings are round
+assumptions, and `pledged` is chosen to make K 0.5. Household stages match
+household_policy (retire at 65).
 """
 from __future__ import annotations
 
 import argparse
+import copy
+import functools
 import json
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, replace
@@ -31,6 +39,7 @@ import numpy as np
 K_MIN, K_MAX                    = .10, .90
 UTILIZATION                     = .95           # owners stop short of the limit, as in the sandbox
 RELIEF                          = .02           # yearly claim on principal and yearly demurrage on balances
+K_MONTHS                        = 6             # K closes a sixth of its gap a month
 FIRST_AGE, RETIRE_AGE, LAST_AGE = 25, 65, 89
 FIRM_LIFE                       = 40
 AGES                            = np.arange(FIRST_AGE, LAST_AGE + 1)
@@ -43,67 +52,81 @@ MATURE                          = ~GROWING & ~CLOSING
 
 @dataclass(frozen=True)
 class Economy:
-    name: str                   = "steady"
-    # How consumptive or productive. Renewal is spending on assets over their wear.
-    home_renewal: float         = 1.            # working households. Retired ones use retired_renewal
+    # What new BUCKs buy. The rest is consumed.
+    to_firms: float             = .15           # share that adds to firms' assets
+    to_homes: float             = .15           # share of households' that adds to their homes
+    # Renewal is spending on assets over their wear. Below 1 they run down.
+    home_renewal: float         = 1.            # working households
     retired_renewal: float      = .3
-    firm_renewal: float         = 1.            # growing and mature firms. Closing ones use closing_renewal
+    firm_renewal: float         = 1.            # growing and mature firms
     closing_renewal: float      = .2
-    invested: float             = .3            # share of new BUCK that buys assets beyond renewal
-    to_business: float          = .5            # share of households' invested BUCK that goes to firms
-    # Appetite to issue: share of the limit each stage uses. Closing firms never redraw.
+    # Appetite to issue: the share of the limit each stage uses. Closing firms never redraw.
+    pledged: float              = .193          # share of assets insured for BUCKs, besides what BUCKs bought. Sets K 0.5
     young_use: float            = 1.
     middle_use: float           = .5
-    growing_use: float          = 1.
-    mature_use: float           = .7
     retired_use: float          = 0.            # above 0, retired owners draw on their homes to live
+    growing_use: float          = 1.
+    mature_use: float           = .7            # of the mature firms that redraw
+    repaying: float             = 0.            # share of mature firms that repay 20% a year and never redraw
     middle_repay: float         = .03           # principal middle-aged households repay a year
-    firm_repay: float           = 0.            # principal mature firms repay from sales a year
-    pledged: float              = 1.            # share of assets insured for BUCK
-    # Demand for BUCK.
-    reach: float                = 1.            # share of payments and savings made in BUCK
-    home_days: float            = 30.
+    bargain: float              = 5.            # extra yearly repayment for each 100% that the BUCK is cheap
+    # Demand for BUCKs.
+    reach: float                = 1.            # share of payments made in BUCKs
+    cash_months: float          = 2.            # months of spending households keep in BUCKs
+    basket_months: float        = 6.            # and in the basket
     firm_days: float            = 36.
-    buck_savings: float         = .4            # share of savings kept as BUCK. The rest is in the basket
-    saving: float               = .10           # workers' income saved
     # The real economy.
+    saving: float               = .10           # workers' income put into shares
     population: float           = .01           # growth a year in new households
     technology: float           = .01
-    capital_share: float        = .35
+    capital_share: float        = .30
     home_wear: float            = .02
     firm_wear: float            = .075
     homes: float                = 2.            # buildings per person at 45, in years of output per person
     land: float                 = .8
-    capital: float              = 1.3           # firms' assets per person, same unit
+    capital: float              = 1.5           # assets a growing firm builds towards, same unit
     home_price_drift: float     = 0.            # homes and land against the basket, a year
     failure: float              = .03           # firms that fail in a year
     recovery: float             = .5            # value recovered from a failed firm's assets
     pension: float              = .35           # of the average wage, paid by workers
 
 
-ECONOMIES = (
-    Economy("retiring", home_renewal=.6, firm_renewal=.6, invested=0., population=-.02),
-    Economy("steady"),
-    Economy("home-building", home_renewal=1.3, invested=.8, to_business=0.),
-    Economy("business-building", firm_renewal=1.3, invested=.8, to_business=1.),
-)
+@dataclass(frozen=True)
+class Lever:
+    field: str
+    title: str
+    doses: tuple
+    unit: str                   = ""
+    percent: bool               = False
 
-REPAY                           = dict(firm_repay=.2, mature_use=0.)
-# One change at a time from the steady economy, then combinations that test an explanation.
-CHANGES                         = tuple(replace(ECONOMIES[i], name=name, **change) for i, name, change in (
-    (1, "steady", {}),
-    (1, "homes renewed at 60%", dict(home_renewal=.6)), (1, "homes renewed at 130%", dict(home_renewal=1.3)),
-    (1, "firms renewed at 60%", dict(firm_renewal=.6)), (1, "firms renewed at 130%", dict(firm_renewal=1.3)),
-    (1, "new BUCK all consumed", dict(invested=0.)), (1, "new BUCK all to homes", dict(invested=1., to_business=0.)),
-    (1, "new BUCK all to firms", dict(invested=1., to_business=1.)), (1, "retired draw on homes", dict(retired_use=1.)),
-    (1, "firms repay", REPAY), (1, "no technology growth", dict(technology=0.)), (1, "technology 3%", dict(technology=.03)),
-    (1, "population -2%", dict(population=-.02)), (1, "population +3%", dict(population=.03)),
-    (1, "home prices +2%", dict(home_price_drift=.02)), (1, "half of assets pledged", dict(pledged=.5)),
-    (1, "half of payments in BUCK", dict(reach=.5)), (1, "20% of savings in BUCK", dict(buck_savings=.2)),
-    (1, "80% of savings in BUCK", dict(buck_savings=.8)),
-    (3, "business-building, repay", REPAY), (0, "retiring, steady population", dict(population=.01)),
-    (0, "retiring, live off homes", dict(population=.01, retired_use=1.)),
-    (0, "retiring, 80% BUCK savings", dict(buck_savings=.8))))
+    def label(self, dose):
+        return f"{dose:.1%}".replace(".0%", "%") if self.percent else f"{dose:g}"
+
+    @property
+    def name(self):
+        return self.title + (f" ({self.unit})" if self.unit else "")
+
+
+NEUTRAL                         = Economy()
+LEVERS                          = {lever.field: lever for lever in (
+    Lever("cash_months", "BUCKs kept as cash", (.5, 1., 2., 4., 8.), "months"),
+    Lever("pledged", "Assets insured for BUCKs", (.1, .15, .193, .3, .4), percent=True),
+    Lever("repaying", "Mature firms that repay", (0., .25, .5, .75, 1.), percent=True),
+    Lever("to_firms", "New BUCKs put into firms", (0., .15, .35, .6, .85), percent=True),
+    Lever("to_homes", "New BUCKs put into homes", (0., .15, .35, .6, .85), percent=True),
+    Lever("retired_use", "Limit drawn by the retired", (0., .25, .5, .75, 1.), percent=True),
+    Lever("home_price_drift", "Home prices against the basket", (-.01, 0., .01, .02, .03), "a year", percent=True),
+    Lever("technology", "Technology growth", (0., .005, .01, .02, .03), "a year", percent=True),
+    Lever("firm_renewal", "Firms' renewal over wear", (.4, .7, 1., 1.3, 1.6)),
+    Lever("reach", "Payments made in BUCKs", (.25, .5, 1.), percent=True),
+)}
+# Whole economies that move several levers.
+MIXES                           = {
+    "retiring": dict(home_renewal=.6, firm_renewal=.6, to_firms=0., to_homes=0., retired_use=.5, population=-.01),
+    "home-building": dict(home_renewal=1.3, to_homes=.8, to_firms=0.),
+    "business-building": dict(firm_renewal=1.3, to_firms=.8, to_homes=0.),
+    "business-building, repaying": dict(firm_renewal=1.3, to_firms=.8, to_homes=0., repaying=1.),
+}
 
 
 class World:
@@ -122,7 +145,8 @@ class World:
         self.kf                 = e.capital * people * size / size.sum()
         self.scale              = people / workers ** (1 - e.capital_share) / self.kf.sum() ** e.capital_share
         self.home               = e.homes * self.n
-        self.savings            = np.where(RETIRED, 4. * (LAST_AGE + 1 - AGES) / 25, 4. * (AGES - 25) / 40) * self.n * .5
+        self.shares             = np.where(RETIRED, (LAST_AGE + 1 - AGES) / 25, (AGES - 25) / 40) * self.n
+        self.shares            /= self.shares.sum()
         self.spent              = np.full(len(AGES), .7 / 12) * self.n
         self.output             = people / 12
         zero                    = lambda like: np.zeros(len(like))      # noqa: E731
@@ -136,6 +160,11 @@ class World:
         self.dh                 = held * wh / (wh.sum() + wf.sum())
         self.df                 = held * wf / (wh.sum() + wf.sum())
         self.fund               = 0.
+        self.bh, self.bf        = zero(AGES), zero(FIRM_AGES)           # assets that BUCKs bought, all insured
+        self.basket             = e.basket_months * self.spent
+        self.income             = .8 / 12 * self.n
+        self.closed             = [0., 0.]      # principal of firms that closed, and its monthly settlement
+        self.k, self.trend      = .5, 0.
         self.stats, self.first  = {}, None
 
     def _firm_size(self):
@@ -143,7 +172,7 @@ class World:
 
     def _targets(self):
         e                       = self.e
-        h                       = e.reach * (e.home_days / 365 * 12 * self.spent + e.buck_savings * self.savings)
+        h                       = e.reach * e.cash_months * self.spent
         f                       = e.reach * e.firm_days / 365 * 12 * self.output * self.kf / self.kf.sum()
         return h, f
 
@@ -152,8 +181,13 @@ class World:
         return self.e.land * self.n * self.living
 
     def value(self):
-        """What each group could insure."""
+        """What each group owns."""
         return self.price * (self.home + self.land), self.kf
+
+    def insured(self):
+        """What each group has insured for BUCKs."""
+        (vh, vf), p             = self.value(), self.e.pledged
+        return p * vh + (1 - p) * np.minimum(vh, self.price * self.bh), p * vf + (1 - p) * np.minimum(vf, self.bf)
 
     def coverage(self):
         claims                  = self.ch.sum() + self.cf.sum()
@@ -161,10 +195,10 @@ class World:
 
     def _issue(self, k):
         e                       = self.e
-        vh, vf                  = self.value()
+        vh, vf                  = self.insured()
         uh                      = np.where(YOUNG, e.young_use, np.where(MIDDLE, e.middle_use, e.retired_use))
-        uf                      = np.where(GROWING, e.growing_use, np.where(MATURE, e.mature_use, 0.))
-        limit                   = UTILIZATION * k * e.pledged
+        uf                      = np.where(GROWING, e.growing_use, np.where(MATURE, e.mature_use * (1 - e.repaying), 0.))
+        limit                   = UTILIZATION * k
         return (np.maximum(0, uh * limit * vh - self.dh) / 6, np.maximum(0, uf * limit * vf - self.df) / 6)
 
     def step(self):
@@ -175,7 +209,7 @@ class World:
         people                  = self.n.sum()
         self.first              = self.first or 12 * y / people
 
-        # Jubilee: idle BUCK pays the fund, principal accrues a claim, and those who redraw renew first.
+        # Jubilee: idle BUCKs pay the fund, principal accrues a claim, and those who redraw renew first.
         dem_h, dem_f            = self.mh * RELIEF * dt, self.mf * RELIEF * dt
         self.fund              += dem_h.sum() + dem_f.sum()
         self.ch                 = np.minimum(self.dh, self.ch + self.dh * RELIEF * dt)
@@ -189,34 +223,44 @@ class World:
             relief             += paid.sum()
         self.fund              -= relief
 
-        # Failures: the lien holder sells what is left, and insurers retire the rest of the BUCK.
+        # Failures: the lien holder sells what is left, and insurers retire the rest of the BUCKs.
         gone                    = e.failure * dt
         owed                    = (self.df - cover * self.cf) * gone
         self.fund              -= (cover * self.cf * gone).sum()
         used                    = gone * e.recovery * self.kf.sum()     # second-hand assets for other firms
         lost                    = np.maximum(0, owed - gone * e.recovery * self.kf).sum()
-        burn_f                  = owed.sum()
-        self.kf, self.df, self.cf = self.kf * (1 - gone), self.df * (1 - gone), self.cf * (1 - gone)
-        repay_f                 = np.where(MATURE, e.firm_repay * dt, 0)
+        settled                 = min(self.closed)
+        self.closed[0]         -= settled
+        burn_f                  = owed.sum() + settled
+        self.kf, self.df, self.cf, self.bf = (a * (1 - gone) for a in (self.kf, self.df, self.cf, self.bf))
+        # Owners repay on a plan, and sooner when the BUCK is cheap.
+        cheap                   = min(.5, e.bargain * max(0., held_gap(self))) * dt
+        repay_f                 = np.where(MATURE, .2 * e.repaying * dt, 0) + cheap
         burn_f                 += (repay_f * self.df).sum()
         self.df, self.cf        = self.df * (1 - repay_f), self.cf * (1 - repay_f)
-        burn_h                  = np.where(MIDDLE, e.middle_repay * dt, 0) * self.dh
-        self.ch                *= 1 - np.where(MIDDLE, e.middle_repay * dt, 0)
+        repay_h                 = np.where(MIDDLE, e.middle_repay * dt, 0) + cheap
+        burn_h                  = repay_h * self.dh
+        self.ch                *= 1 - repay_h
         self.dh                -= burn_h
 
         # K: owners issue what holders want, plus what demurrage and repayment remove.
         want_h, want_f          = self._targets()
-        dm_h, dm_f              = (want_h - self.mh) / 3, (want_f - self.mf) / 3
+        total                   = want_h.sum() + want_f.sum()
+        # Close any gap over three months, and learn the steady part of it, as a PID's integral does.
+        gap                     = 1 - (self.mh.sum() + self.mf.sum()) / total
+        self.trend              = min(.05, max(-.05, self.trend + .01 * gap))
+        dm_h                    = (want_h - self.mh) / 3 + self.trend * want_h
+        dm_f                    = (want_f - self.mf) / 3 + self.trend * want_f
         need                    = dm_h.sum() + dm_f.sum() + dem_h.sum() + dem_f.sum() + burn_f + burn_h.sum()
         low, high               = 0., 4.
         for _ in range(24):
             mid                 = (low + high) / 2
             low, high           = (mid, high) if sum(x.sum() for x in self._issue(mid)) < need else (low, mid)
-        wanted_k, k             = high, min(K_MAX, max(K_MIN, high))
+        wanted_k                = high
+        self.k = k              = min(K_MAX, max(K_MIN, self.k + (high - self.k) / K_MONTHS))
         new_h, new_f            = self._issue(k)
-        extra                   = new_h.sum() + new_f.sum() - need      # nonzero only at a K rail
-        weight                  = want_h.sum() + want_f.sum()
-        dm_h, dm_f              = dm_h + extra * want_h / weight, dm_f + extra * want_f / weight
+        extra                   = new_h.sum() + new_f.sum() - need      # nonzero while K lags or sits at a rail
+        dm_h, dm_f              = dm_h + extra * want_h / total, dm_f + extra * want_f / total
 
         # Firms renew, grow and buy second-hand first. Owners of the firms receive or put in the rest.
         self.living            += (12 * y / people / self.first - self.living) / 60
@@ -224,34 +268,45 @@ class World:
         size                    = self._firm_size()
         full                    = e.capital * people * per_person * size / size.sum()
         rate                    = np.where(CLOSING, e.closing_renewal, e.firm_renewal)
-        build_f                 = rate * e.firm_wear * dt * self.kf + e.invested * new_f
+        young_h                 = ~RETIRED
+        put_in                  = e.to_firms * new_h * young_h
+        # Workers buy shares, first from retired owners and then newly issued to build with.
+        book                    = max(1e-9, self.kf.sum() + self.mf.sum() - self.df.sum() - self.closed[0]
+                                      + cover * self.cf.sum())
+        left                    = np.maximum(1, LAST_AGE + 1 - AGES)
+        sold                    = np.where(RETIRED, self.shares * book * dt / left, 0)
+        bought                  = e.saving * np.maximum(self.income, 0) * young_h + put_in
+        fresh                   = bought.sum() - sold.sum()
+        build_f                 = rate * e.firm_wear * dt * self.kf + e.to_firms * new_f
         build_f                += np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0)
-        from_homes              = e.invested * e.to_business * new_h[~RETIRED].sum()
-        build_f                += from_homes * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
+        build_f                += max(0., fresh) * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
         paid_f                  = build_f.sum() - min(used, build_f.sum())
-        dividends               = e.capital_share * y + new_f.sum() - paid_f - burn_f - dm_f.sum() - dem_f.sum() + from_homes
+        dividends               = e.capital_share * y + new_f.sum() + fresh - paid_f - burn_f - dm_f.sum() - dem_f.sum()
 
         # Households: wages, pensions and dividends, less homes, savings and BUCK balances.
         wages                   = (1 - e.capital_share) * y * workers / workers.sum()
         pensions                = e.pension * wages.sum() / workers.sum() * self.n * RETIRED
-        owners                  = self.savings + .2 * self.n
-        income                  = wages * (1 - pensions.sum() / wages.sum()) + pensions + dividends * owners / owners.sum()
+        income                  = wages * (1 - pensions.sum() / wages.sum()) + pensions + dividends * self.shares
+        self.income             = income
         rate                    = np.where(RETIRED, e.retired_renewal, e.home_renewal)
         full                    = e.homes * per_person * self.n * np.minimum(1, .5 + (AGES - 24) / 40)
         build_h                 = rate * e.home_wear * dt * self.home
         build_h                += np.where(YOUNG, np.maximum(0, full - self.home) / 60, 0)
         build_h                 = np.minimum(build_h, .4 * np.maximum(income, 0))
-        build_h                += e.invested * (1 - e.to_business) * new_h * ~RETIRED
-        put_in                  = e.invested * e.to_business * new_h * ~RETIRED
-        left                    = np.maximum(1, LAST_AGE + 1 - AGES)
-        ds                      = np.where(RETIRED, -self.savings * dt / left, e.saving * np.maximum(income, 0))
-        stored                  = (1 - e.reach * e.buck_savings) * ds
-        spent                   = income + new_h - build_h - put_in - stored - dm_h - dem_h - burn_h
+        build_h                += e.to_homes * new_h * young_h
+        stored                  = (e.basket_months * self.spent - self.basket) / 12
+        spent                   = income + new_h + sold - bought - build_h - stored - dm_h - dem_h - burn_h
 
         assert abs(spent.sum() + build_h.sum() + paid_f + stored.sum() - y) < 1e-6 * y, "goods do not balance"
         self.home               = self.home * (1 - e.home_wear * dt) + build_h
         self.kf                 = self.kf * (1 - e.firm_wear * dt) + build_f
-        self.savings           += ds
+        self.basket            += stored
+        funded                  = e.to_firms * new_f + put_in.sum() * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
+        self.bf                 = self.bf * (1 - (1 - np.where(CLOSING, e.closing_renewal, 1)) * e.firm_wear * dt) + funded
+        self.bh                 = self.bh * (1 - (1 - np.where(RETIRED, e.retired_renewal, 1)) * e.home_wear * dt)
+        self.bh                += e.to_homes * new_h * young_h / self.price
+        holdings                = self.shares * book - sold + bought
+        self.shares             = holdings / holdings.sum()
         self.spent              = .9 * self.spent + .1 * np.maximum(spent, 0)
         self.dh, self.df        = self.dh + new_h, self.df + new_f
         self.mh, self.mf        = self.mh + dm_h, self.mf + dm_f
@@ -259,43 +314,43 @@ class World:
         self.price             *= (1 + e.home_price_drift) ** dt
         self.month             += 1
         shortfall               = self._year_end(cover) if self.month % 12 == 0 else 0.
-        held, issued            = self.mh.sum() + self.mf.sum() + self.fund, self.dh.sum() + self.df.sum()
-        assert abs(held - issued) < 1e-6 * issued, "BUCK held does not equal BUCK issued"
+        held, issued            = self.mh.sum() + self.mf.sum() + self.fund, self.dh.sum() + self.df.sum() + self.closed[0]
+        assert abs(held - issued) < 1e-6 * issued, "BUCKs held do not equal BUCKs issued"
 
-        vh, vf                  = self.value()
+        (vh, vf), (ih, if_)      = self.value(), self.insured()
         payoff_h, payoff_f      = self.dh - cover * self.ch, self.df - cover * self.cf
         share                   = lambda count, over, who: float(count[who & over].sum() / count[who].sum())  # noqa: E731
         self.stats              = dict(
-            k=k, wanted_k=wanted_k, gap=held_gap(self), output=12 * y, per_person=12 * y / people,
+            k=k, wanted_k=wanted_k, bvib=1 + held_gap(self), profit=float(12 * e.capital_share * y / self.kf.sum() - e.firm_wear), output=12 * y, per_person=12 * y / people,
             issued=issued / (12 * y), homes=vh.sum() / (12 * y), capital=vf.sum() / (12 * y),
-            invested=(build_h.sum() + paid_f) / y, consumed=spent.sum() / y, coverage=cover, least_spent=float((spent / self.n).min() / (y / people)),
-            lost=(lost * 12 + shortfall) / issued, retired_over_limit=share(self.n, payoff_h > k * e.pledged * vh, RETIRED),
-            closing_over_limit=share(self.firms, payoff_f > k * e.pledged * vf, CLOSING),
-            closing_under_water=share(self.firms, payoff_f > vf, CLOSING),
-            retired_under_water=share(self.n, payoff_h > vh, RETIRED))
+            invested=(build_h.sum() + paid_f) / y, consumed=spent.sum() / y, insured=float((ih.sum() + if_.sum()) / (vh.sum() + vf.sum())), coverage=cover, least_spent=float((spent / self.n).min() / (y / people)),
+            lost=(lost * 12 + shortfall) / issued, retired_over_limit=share(self.n, payoff_h > k * ih, RETIRED),
+            closing_over_limit=share(self.firms, payoff_f > k * if_, CLOSING),
+            closing_under_water=share(self.firms, payoff_f > if_, CLOSING),
+            retired_under_water=share(self.n, payoff_h > ih, RETIRED))
         return self.stats
 
     def _year_end(self, cover):
         """Everyone is a year older. The oldest homes pass, with their liens, to the
         new households. The oldest firms sell up and settle what they owe."""
         self.entrants          *= 1 + self.e.population
-        for name in ("home", "savings", "mh", "dh", "ch", "spent"):
+        for name in ("home", "bh", "shares", "basket", "income", "mh", "dh", "ch", "spent"):
             a                   = getattr(self, name)
             setattr(self, name, np.concatenate(([a[-1]], a[:-1])))
         self.n                  = np.concatenate(([self.entrants], self.n[:-1]))
-        # A closing firm's assets and cash go to the firms still growing, which settle its BUCK.
+        # A closing firm's assets and cash go to the firms still growing, which
+        # settle its BUCKs over the next year.
         assets, cash, owed, claim = (x[-1] for x in (self.kf, self.mf, self.df, self.cf))
         relief                  = cover * claim
-        for name in ("kf", "mf", "df", "cf"):
+        for name in ("kf", "bf", "mf", "df", "cf"):
             a                   = getattr(self, name)
             setattr(self, name, np.concatenate(([0.], a[:-1])))
         self.firms              = np.concatenate(([self.entrants], self.firms[:-1]))
         self.kf[0]             += assets
         self.mf[0]             += cash
-        settled                 = min(owed - relief, self.mf.sum() * .5)
         self.fund              -= relief
-        self.mf                -= settled * self.mf / self.mf.sum()
-        self.df[0]             += owed - relief - settled
+        self.closed[0]         += owed - relief
+        self.closed[1]          = self.closed[0] / 12
         return max(0., owed - relief - assets)
 
 
@@ -304,65 +359,71 @@ def held_gap(w):
     return float((w.mh.sum() + w.mf.sum()) / want - 1)
 
 
-def run(economy: Economy, years=30, settle=100, base: Economy | None = None):
-    """Settle a steady economy with the same demand for BUCK, then switch to `economy`. Yearly rows."""
-    start                       = base or replace(economy, **{k: v for k, v in asdict(Economy()).items() if k in DIALS})
-    w                           = World(start)
+@functools.cache
+def neutral(economy=NEUTRAL, settle=120):
+    """The common starting point: an economy left alone until nothing drifts."""
+    w                           = World(economy)
     for _ in range(settle * 12):
         w.step()
-    w.e                         = economy
-    first                       = w.stats["per_person"]
-    rows                        = []
-    for year in range(years + 1):
-        if year:
-            months              = [w.step() for _ in range(12)]
-            rows.append({k: float(np.mean([m[k] for m in months])) for k in months[0]} | dict(year=year))
-        else:
-            rows.append(dict(w.stats, year=0))
-        rows[-1]["growth"]      = rows[-1]["per_person"] / first
-    return rows
+    return w
 
 
-DIALS = ("retired_use", "home_renewal", "retired_renewal", "firm_renewal", "firm_repay", "mature_use", "closing_renewal", "invested", "to_business", "population",
-         "land", "home_price_drift", "failure", "technology", "firm_wear")
+def run(years=30, start=NEUTRAL, **changes):
+    """Monthly statistics from the neutral start, with some settings moved in equal
+    steps over the first year. Row 0 is the last month before the change."""
+    w                           = copy.deepcopy(neutral(start))
+    before                      = w.stats
+    rows                        = [before]
+    for month in range(12 * years):
+        done                    = min(1., (month + 1) / 12)
+        w.e                     = replace(start, **{f: (1 - done) * getattr(start, f) + done * v for f, v in changes.items()})
+        rows.append(w.step())
+    return {key: np.array([r[key] for r in rows]) for key in before} | dict(
+        year=np.arange(len(rows)) / 12, growth=np.array([r["per_person"] for r in rows]) / before["per_person"])
 
 
-def savings_for(economy, target=.5, years=30, **run_args):
-    """Share of savings that must be kept in BUCK for K to average `target` in the last ten years. None if none does."""
-    k                           = lambda s: np.mean([r["wanted_k"] for r in run(replace(economy, buck_savings=s), years, **run_args)[-10:]])  # noqa: E731
-    low, high                   = 0., 1.
-    if k(high) < target:
+def dose(field, doses=None, years=30):
+    """One run for each dose of a lever."""
+    return {d: run(years, **{field: d}) for d in doses or LEVERS[field].doses}
+
+
+def end(result, key="k"):
+    """The mean of a run's last year."""
+    return float(np.mean(result[key][-12:]))
+
+
+def dose_for(field, low, high, target=.5, years=30, **others):
+    """The dose, between `low` and `high`, that ends at K `target`. None if neither side reaches it."""
+    k                           = lambda d: end(run(years, **others, **{field: d}), "wanted_k")      # noqa: E731
+    rising                      = k(high) > k(low)
+    if not min(k(low), k(high)) <= target <= max(k(low), k(high)):
         return None
-    if k(low) > target:
-        return 0.
     for _ in range(12):
         mid                     = (low + high) / 2
-        low, high               = (mid, high) if k(mid) < target else (low, mid)
-    return high
+        low, high               = (mid, high) if (k(mid) < target) == rising else (low, mid)
+    return (low + high) / 2
 
 
 def main():
     parser                      = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--dials", action="store_true", help="also change one setting at a time")
     parser.add_argument("--years", type=int, default=30)
     parser.add_argument("--json")
     args                        = parser.parse_args()
-    economies                   = ECONOMIES + (CHANGES if args.dials else ())
+    cases                       = [("neutral", {})]
+    cases                      += [(f"{v.name}: {v.label(d)}", {f: d}) for f, v in LEVERS.items() for d in v.doses]
+    cases                      += list(MIXES.items())
+    neutral()                                           # settle once, before the workers copy it
     with ProcessPoolExecutor() as pool:
-        runs                    = pool.map(run, economies, [args.years] * len(economies))
-        needs                   = pool.map(savings_for, ECONOMIES, [.5] * len(ECONOMIES), [args.years] * len(ECONOMIES))
-        out                     = [(e, rows) for e, rows in zip(economies, runs, strict=True)]
-        print("| Economy | K at start | Year 10 | End | Output a person | BUCK over output | Homes, firms over output "
-              "| Closing firms over limit, under water | Lost a year |")
-        for e, rows in out:
-            a, m, z             = rows[0], rows[min(10, args.years)], rows[-1]
-            print(f"| {e.name} | {a['k']:.3f} | {m['k']:.3f} | {z['k']:.3f} | {z['growth']:.2f} | {z['issued']:.2f} "
-                  f"| {z['homes']:.2f}, {z['capital']:.2f} | {z['closing_over_limit']:.0%}, {z['closing_under_water']:.0%} | {z['lost']:.2%} |")
-        for e, need in zip(ECONOMIES, needs, strict=True):
-            print(f"{e.name}: K 0.5 needs " + ("more than all savings" if need is None else f"{need:.0%} of savings") + " in BUCK")
+        jobs                    = [(name, pool.submit(run, args.years, **changes)) for name, changes in cases]
+        out                     = {name: job.result() for name, job in jobs}
+    print("| Case | End K | Furthest BVIB | Output a person | BUCKs a person | Profit on firms' assets |")
+    for name, r in out.items():
+        far                     = r["bvib"][np.argmax(np.abs(r["bvib"] - 1))]
+        print(f"| {name} | {end(r):.3f} | {far:.3f} | {end(r, 'growth'):.2f} "
+              f"| {end(r, 'issued') * end(r, 'growth') / r['issued'][0]:.2f} | {end(r, 'profit'):.1%} |")
     if args.json:
         with open(args.json, "w") as f:
-            json.dump([dict(settings=asdict(e), years=rows) for e, rows in out], f, indent=1)
+            json.dump({name: {k: v[::12].tolist() for k, v in r.items()} for name, r in out.items()}, f, indent=1)
 
 
 if __name__ == "__main__":

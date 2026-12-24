@@ -1,52 +1,74 @@
-"""The growth economy: what must hold for any settings, and the directions it was built to test."""
+"""The growth economy: what must hold at any setting, and what alberta-buck-levers.org says it shows."""
+import copy
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from alberta_buck.sim.growth_economy import CHANGES, ECONOMIES, K_MAX, K_MIN, Economy, World, run
+from alberta_buck.sim import consols, insurer_shares
+from alberta_buck.sim.growth_economy import K_MAX, K_MIN, LEVERS, MIXES, NEUTRAL, dose_for, end, neutral, run
 
-CASE                            = {e.name: e for e in ECONOMIES + CHANGES}
 
-
-@pytest.mark.parametrize("economy", ECONOMIES + (replace(Economy(), failure=.2), replace(Economy(), buck_savings=0.)),
-                         ids=lambda e: f"{e.name}-{e.failure}-{e.buck_savings}")
-def test_books_balance_and_stay_positive(economy):
-    world                       = World(economy)
-    for _ in range(40 * 12):
+@pytest.mark.parametrize("changes", [
+    {}, *MIXES.values(), dict(failure=.2), dict(cash_months=0.), dict(cash_months=12.), dict(reach=.1), dict(pledged=1.)], ids=str)
+def test_books_balance_and_stay_positive(changes):
+    world                       = copy.deepcopy(neutral())
+    world.e                     = replace(NEUTRAL, **changes)
+    for _ in range(30 * 12):
         stats                   = world.step()          # asserts that goods and BUCK balance
         assert K_MIN <= stats["k"] <= K_MAX
-        for name in ("home", "kf", "savings", "mh", "mf", "dh", "df", "ch", "cf"):
-            assert (getattr(world, name) > -1e-9).all(), name
+        for name in ("home", "kf", "bh", "bf", "shares", "basket", "mh", "mf", "dh", "df", "ch", "cf"):
+            assert (getattr(world, name) > -1e-6).all(), name
         assert (world.ch <= world.dh * (1 + 1e-9)).all()
-        assert world.fund > -1e-6
+        assert abs(world.shares.sum() - 1) < 1e-9
 
 
-def test_the_steady_economy_is_steady():
-    rows                        = run(ECONOMIES[1], 30)
-    assert abs(rows[-1]["k"] - rows[0]["k"]) < .01
+def test_neutral_is_at_rest():
+    untouched                   = run(30)
+    assert np.abs(untouched["k"] - .5).max() < .01 and np.abs(untouched["bvib"] - 1).max() < .005
+
+
+def test_a_run_does_not_disturb_the_neutral_start():
+    before                      = copy.deepcopy(neutral().stats)
+    run(1, cash_months=8.)
+    assert neutral().stats == before
+
+
+@pytest.mark.parametrize("field, rises", [("cash_months", True), ("pledged", False), ("repaying", True), ("to_firms", False),
+                                          ("to_homes", False), ("technology", True), ("home_price_drift", False), ("reach", True)])
+def test_each_lever_moves_k_one_way(field, rises):
+    ends                        = [end(run(30, **{field: d})) for d in LEVERS[field].doses]
+    steps                       = np.diff(ends) if rises else -np.diff(ends)
+    assert (steps > 0).all(), ends
+
+
+def test_the_papers_main_claims():
+    base, repay                 = run(30), run(30, repaying=1.)
+    assert end(repay) > end(base) + .15 and abs(end(repay, "growth") - end(base, "growth")) < .01
+    firms                       = run(30, to_firms=.85)
+    assert end(firms) < end(base) and end(firms, "growth") > end(base, "growth")
+    retiring, builders          = run(30, **MIXES["retiring"]), run(30, **MIXES["business-building, repaying"])
+    assert end(retiring) > end(base) and end(retiring, "growth") < end(base, "growth")
+    assert end(builders) > .55 and end(builders, "growth") > end(base, "growth")
+    assert 5 < dose_for("cash_months", 1., 12., pledged=.4) < 7
 
 
 def test_the_oldest_homes_pass_with_their_liens():
-    world                       = World(Economy())
-    for _ in range(11):
-        world.step()
-    world.step()
-    before                      = np.array([world.home[-1], world.dh[-1], world.ch[-1]])
+    world                       = copy.deepcopy(neutral())
+    before                      = [world.home[-1], world.dh[-1], world.ch[-1]]
     world._year_end(world.coverage())
     assert np.allclose([world.home[0], world.dh[0], world.ch[0]], before)
 
 
-def test_closing_firms_lose_their_limit_and_growing_ones_do_not():
-    row                         = run(CASE["retiring, steady population"], 30)[-1]
-    assert row["closing_over_limit"] > .9 and row["closing_under_water"] < .1
+def test_the_insurers_pool():
+    assert insurer_shares.leverage(0) == 1
+    for bond in (.02, .03, .04):
+        assert insurer_shares.pool_yield(insurer_shares.k_needed(bond), bond) == pytest.approx(insurer_shares.POOL_NEED)
+    assert insurer_shares.k_needed(.0) is None or insurer_shares.k_needed(.0) > .85
+    assert insurer_shares.purchasing_power(3000, .05, 10) == pytest.approx(1841.74, abs=.01)
 
 
-def test_what_moves_k():
-    end                         = lambda name: run(CASE[name], 30)[-1]["k"]      # noqa: E731
-    steady                      = end("steady")
-    assert end("new BUCK all to firms") < steady < end("firms repay")
-    assert end("retired draw on homes") < steady
-    assert end("home prices +2%") < steady
-    assert end("20% of savings in BUCK") < steady < end("80% of savings in BUCK")
-    assert end("business-building, repay") > end("business-building") + .1
+def test_consols():
+    assert consols.income(1821, 1821) == 1 and consols.price_level(1913, 1821) == pytest.approx(.984, abs=.001)
+    assert consols.real_return(1821, 1913) == pytest.approx(.031, abs=.0005)
+    assert consols.real_return(1914, 1975) < 0
