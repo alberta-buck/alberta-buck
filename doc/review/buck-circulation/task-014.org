@@ -82,14 +82,137 @@ There are no dollars, conventional mortgages or trading.
   sweep z exactly.
 - Citizens keep about 14 days of spending in the sandbox. The paper assumes
   two months. The cash cushion is now a main control.
-- [ ] Sweep ab: four years with shares, repayment and two months' cash.
+- [X] Sweep ab: four years, 8000 newcomers a year, no asset books. K is the
+  mean of the 30 days before each day. Arrears are the most dollar wages overdue.
+
+| Run | Day 365 | Day 1000 | Day 1460 | Arrears |
+|---|---|---|---|---|
+| Default | 0.459 | 0.432 | 0.373 | 1.7M |
+| Firms repay 20% | 0.459 | 0.433 | 0.372 | 1.5M |
+| Shares | 0.508 | 0.544 | 0.519 | 0 |
+| Shares, firms repay 20% | 0.508 | 0.544 | 0.519 | 0 |
+| Two months' cash at opening | 0.520 | 0.586 | 0.511 | 2.5M |
+| All three | 0.533 | 0.620 | 0.634 | 4.0M |
+| All three, 30% BUCK pay | 0.573 | 0.614 | 0.493 | 54.4M |
+| All three, full newcomer mortgages | 0.521 | 0.577 | 0.629 | 3.0M |
+
+- Shares and cash alone both peak and then fall. Only the combination ends
+  level, and its dollar wages run late from day 743.
+- Scheduled repayment has almost no effect. Firms rarely hold BUCKs beyond the
+  bills their credit covers, so nothing is left to repay with.
+- [ ] Find why firms run short of dollars, worst at 30% BUCK pay.
+
+** Sandbox changes, asset books
+[[file:../../../core/js/src/agents/asset-books.js][Asset books]] are off unless =--operating-asset-books 1= is set. With them off
+a run repeats sweep z exactly.
+- [X] Firms open with assets of 1.3 times yearly wages: half buildings, a
+  third equipment, the rest stock. They wear by 7.25% a year.
+- [X] Each week firms pay each other to renew what wore out, in BUCKs and
+  dollars. A firm that cannot pay runs down.
+- [X] 20% of the book is insured. Assets bought with new BUCKs are insured
+  in full. Their makers pay 65% of the price out as wages.
+- [X] Output a person, and so wages, follow assets a person to the power
+  0.3 and progress in methods. Newcomers' employers bring their assets.
+- [X] Dollar wages can follow the basket. BUCK wages always do.
+- [X] Owners' homes lose 1.4% of insured value a year without upkeep.
+- [X] Live controls for each, in a new group: What the economy makes.
+- [X] Sweep ac: the paper's levers, one at a time, over four years. All runs
+  buy shares and raise cash to two months from day 1. K is a 30-day mean.
+
+| Run | Day 365 | Day 1000 | Day 1459 |
+|---|---|---|---|
+| Neutral: methods improve 1% a year | 0.544 | 0.520 | 0.483 |
+| Methods do not improve | 0.541 | 0.525 | 0.475 |
+| Methods improve 3% a year | 0.542 | 0.534 | 0.474 |
+| Firms' upkeep 50% | 0.548 | 0.579 | 0.560 |
+| Firms buy 5% more assets a year | 0.552 | 0.513 | 0.422 |
+| The same, firms repay 20% | 0.551 | 0.523 | 0.414 |
+| 40% of assets insured | 0.544 | 0.520 | 0.483 |
+| No upkeep of homes | 0.539 | 0.526 | 0.475 |
+| 800 newcomers a year, not 8000 | 0.426 | 0.323 | 0.310 |
+
+- New assets lower K, as in the paper. Firms' upkeep lowers it more. Methods
+  and home upkeep make no clear difference in four years.
+- Insuring more changes nothing here. Firms draw to cover bills and never
+  reach their limit. The paper's firms use what they insure.
+- Assets a person fall 13% in neutral though upkeep is set to 100%.
+- Slow growth: BUCKs held outside the basket barely grow after day 271,
+  while property grows 30%, mostly built with new loans, and firms issue 12M.
+- [X] Sweep ad: slow growth, one change at a time. K is a 30-day mean, and
+  arrears are the most dollar wages overdue.
+
+| Run | Day 365 | Day 1000 | Day 1459 | Arrears |
+|---|---|---|---|---|
+| Slow growth, from sweep ac | 0.426 | 0.323 | 0.310 | 0 |
+| No firm credit | 0.428 | 0.366 | 0.330 | 19M |
+| Firms' upkeep 50% | 0.437 | 0.344 | 0.307 | 1M |
+| No upkeep of homes | 0.427 | 0.319 | 0.311 | 2M |
+| 30% BUCK pay | 0.518 | 0.290 | 0.180 | 226M |
+| 40% BUCK pay | 0.544 | 0.250 | 0.127 | 886M |
+| No local lender, so no building | 0.433 | 0.369 | 0.216 | 1451M |
+| Near copy of neutral (0.544, 0.520, 0.483) | 0.538 | 0.527 | 0.483 | 3M |
+
+- Near copies stay within 0.01 of each other at these days.
+- No single change rescues K. Less property or less firm credit adds 0.02 at
+  most by the end.
+- The run without a lender proves nothing about building. Repaid loans then
+  leave the economy and firms run out of dollars.
+- More BUCK pay lifts K for a year. Then firms run out of dollars and K falls
+  below the 20% run.
+- Likely leak: basket savings buy commodities from outside. In slow growth that is
+  about 42M of dollars in four years, against 16M that newcomers bring.
+- [X] Sweep ae: outsiders spend 42M at local firms over the four years of slow
+  growth (78M in neutral), or citizens stop saving into the basket.
+
+| Run | Day 365 | Day 1000 | Day 1459 | Arrears |
+|---|---|---|---|---|
+| Slow growth | 0.426 | 0.323 | 0.310 | 0 |
+| ... dollars return | 0.486 | 0.493 | 0.468 | 0 |
+| ... and no firm credit or upkeep of homes | 0.485 | 0.506 | 0.498 | 0 |
+| ... no basket saving | 0.442 | 0.419 | 0.411 | 0 |
+| 30% BUCK pay, before | 0.518 | 0.290 | 0.180 | 226M |
+| ... dollars return | 0.561 | 0.456 | 0.427 | 0 |
+| 40% BUCK pay, before | 0.544 | 0.250 | 0.127 | 886M |
+| ... dollars return | 0.597 | 0.440 | 0.414 | 17M |
+| ... no basket saving | 0.572 | 0.402 | 0.361 | 78M |
+| Neutral | 0.544 | 0.520 | 0.483 | 2M |
+| ... dollars return | 0.573 | 0.900 | 0.900 | 0 |
+
+- The leak is real. Dollars paid for basket commodities left the economy.
+- The fixed budget paid out faster than the basket bought, by up to 11M in
+  neutral, where K then sat at its 0.90 ceiling. Sweep af reaches the ceiling
+  without overpaying, so that was not the cause.
+- [X] [[file:../../../core/js/src/agents/commodity-sellers.js][Commodity sellers]] live in the economy and spend what the basket's
+  purchases paid them over about a month. Off by default, with a live
+  control. =--operating-sellers-spend-pct=
+- [X] Sweep af: sellers spend what citizens' basket savings paid them, or half.
+  All seven runs finished. K is a 30-day mean; arrears as above.
+
+| Run | Day 365 | Day 1000 | Day 1459 | Arrears |
+|---|---|---|---|---|
+| Slow growth, all sellers local | 0.460 | 0.481 | 0.470 | 0 |
+| ... half local | 0.437 | 0.415 | 0.395 | 0 |
+| ... all local, 30% BUCK pay | 0.543 | 0.512 | 0.541 | 0 |
+| ... all local, 40% BUCK pay | 0.589 | 0.495 | 0.518 | 1M |
+| Neutral, all sellers local | 0.575 | 0.899 | 0.900 | 0 |
+| ... half local | 0.562 | 0.655 | 0.673 | 0 |
+| ... all local, full newcomer mortgages | 0.556 | 0.663 | 0.815 | 0 |
+
+- With all sellers local, slow growth no longer drags K down: 0.46 to 0.49
+  from year one on. At 30% or 40% BUCK pay it ends above 0.5.
+- The more sellers are local, the higher K. Half local still drifts down.
+- Mean BVIB in the last year is 0.99 to 1.00 in all seven runs.
+- Neutral first reaches the 0.90 ceiling on day 982. Citizens triple there and
+  newcomers bring 160M of dollars. The cause is not yet tested. Full
+  mortgages for newcomers hold K lower, but it is still rising.
+- Assets a person still fall 13% to 17%.
+
+The model decides what is insured. The BuckCredits themselves are issued
+without a depreciation schedule, so the contract's own is not yet tested.
 
 ** Next
-- [ ] Asset books in the sandbox: wear by kind of asset, and output that
-  follows firms' assets.
 - [ ] Firm stages beside the household stages in =household_policy=.
-- [ ] Move wages with the basket's labour price. They stay at a fixed
-  number of dollars.
 - [ ] Evidence for assets insured, cash held and assets over output.
+- [ ] Issue firms' BuckCredits with the contract's own depreciation.
 - [ ] Contract checks: a full 50-year release, a sale while over the limit,
   and who bears the demurrage carried by basket pools as they refresh.

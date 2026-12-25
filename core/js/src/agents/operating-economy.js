@@ -5,6 +5,8 @@ import { bestConversionRoute, setupConversionRoutes } from "./conversion-routes.
 import { HouseholdLivingVendors } from "./household-calendar.js";
 import { settleOperatingOpening } from "./operating-opening.js";
 import { OperatingUsdcFlows } from "./operating-usdc.js";
+import { AssetBooks } from "./asset-books.js";
+import { CommoditySellers } from "./commodity-sellers.js";
 import { FirmCredit } from "./firm-credit.js";
 import { FirmShares } from "./firm-shares.js";
 import { fairUsdc } from "./net-household.js";
@@ -134,6 +136,14 @@ export function operatingSettings(sets, population) {
   const shareSavingPct = policySetting(sets, "operating_share_saving_pct", 0, 0, 100);
   if (shareSavingPct && !policy) throw new Error("scenario.operating_share_saving_pct requires scenario.operating_income_usd");
   const shareYieldPct = policySetting(sets, "operating_share_yield_pct", 5, 0, 20);
+  const assetBooks = policySetting(sets, "operating_asset_books", 0, 0, 1) ? {
+    insuredPct: policySetting(sets, "operating_asset_insured_pct", 20, 0, 100),
+    renewalPct: policySetting(sets, "operating_firm_renewal_pct", 100, 0, 200),
+    investPct: policySetting(sets, "operating_firm_invest_pct", 0, 0, 50),
+    technologyPct: policySetting(sets, "operating_technology_pct", 0, 0, 10) } : null;
+  if (assetBooks && (!policy || !usdcFlows)) throw new Error("scenario.operating_asset_books requires income and USDC flows");
+  const sellersSpendPct = policySetting(sets, "operating_sellers_spend_pct", 0, 0, 100);
+  const wagesFollowBasket = policySetting(sets, "operating_wages_follow_basket", 0, 0, 1) === 1;
   const payrollBufferDays = optionalWhole(sets, "operating_payroll_buffer_days", 0, 365) ?? 0;
   if (!matureOpening && !perHousehold && !annualMicros && initialCitizens === null) return null;
   const startDay = Number(sets["scenario.operating_start_day"] ?? 0);
@@ -153,7 +163,7 @@ export function operatingSettings(sets, population) {
     tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays,
     matureOpening, improvementPct, basketSavingPct,
     wagesFirst: String(wagesFirst) === "true", saveProceeds: String(saveProceeds) === "true",
-    firmCashDays, firmAssetsPct, firmCreditDays, firmRepayPct, shareSavingPct, shareYieldPct };
+    firmCashDays, firmAssetsPct, firmCreditDays, firmRepayPct, shareSavingPct, shareYieldPct, assetBooks, wagesFollowBasket, sellersSpendPct };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -214,6 +224,11 @@ export class OperatingEconomy {
     this.firmCredit = new FirmCredit({ assetsPct: settings.firmAssetsPct ?? 0, days: settings.firmCreditDays ?? 14,
       repayPct: settings.firmRepayPct ?? 0 });
     this.firmShares = new FirmShares({ pct: settings.shareSavingPct ?? 0, yieldPct: settings.shareYieldPct ?? 5 });
+    this.assetBooks = settings.assetBooks ? new AssetBooks(settings.assetBooks) : null;
+    this.sellers = new CommoditySellers(settings.sellersSpendPct ?? 0);
+    // Dollar wages keep their buying power when this is on. BUCK wages always do.
+    this.wagesFollowBasket = settings.wagesFollowBasket ?? false;
+    this.fair = { num: 1n, den: 1n };
     // Adopters move this share of retained USDC wages into the basket.
     this.basketSavingPct = BigInt(settings.basketSavingPct ?? 0);
     this.basketSavings = 0n;
@@ -280,7 +295,13 @@ export class OperatingEconomy {
 
   get citizens() { return this.initialCitizens + this.arrived; }
   get fundedCapital() { return this.opening + this.flows.entrant_usdc; }
-  get annualPayroll() { return BigInt(this.citizens) * BigInt(this.incomePolicy.incomeUsd) * USD * BigInt(this.adoptionBp) / BP; }
+  /** What a citizen earns a year, in BUCKs of constant buying power. */
+  get income() { return BigInt(this.incomePolicy.incomeUsd) * USD * (this.assetBooks?.output ?? USD) / USD; }
+  get annualPayroll() { return BigInt(this.citizens) * this.income * BigInt(this.adoptionBp) / BP; }
+  /** A firm's yearly wages at the opening output a person, in both currencies. */
+  openingYearlyWages(firm) {
+    return BigInt(this.citizens) * BigInt(this.incomePolicy.incomeUsd) * USD * firm.capitalBp / BUSINESS_BP;
+  }
   get dailySpending() {
     const wages = this.businesses.reduce((sum, firm) => sum + this.dailyWage(firm), 0n);
     return wages * SPENDING_BP / BP;
@@ -304,8 +325,8 @@ export class OperatingEconomy {
   }
 
   dailyUsdcPayroll() {
-    return BigInt(this.citizens) * BigInt(this.incomePolicy.incomeUsd) * USD *
-      (BP - BigInt(this.adoptionBp)) / (BP * 365n);
+    const dollars = this.wagesFollowBasket ? this.income * this.fair.num / this.fair.den : this.income;
+    return BigInt(this.citizens) * dollars * (BP - BigInt(this.adoptionBp)) / (BP * 365n);
   }
 
   markPayrollBuffers(dollars) {
@@ -687,6 +708,16 @@ export class OperatingEconomy {
       this.flows.external_sales_usdc = this.customers.paid;
     }
     if (!this.fundedCapital && (!this.incomePolicy || !this.citizens)) return;
+    if (this.incomePolicy) await this.sellers.step(world, this.businesses, this.flows.basket_usdc);
+    if ((this.assetBooks || this.wagesFollowBasket) && day !== this.markedDay) {
+      // Prices and output change once a day, before wages fall due.
+      this.markedDay = day;
+      const { session, netMarket, buck, usdc } = world;
+      const quote = await observeNetMarket(session, buck, usdc, netMarket.pool, netMarket.fee);
+      this.fair = await fairUsdc(world, (contract, method, args) => session.call(contract, method, args, { blockNumber: quote.block_number }), quote);
+      this.assetBooks?.mark(this);
+      await this.assetBooks?.step(world, this, elapsed, this.fair);
+    }
     if (this.usdcFlows) {
       if (day !== this.priorUsdcDay) {
         this.priorUsdc = this.usdcFlows.frame();
@@ -719,7 +750,7 @@ export class OperatingEconomy {
         if (this.incomePolicy) {
           await this.firmCredit.step(world, firm, { bills: firm.wageDue + firm.supplierArrears, daily: wage + invoice,
             target: required, wages: wage * 365n,
-            fullWages: BigInt(this.citizens) * BigInt(this.incomePolicy.incomeUsd) * USD * firm.capitalBp / BUSINESS_BP });
+            fullWages: this.openingYearlyWages(firm), insured: this.assetBooks?.insured(firm) });
         }
       }
       if ((elapsed + 1) % firm.payDays === 0) {
@@ -923,6 +954,8 @@ export class OperatingEconomy {
     }
     if (this.firmCredit.lines.size) Object.assign(policy, this.firmCredit.frame());
     if (this.firmShares.capital.size) Object.assign(policy, this.firmShares.frame());
+    if (this.sellers.earned) Object.assign(policy, this.sellers.frame());
+    if (this.assetBooks?.rows) Object.assign(policy, this.assetBooks.frame());
     if (this.payrollBufferDays) {
       const desired = this.businesses.map((firm) => this.payrollBuffers.get(firm.wallet.address) ?? 0n);
       policy.payroll_buffer_usdc = String(desired.reduce((sum, amount) => sum + amount, 0n));

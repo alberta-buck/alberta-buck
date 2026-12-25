@@ -9,7 +9,8 @@ const TARGET_K = 0.5;
 const millions = (raw) => `${(Number(raw) / 1e12).toFixed(1)}M`;
 const shown = ({ scale = 1, unit }, value) => `${value / scale}${unit === "%" ? "%" : ` ${unit}`}`;
 const GROUPS = [["demand", "BUCK demand", "More BUCKs held and used support a higher K."],
-  ["supply", "BUCK supply from owners and firms", "Owners issue BUCKs against insured property to pay off mortgages. Firms issue against their own assets to pay bills."]];
+  ["supply", "BUCK supply from owners and firms", "Owners issue BUCKs against insured property to pay off mortgages. Firms issue against their own assets."],
+  ["growth", "What the economy makes", "Assets wear out. Upkeep, new assets and better methods decide what each person makes."]];
 
 /** What the economy holds, what owners owe, and how far that is from the target K. */
 export function steerReadout(row) {
@@ -17,12 +18,12 @@ export function steerReadout(row) {
   if (!e || e.business_buck == null) return null;
   const held = BigInt(e.business_buck) + BigInt(e.citizen_buck);
   const wanted = BigInt(e.liquid_target_buck ?? 0) + BigInt(e.portfolio_target_buck ?? 0);
-  const shares = BigInt(e.shares_bought_buck ?? 0);
-  if (!o) return { held, wanted, shares };
+  const shares = BigInt(e.shares_bought_buck ?? 0), output = e.output_a_person_ppm;
+  if (!o) return { held, wanted, shares, output };
   const debt = BigInt(o.principal_buck), pledged = BigInt(o.enrolled_buck);
   const firmDebt = BigInt(e.firm_debt_buck ?? 0), firmPledged = BigInt(e.firm_pledged_buck ?? 0);
   const gap = pledged * BigInt(TARGET_K * 100) * UTILIZATION_BP / 1_000_000n - debt;
-  return { held, wanted, shares, debt, pledged, firmDebt, firmPledged, loans: BigInt(o.loans_usdc), gap: gap > 0n ? gap : 0n };
+  return { held, wanted, shares, output, debt, pledged, firmDebt, firmPledged, loans: BigInt(o.loans_usdc), gap: gap > 0n ? gap : 0n };
 }
 
 /** Every change so far, oldest first. */
@@ -89,13 +90,14 @@ export function steerPanel(submit) {
       return { field, minor: setting.minor };
     });
     const main = fields.filter((f) => !f.minor), minor = fields.filter((f) => f.minor);
-    return h("section", {}, h("h4", {}, title), h("p", { class: "hint" }, hint), main.map((f) => f.field),
-      h("details", {}, h("summary", {}, `More ${group} settings`), minor.map((f) => f.field)));
+    const section = h("section", {}, h("h4", {}, title), h("p", { class: "hint" }, hint), main.map((f) => f.field),
+      minor.length ? h("details", {}, h("summary", {}, `More ${group} settings`), minor.map((f) => f.field)) : null);
+    return { section, fields: fields.map((f) => f.field) };
   });
   const el = h("section", { class: "card steer", hidden: true, "aria-labelledby": "steer-title" },
     h("div", { class: "card-head" }, h("h3", { id: "steer-title" }, "Steer the economy"), restore),
     h("p", { class: "hint" }, "These change the running world. Dashed lines on the K and BUCK charts mark each change."),
-    readout, groups, status, historyBox);
+    readout, groups.map(({ section }) => section), status, historyBox);
 
   function update(rows, live) {
     const last = rows.at(-1), values = last?.liveSettings;
@@ -109,9 +111,11 @@ export function steerPanel(submit) {
       if (key in values && !item.pending && !item.dragging && item.day !== last.day) show(item, values[key]);
       item.day = last.day;
     }
+    for (const { section, fields } of groups) section.hidden = fields.every((field) => field.hidden);
     const r = steerReadout(last);
     fill(readout, r ? [
       h("dt", {}, "BUCKs held by firms and citizens"), h("dd", {}, `${millions(r.held)} of ${millions(r.wanted)} wanted`),
+      ...(r.output ? [h("dt", {}, "Output a person"), h("dd", {}, `${(r.output / 1e4).toFixed(1)}% of day 0`)] : []),
       ...(r.shares ? [h("dt", {}, "Citizens' shares in firms"), h("dd", {}, `${millions(r.shares)} put in`)] : []),
       ...(r.debt == null ? [] : [
         h("dt", {}, "BUCKs issued by owners"), h("dd", {}, `${millions(r.debt)} on ${millions(r.pledged)} of property`),

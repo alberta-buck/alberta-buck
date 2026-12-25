@@ -12,6 +12,9 @@ const owner = (field, label, hint, range, extra) => ({ key: `scenario.owner_${fi
   target: (world) => world.owners, read: (o) => o.settings[field],
   write: (o, value) => { o.settings = { ...o.settings, [field]: value }; }, ...extra });
 
+const book = (field, prop, label, hint, range, extra) => ({ key: `scenario.operating_${field}`, label, hint, ...range,
+  target: (world) => world.operatingEconomy?.assetBooks ?? null, read: (b) => b[prop], write: (b, value) => { b[prop] = value; }, ...extra });
+
 export const LIVE_SETTINGS = [
   economy("operating_adoption_end_pct", "Wages and bills paid in BUCKs",
     `Moves over ${ADOPTION_RAMP_DAYS} days. Firms and citizens need larger BUCK reserves as it rises.`,
@@ -93,7 +96,27 @@ export const LIVE_SETTINGS = [
     "Insured buildings, vehicles and stock, as a share of yearly BUCK wages. Firms draw on them for bills they cannot cover.",
     { group: "supply", unit: "%", min: 0, max: 300, step: 10 },
     (e) => e.firmCredit.assetsPct, (e, value) => { e.firmCredit.assetsPct = value; },
+    { target: (world) => world.operatingEconomy?.incomePolicy && !world.operatingEconomy.assetBooks ? world.operatingEconomy : null }),
+  book("asset_insured_pct", "insuredPct", "Firms' assets insured for BUCKs",
+    "Share of buildings, equipment and stock. Whatever new BUCKs bought is insured in full.",
+    { group: "supply", unit: "%", min: 0, max: 100, step: 5 }),
+  book("technology_pct", "technologyPct", "Better methods, a year",
+    "How much more each person makes every year from the same assets.",
+    { group: "growth", unit: "%", min: 0, max: 10, step: 1 }),
+  book("firm_renewal_pct", "renewalPct", "Firms' upkeep",
+    "Spending on worn buildings and equipment, against what wears out. Below 100% firms run down.",
+    { group: "growth", unit: "%", min: 0, max: 200, step: 10 }),
+  book("firm_invest_pct", "investPct", "New assets firms buy with new BUCKs",
+    "Each year, as a share of what they own. They add output and are insured in full.",
+    { group: "growth", unit: "%", min: 0, max: 50, step: 1 }),
+  economy("operating_sellers_spend_pct", "Commodity sellers who live here",
+    "Share of what the BuckBasket buys that is paid to local people, who spend it at local firms. The rest leaves the economy.",
+    { group: "growth", unit: "%", min: 0, max: 100, step: 10 },
+    (e) => e.sellers.pct, (e, value) => { e.sellers.pct = value; },
     { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
+  owner("home_renewal_pct", "Owners' upkeep of homes",
+    "Against what wears out. Below 100% homes slowly lose insured value.",
+    { group: "growth", unit: "%", min: 0, max: 100, step: 10 }),
   economy("operating_firm_credit_days", "Bills firms cover with their own BUCKs",
     "How many days of coming BUCK bills a firm may cover by drawing.",
     { group: "supply", minor: true, unit: "days", min: 0, max: 60, step: 1 },

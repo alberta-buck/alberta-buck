@@ -37,15 +37,16 @@ export class FirmCredit {
    *  @param daily   BUCK wages and supplier bills a day
    *  @param target  the firm's ordinary BUCK reserve
    *  @param wages   yearly BUCK wages
-   *  @param fullWages yearly wages in both currencies */
-  async step(world, firm, { bills, daily, target, wages, fullWages }) {
+   *  @param fullWages yearly wages in both currencies
+   *  @param insured what the firm's asset book insures, when it keeps one */
+  async step(world, firm, { bills, daily, target, wages, fullWages, insured }) {
     let line = this.lines.get(firm.wallet.address);
     if (!line) {
-      if (!this.assetsPct || !fullWages) return;
+      if (!(insured ?? BigInt(this.assetsPct)) || !fullWages) return;
       line = await this.open(world, firm, fullWages);
     }
     await this.refresh(world, line);
-    line.enrolled = min(line.face, wages * BigInt(this.assetsPct) / 100n);
+    line.enrolled = min(line.face, insured ?? wages * BigInt(this.assetsPct) / 100n);
     const owner = { address: firm.wallet.address };
     // Scheduled repayments come from BUCKs beyond the bills credit would cover.
     line.due = min(line.principal, line.due + line.principal * BigInt(this.repayPct) / 36_500n);
@@ -80,6 +81,24 @@ export class FirmCredit {
       line.status = "issue-refused";
     }
     await this.refresh(world, line);
+  }
+
+  /** Draw to buy an asset that joins the insured book. Returns what was drawn. */
+  async draw(world, firm, insured, wanted) {
+    const line = this.lines.get(firm.wallet.address);
+    if (!line) return 0n;
+    await this.refresh(world, line);
+    line.enrolled = min(line.face, insured);
+    const k = await world.session.call(world.kctrl, "currentBuckK");
+    const amount = min(wanted, issueRoom({ enrolled: line.enrolled, k, principal: line.principal }));
+    const plan = amount < MIN_LOT ? null : await planDraw(world.netCreditOps, line, amount, k);
+    if (!plan || plan.amount < MIN_LOT || plan.quote.reserveShortfall
+        || !await executeDraw(world, { address: firm.wallet.address }, line.id, plan)) return 0n;
+    line.issued += plan.amount;
+    line.premium += plan.quote.premium;
+    line.status = "invested";
+    await this.refresh(world, line);
+    return plan.amount;
   }
 
   frame() {

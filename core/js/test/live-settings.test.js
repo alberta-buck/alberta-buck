@@ -5,10 +5,11 @@ import { CommunityLiquidity } from "../src/agents/community-liquidity.js";
 import { OwnerCohorts, ownerCohortSettings, thresholds } from "../src/agents/owner-cohorts.js";
 import { ADOPTION_RAMP_DAYS, LIVE_SETTINGS, applyLiveSettings, readLiveSettings } from "../src/scenarios/live-settings.js";
 
-function world({ day = 100, owners = true } = {}) {
+function world({ day = 100, owners = true, books = true } = {}) {
   const sets = { "scenario.citizens_per_household": 10, "scenario.citizen_arrival_rate": 3650,
     "scenario.operating_income_usd": 37500, "scenario.operating_usdc_flows": true,
-    "scenario.operating_wealth_usd": 5000, "scenario.operating_portfolio_pct": 5 };
+    "scenario.operating_wealth_usd": 5000, "scenario.operating_portfolio_pct": 5,
+    "scenario.operating_asset_books": books ? 1 : 0 };
   const operatingEconomy = new OperatingEconomy(operatingSettings(sets, {}), 10);
   operatingEconomy.fund = async () => {};
   return { day, operatingSettings: { startDay: 0 }, operatingEconomy, liquidity: new CommunityLiquidity(0),
@@ -16,14 +17,22 @@ function world({ day = 100, owners = true } = {}) {
 }
 
 test("every live setting reads back what was applied", () => {
-  const w = world(), before = readLiveSettings(w);
-  assert.equal(Object.keys(before).length, LIVE_SETTINGS.length);
-  const wanted = Object.fromEntries(LIVE_SETTINGS.map(({ key, min, max, step }) =>
-    [key, before[key] + step <= max ? before[key] + step : min]));
-  const changes = applyLiveSettings(w, wanted);
-  assert.equal(changes.length, LIVE_SETTINGS.length);
-  assert.deepEqual(readLiveSettings(w), wanted);
-  assert.deepEqual(applyLiveSettings(w, wanted), []);
+  // Firms insure a share of their wages, or of an asset book. Never both.
+  const seen = new Set();
+  for (const books of [true, false]) {
+    const w = world({ books }), before = readLiveSettings(w);
+    const settings = LIVE_SETTINGS.filter(({ key }) => key in before);
+    settings.forEach(({ key }) => seen.add(key));
+    assert.equal("scenario.operating_firm_assets_pct" in before, !books);
+    assert.equal("scenario.operating_asset_insured_pct" in before, books);
+    const wanted = Object.fromEntries(settings.map(({ key, min, max, step }) =>
+      [key, before[key] + step <= max ? before[key] + step : min]));
+    const changes = applyLiveSettings(w, wanted);
+    assert.equal(changes.length, settings.length);
+    assert.deepEqual(readLiveSettings(w), wanted);
+    assert.deepEqual(applyLiveSettings(w, wanted), []);
+  }
+  assert.equal(seen.size, LIVE_SETTINGS.length);
 });
 
 test("an invalid change leaves every setting alone", () => {

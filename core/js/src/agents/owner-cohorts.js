@@ -17,6 +17,7 @@ const LENDER = "0x000000000000000000000000000000000000dEaD";
 const YEAR = 365n, PAY_DAYS = 7;
 const DEPTH_BP = 50n;                 // one order: at most 0.5% of the pool's reserve
 const MIN_LOT = 2_000n * RAW;
+const HOME_WEAR_BP = 140n;           // yearly: buildings lose 2%, and are 70% of a property
 const FACE_YEARS = 10n;               // unactivated face pledged once for later arrivals
 const min = (...v) => v.reduce((a, b) => a < b ? a : b);
 const max = (a, b) => a > b ? a : b;
@@ -28,7 +29,7 @@ const FIELDS = {
   owner_apr_bp: [550, 0, 10_000], owner_service_pct: [8, 0, 100], owner_turnover_pct: [6, 0, 100],
   owner_prepay_x: [2, 0, 100], owner_interest_local_pct: [0, 0, 100],
   owner_accept_discount_bp: [0, 0, 2_000], owner_local_lending: [0, 0, 1],
-  owner_newcomer_loan_pct: [0, 0, 300],
+  owner_newcomer_loan_pct: [0, 0, 300], owner_home_renewal_pct: [100, 0, 100],
 };
 
 export function ownerCohortSettings(sets) {
@@ -181,6 +182,7 @@ export class OwnerCohorts {
     c.loan += arrived;
     c.enrolled += arrived * 100n * fair.den / (BigInt(s.ltv_pct) * fair.num);
     c.book.arrived_loans_usdc += arrived;
+    c.enrolled -= c.enrolled * HOME_WEAR_BP * BigInt(100 - s.home_renewal_pct) * days / (100n * BP * YEAR);
     const interest = c.loan * BigInt(s.apr_bp) * days / (BP * YEAR);
     c.loan += interest;
     c.interestDue += interest;
