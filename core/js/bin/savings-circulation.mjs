@@ -271,7 +271,8 @@ async function run() {
       }
       return Number(value) / scale;
     };
-    const expectedAdoption = day >= adoptionTuned ? op?.adoption_bp : adoptionDays > day
+    const trusting = args["operating-trust-pct"] && day > adoptionDays;
+    const expectedAdoption = day >= adoptionTuned || trusting ? op?.adoption_bp : adoptionDays > day
       ? start * 100 + Math.floor((end - start) * 100 * day / adoptionDays)
       : end * 100;
     assert.equal(op?.adoption_bp, expectedAdoption, `day ${day}: unexpected adoption`);

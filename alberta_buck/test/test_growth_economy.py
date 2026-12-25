@@ -126,3 +126,9 @@ def test_outsiders_who_lend_hide_the_cost_of_consuming():
 def test_nobody_saves_at_a_loss_for_long():
     glut = run(40, CANADA, saving=.35)
     assert -.015 < end(glut, "time_price") < .01 and end(glut, "homes") < 5
+
+
+def test_k_follows_owners_against_payments_not_how_far_either_has_spread():
+    rest = lambda paid, owners: neutral(replace(CANADA, reach=paid, borrowers=.71 * owners, firms_borrow=.95 * owners)).stats["k"]     # noqa: E731
+    assert rest(.2, .2) == pytest.approx(neutral(CANADA).stats["k"], abs=.01)
+    assert rest(.2, .1) > .6 and rest(.2, .4) < .4
