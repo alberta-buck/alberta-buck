@@ -42,6 +42,8 @@ RELIEF                          = .02           # yearly claim on principal and 
 K_MONTHS                        = 6             # K closes a sixth of its gap a month
 FIRST_AGE, RETIRE_AGE, LAST_AGE = 25, 65, 89
 FIRM_LIFE                       = 40
+USUAL_YIELD                     = .03
+LAND_COST                       = .04           # yearly, besides the yield: property tax and risk
 PREMIUM                         = .0025         # yearly insurance on what is accepted
 PUBLIC, PUBLIC_WEAR             = .7, .03       # public works there already, in years of output, and yearly wear
 BUILD_YEARS                     = 2             # firms close the gap to the assets they want over this long
@@ -101,6 +103,22 @@ class Economy:
     owner_return: float         = 0.            # what firms' owners need on their own money. Above 0, firms buy what earns it
     repay_rate: float           = .2            # principal a firm that repays retires a year
     pension: float              = .35           # of the average wage, paid by workers
+    # The price of time: a yearly yield, after inflation and default insurance, that rises while
+    # projects and firms want more than savers offer. Off at 0. The responses are for each 1% it moves.
+    yield_speed: float          = 0.            # how far it moves in a year when the two differ by 1% of output, in %
+    risk_premium: float         = .09           # what firms need above it on a whole project. 3% and 9% make Poterba & Summers' 12%
+    pass_through: float         = 1.            # how much of a change in it firms act on. Surveys say little
+    saving_response: float      = .05           # more saved
+    money_elasticity: float     = .45           # money held falls with its cost, 2% demurrage plus the yield. Benati et al. find 0.3 to 0.6
+    launch_response: float      = .2            # fewer projects
+    land_response: float        = 1.            # 1 if land is worth its future rents, 0 if its price ignores the yield
+    # Expectation, memory and chance.
+    expecting: float            = 0.            # money people shed for each 1% they expect the BUCK to cheapen in a year, in %. An
+                                                # elasticity of 0.45 at a cost of 5% a year makes 9
+    anchored: float             = 1.            # share who expect it back at one basket in a year. The rest expect the last trend to go on
+    trust: float                = 0.            # how fast payments in BUCKs spread, a year, while the price is steady. Lost faster when it is not
+    unsteady_output: float      = 0.            # spread of yearly luck in output, and in money wanted, each lasting about two years
+    unsteady_money: float       = 0.
     hours: float                = 1.            # worked, against today's
     idle: float                 = 0.            # share of output that people without work could add, if projects employ them
     # Projects: BUCK bonds raise the whole cost at launch, the money is spent as work is done, and
@@ -133,6 +151,9 @@ class Lever:
 
 
 NEUTRAL                         = Economy()
+# Every element on. Money, homes, loans, investment and the yield are near Canada's in 2025.
+CANADA                          = replace(NEUTRAL, cash_months=5., saving=.13, land=1.6, borrowers=.71, firms_borrow=.95, middle_use=1., mature_use=1.,
+                                          owner_return=.28, repay_rate=.075, yield_speed=1., expecting=9.)
 LEVERS                          = {lever.field: lever for lever in (
     Lever("cash_months", "BUCKs kept as cash", (.5, 1., 2., 4., 8.), "months"),
     Lever("pledged", "Assets insured for BUCKs", (.1, .15, .193, .3, .4), percent=True),
@@ -157,6 +178,13 @@ MIXES                           = {
 class World:
     def __init__(self, e: Economy):
         self.e, self.month      = e, 0
+        self.time_price         = USUAL_YIELD
+        self.seen               = 0.            # yearly change in BVIB that people expect
+        self.drift              = 0.            # and have seen lately
+        self.last_bvib          = 1.
+        self.reach              = e.reach
+        self.luck               = np.zeros(2)   # of output and of money wanted
+        self.rng                = np.random.default_rng(7)
         self.entrants           = 1.
         self.tfp                = 1.
         self.living             = 1.            # output per person, smoothed: what homes and firms are sized to
@@ -203,13 +231,17 @@ class World:
 
     def _targets(self):
         e                       = self.e
-        h                       = e.reach * e.cash_months * self.spent
-        f                       = e.reach * e.firm_days / 365 * 12 * self.output * self.kf / self.kf.sum()
+        reach                   = (self.reach if e.trust else e.reach) * np.exp(self.luck[1]) * np.exp(-min(1.5, max(-1.5, e.expecting * self.seen)))
+        if e.yield_speed:
+            reach              *= ((RELIEF + USUAL_YIELD) / max(.005, RELIEF + self.time_price)) ** e.money_elasticity
+        h                       = reach * e.cash_months * self.spent
+        f                       = reach * e.firm_days / 365 * 12 * self.output * self.kf / self.kf.sum()
         return h, f
 
     @property
     def land(self):
-        return self.e.land * self.n * self.living
+        worth                   = ((USUAL_YIELD + LAND_COST) / (max(-.02, self.time_price) + LAND_COST)) ** self.e.land_response if self.e.yield_speed else 1.
+        return self.e.land * self.n * self.living * worth
 
     def value(self):
         """What each group owns."""
@@ -237,6 +269,14 @@ class World:
         limit                   = UTILIZATION * k
         return (np.maximum(0, uh * limit * vh - self.dh) / 6, np.maximum(0, uf * limit * vf - self.df) / 6)
 
+    def _lent_share(self, k):
+        """The part of firms' new assets that new BUCKs pay for. Shares pay for the rest."""
+        e, limit                = self.e, min(1., UTILIZATION * k)
+        if not (e.yield_speed and e.borrowers):
+            return limit
+        covered                 = min(1., limit / e.most_owed)          # as for the assets they have: only loans that K covers whole
+        return (e.firms_borrow or e.borrowers) * covered * min(limit, e.most_owed) / 2
+
     def _worthwhile(self, k):
         """Assets firms add this month because they pay at this K, or let go because they
         do not. New BUCKs fund the share K allows, and owners need `owner_return` on the rest."""
@@ -245,6 +285,11 @@ class World:
             return np.zeros(FIRM_LIFE)
         issued                  = min(1., UTILIZATION * k)
         cost                    = e.firm_wear + (1 - issued) * e.owner_return + issued * e.insurance
+        if e.yield_speed:
+            # A project must earn the yield and its risk. BUCKs save the yield on what they fund, and earn relief.
+            needs               = USUAL_YIELD + e.pass_through * (self.time_price - USUAL_YIELD)
+            issued              = self._lent_share(k)
+            cost                = e.firm_wear + max(.02, needs + e.risk_premium - issued * (needs + RELIEF - e.insurance))
         earns                   = e.capital_share * 12 * self.output / self.kf.sum()
         gap                     = (earns / cost) ** (1 / (1 - e.capital_share)) - 1
         return np.where(CLOSING, 0, self.kf) * max(gap / BUILD_YEARS, -e.firm_renewal * e.firm_wear) / 12
@@ -253,7 +298,8 @@ class World:
         """Launch, work and finish. Returns this month's launches, work done and completions, at cost."""
         e                       = self.e
         cheap                   = 100 * held_gap(self)
-        launched                = e.launch * y * min(3., max(0., 1 + e.launch_timing * cheap))
+        dear                    = np.exp(-e.launch_response * 100 * (self.time_price - USUAL_YIELD)) if e.yield_speed else 1.
+        launched                = e.launch * y * min(3., max(0., 1 + e.launch_timing * cheap) * dear)
         if launched:
             self.under_way.append([launched, 0, max(1, round(12 * e.build_time))])
         done                    = finished = 0.
@@ -273,6 +319,21 @@ class World:
         there                   = PUBLIC * self.living * self.n.sum()
         return (1 + self.public_built / there) ** .1
 
+    def _remember(self, dt):
+        """What people have come to expect of prices, how far they trust the BUCK, and luck."""
+        e, bvib                 = self.e, 1 + held_gap(self)
+        if e.expecting:
+            self.drift         += (12 * (bvib - self.last_bvib) - self.drift) * dt / .5     # formed over about six months
+            self.seen           = (1 - e.anchored) * self.drift         # those who trust it act on the price itself: see held_gap
+        self.last_bvib          = bvib
+        if e.trust:
+            steady              = max(-3., 1 - abs(bvib - 1) / .03)
+            self.reach         += e.trust * self.reach * (1.02 - self.reach) * steady * dt
+            self.reach          = min(1., max(.02, self.reach))
+        if e.unsteady_output or e.unsteady_money:
+            keep                = np.exp(-dt / 2)
+            self.luck           = keep * self.luck + np.sqrt(1 - keep ** 2) * self.rng.standard_normal(2) * (e.unsteady_output, e.unsteady_money)
+
     def step(self):
         e, dt                   = self.e, 1 / 12
         workers                 = self.n * ~RETIRED
@@ -285,7 +346,8 @@ class World:
         else:
             self.pledged        = e.pledged if not e.reluctance else self.pledged + (min(1., max(0., gain / e.reluctance)) - self.pledged) / 60
             self.firms_pledged  = self.pledged
-        self.output             = y = dt * self.scale * self.tfp * self._public_lift() * (e.hours * workers.sum()) ** (1 - e.capital_share) \
+        self._remember(dt)
+        self.output             = y = dt * self.scale * np.exp(self.luck[0]) * self.tfp * self._public_lift() * (e.hours * workers.sum()) ** (1 - e.capital_share) \
             * self.kf.sum() ** e.capital_share
         # Projects first employ people who have no work, who then add what they make.
         hired                   = min(e.idle * y, sum(cost / months for cost, _, months in self.under_way))
@@ -331,10 +393,11 @@ class World:
         want_h, want_f          = self._targets()
         total                   = want_h.sum() + want_f.sum()
         # Close any gap over three months, and learn the steady part of it, as a PID's integral does.
-        gap                     = 1 - (self.mh.sum() + self.mf.sum()) / total
+        # The controller sees only the price, so calmer prices make it slower.
+        gap                     = (1 - (self.mh.sum() + self.mf.sum()) / total) / calm(e)
         self.trend              = min(.05, max(-.05, self.trend + .01 * gap))
-        dm_h                    = (want_h - self.mh) / 3 + self.trend * want_h
-        dm_f                    = (want_f - self.mf) / 3 + self.trend * want_f
+        dm_h                    = (want_h - self.mh) / 3 / calm(e) + self.trend * want_h
+        dm_f                    = (want_f - self.mf) / 3 / calm(e) + self.trend * want_f
         # Projects. Buyers of what is finished issue what K allows against it, and pay the rest from savings.
         launched, done, finished = self._projects(y)
         built                   = e.creates * finished
@@ -353,13 +416,13 @@ class World:
         low, high               = 0., 4.
         for _ in range(24):
             mid                 = (low + high) / 2
-            offered             = sum(x.sum() for x in self._issue(mid)) + UTILIZATION * mid * (np.maximum(0, self._worthwhile(mid)).sum() + sold_c)
+            offered             = sum(x.sum() for x in self._issue(mid)) + self._lent_share(mid) * np.maximum(0, self._worthwhile(mid)).sum() + UTILIZATION * mid * sold_c
             low, high           = (mid, high) if offered < need else (low, mid)
         wanted_k                = high
         self.k = k              = min(K_MAX, max(K_MIN, self.k + (high - self.k) / K_MONTHS))
         new_h, new_f            = self._issue(k)
         worthwhile              = self._worthwhile(k)
-        lent                    = UTILIZATION * k * np.maximum(0, worthwhile)       # BUCKs that buy those assets
+        lent                    = self._lent_share(k) * np.maximum(0, worthwhile)       # BUCKs that buy those assets
         usual, new_f            = new_f, new_f + lent
         new_c                   = UTILIZATION * k * sold_c      # issued against finished projects
         extra                   = new_h.sum() + new_f.sum() + new_c - need      # nonzero while K lags or sits at a rail
@@ -378,13 +441,21 @@ class World:
                                       + cover * self.cf.sum())
         left                    = np.maximum(1, LAST_AGE + 1 - AGES)
         sold                    = np.where(RETIRED, self.shares * book * dt / left, 0)
-        bought                  = e.saving * np.maximum(self.income, 0) * young_h + put_in
-        crowded                 = min(e.crowding * launched, bought.sum())
+        saving                  = e.saving * np.exp(100 * e.saving_response * (self.time_price - USUAL_YIELD)) if e.yield_speed else e.saving
+        bought                  = saving * np.maximum(self.income, 0) * young_h + put_in
+        offered                 = bought.sum() - sold.sum()
+        # With a price of time, bonds draw on the same savings as shares, and the price decides who gets them.
+        crowded                 = min((1. if e.yield_speed else e.crowding) * launched, bought.sum())
         bought                  = bought * (1 - crowded / max(1e-12, bought.sum()))
         fresh                   = bought.sum() - sold.sum()
         build_f                 = rate * e.firm_wear * dt * self.kf + e.to_firms * usual + worthwhile
         build_f                += np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0)
-        build_f                += max(0., fresh) * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
+        if e.yield_speed:
+            # Firms take only what pays, and return the rest to their owners.
+            wanted              = (1 - self._lent_share(k)) * np.maximum(0, worthwhile).sum() + np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0).sum() + launched
+            self.time_price     = min(.2, max(-RELIEF, self.time_price + e.yield_speed * dt * (wanted - offered) / y))
+        else:
+            build_f            += max(0., fresh) * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
         paid_f                  = build_f.sum() - min(used, build_f.sum())
         dividends               = e.capital_share * y + new_f.sum() + fresh - paid_f - burn_f - dm_f.sum() - dem_f.sum()
 
@@ -409,7 +480,8 @@ class World:
         self.home               = self.home * (1 - e.home_wear * dt) + build_h
         self.kf                 = self.kf * (1 - e.firm_wear * dt) + build_f
         self.basket            += stored
-        funded                  = e.to_firms * usual + np.maximum(0, worthwhile) + put_in.sum() * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
+        needy                   = bool(e.yield_speed and e.borrowers)           # new assets join the rest, insured only when that replaces a loan
+        funded                  = e.to_firms * usual + (0 if needy else 1) * np.maximum(0, worthwhile) + put_in.sum() * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
         self.bf                 = self.bf * (1 - (1 - np.where(CLOSING, e.closing_renewal, 1)) * e.firm_wear * dt) + funded
         self.bh                 = self.bh * (1 - (1 - np.where(RETIRED, e.retired_renewal, 1)) * e.home_wear * dt)
         self.bh                += e.to_homes * new_h * young_h / self.price
@@ -443,6 +515,7 @@ class World:
             consumption=12 * float(spent.sum() + (1 - e.creates) * done) / people,         # a person, with what bonds paid for
             wealth=float(self.home.sum() + self.kf.sum() + self.public_built + self.wip) / people,
             owed=float(issued + bonds) / people,
+            time_price=self.time_price, reach=self.reach if e.trust else e.reach,
             housing=float(self.home.sum()) / people,
             lost=(lost * 12 + shortfall) / issued, retired_over_limit=share(self.n, payoff_h > k * ih, RETIRED),
             closing_over_limit=share(self.firms, payoff_f > k * if_, CLOSING),
@@ -474,9 +547,15 @@ class World:
         return max(0., owed - relief - assets)
 
 
+def calm(e):
+    """How far people who expect the BUCK back at one basket cut a price move: they hold more while it is cheap."""
+    return 1 + e.expecting * e.anchored
+
+
 def held_gap(w):
+    """BVIB less 1: the price at which people hold the BUCKs there are."""
     want                        = sum(x.sum() for x in w._targets())
-    return float((w.mh.sum() + w.mf.sum()) / want - 1)
+    return float((w.mh.sum() + w.mf.sum()) / want - 1) / calm(w.e)
 
 
 @functools.cache

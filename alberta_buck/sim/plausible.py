@@ -28,8 +28,13 @@ RANGES                          = dict(
     land=(1.2, 1.9),
     mature_use=(.7, 1.),                        # below 1, some need no loan at that age
     middle_use=(.5, 1.),
-    saving=(.05, .25),
-    owner_return=(.15, .40),                    # 0.28 is about 15% on a whole project
+    saving=(.08, .20),
+    risk_premium=(.05, .12),                    # above the yield. CEOs ask 12% in all, after inflation
+    pass_through=(.3, 1.),                      # firms rarely lower what they ask when money is cheap (Gormsen & Huber)
+    money_elasticity=(.3, .6),                  # Benati, Lucas, Nicolini & Weber
+    saving_response=(0., .1),
+    launch_response=(0., .4),
+    land_response=(0., 1.),
     repaying=(0., 1.),
     insurance=(.0025, .0075),                   # a year. Mortgage and residual-value insurance cost about 0.1 to 0.6%
     technology=(0., .02),
@@ -40,10 +45,11 @@ RANGES                          = dict(
 MEASURED                        = dict(
     issued=(.33, .54),                          # Canada: broad money 1880-1913, M1+ in 2025
     invested=(.187, .229),                      # Canada 2025, without and with governments'
+    time_price=(.01, .05),                      # a safe or rated yield after inflation
     homes=(2.3, 2.9),                           # homes and land: $8,451B over $3,247B, Canada 2025
     profit=(.06, .11),                          # US firms before tax, 8.5% (Poterba 1999); 6 to 9% (Farhi & Gourio 2018)
 )
-KEEP                            = ("k", "bvib", "issued", "invested", "profit", "insured", "consumption", "capital", "homes")
+KEEP                            = ("k", "bvib", "issued", "invested", "profit", "insured", "time_price", "consumption", "capital", "homes")
 
 
 GUESS                           = dict(pledged=(.10, .70))      # with --guess, the share insured is drawn instead of chosen by owners
@@ -57,7 +63,7 @@ def draw(rng, guess=False):
 
 def rest(setting):
     try:
-        stats                   = ge.neutral.__wrapped__(replace(ge.NEUTRAL, **setting)).stats
+        stats                   = ge.neutral.__wrapped__(replace(ge.CANADA, **setting)).stats
     except AssertionError:
         return None
     return {key: float(stats[key]) for key in KEEP}
@@ -70,7 +76,7 @@ def fits(stats, measured=None):
 def report(rows):
     settled                     = [(s, r) for s, r in rows if r and abs(r["bvib"] - 1) < .02]
     print(f"{len(rows)} drawn, {len(settled)} settle with BVIB within 2% of 1")
-    subsets                     = [("all of them", {})] + [(f"match {key}", {key: MEASURED[key]}) for key in MEASURED] + [("match all four", MEASURED)]
+    subsets                     = [("all of them", {})] + [(f"match {key}", {key: MEASURED[key]}) for key in MEASURED] + [("match all", MEASURED)]
     for name, measured in subsets:
         k                       = np.array([r["k"] for _, r in settled if fits(r, measured or {"k": (0, 1)})])
         if len(k):

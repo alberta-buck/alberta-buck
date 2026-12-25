@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from alberta_buck.sim import consols, insurer_shares
-from alberta_buck.sim.growth_economy import K_MAX, K_MIN, LEVERS, MIXES, NEUTRAL, dose_for, end, neutral, run
+from alberta_buck.sim.growth_economy import CANADA, K_MAX, K_MIN, LEVERS, MIXES, NEUTRAL, dose_for, end, neutral, run
 
 
 @pytest.mark.parametrize("changes", [
@@ -95,3 +95,20 @@ def test_owners_who_borrow_what_they_need_steady_k():
 def test_projects_put_idle_people_to_work():
     busy, idle = (run(10, launch=.04, public=1., business=0., idle=i) for i in (0., .04))
     assert end(idle, "consumption") > end(busy, "consumption") * 1.01
+
+
+def test_every_element_on_rests_near_measured_canada():
+    s = neutral(CANADA).stats
+    assert .33 < s["issued"] < .54 and .187 < s["invested"] < .229 and 2.3 < s["homes"] < 2.9
+    assert .01 < s["time_price"] < .05 and .40 < s["k"] < .55
+    thrifty = neutral(replace(CANADA, saving=.17)).stats
+    assert thrifty["time_price"] < s["time_price"] - .01                    # savers bid the yield down
+    assert thrifty["issued"] > s["issued"]                                  # and money is then cheaper to hold
+
+
+def test_trust_steadies_the_price_and_trend_chasing_does_not():
+    luck = dict(unsteady_output=.02, unsteady_money=.05)
+    swing = lambda **c: np.std(run(20, CANADA, **luck, **c)["bvib"][24:])   # noqa: E731
+    none, trust = swing(expecting=0.), swing()
+    assert trust < none / 3
+    assert swing(anchored=.25) > 5 * none

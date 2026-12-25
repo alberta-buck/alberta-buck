@@ -1,0 +1,101 @@
+#+title: 017 · The parts of an economy
+[[file:../buck-circulation.org][Circulation index]] · Follows [[file:task-016.org][016]]
+
+* ACTIVE List the basic parts, then check each model has a control for it
+Perry's question: we imitate what people probably do. Which basic economic parts
+do those people use, as a circuit uses resistors and capacitors, and which are
+we missing?
+
+A circuit has flows and the pressures that drive them. An economy's pressures
+are prices. Ours had many flows and stores but one price: BVIB, what the basket
+costs in BUCKs. *The largest missing part was the second price, the price of
+time*, which is the yield on bonds and shares. It decides who saves, who
+builds, how much money people hold, and what land is worth.
+
+| Part | Like a | In an economy | Python model | Sandbox |
+|---|---|---|---|---|
+| Store | capacitor | Money, homes, firms' assets, the basket | Yes | Yes |
+| Friction | resistor, damper | Repayment, wear, demurrage, trading costs | =repaying=, =home_wear= | Yes |
+| Momentum | inductor, mass | Work under way that cannot stop | =build_time= | =project-weeks= |
+| Kick from change | inerter | Firms order more when growth speeds up | Two-year build, weak | *Strong: booms and busts* |
+| Gear | transformer | K: assets into room to issue. Output from work and assets | Yes | Yes |
+| One-way valve | diode | A K cut never calls BUCKs in | Yes | Yes |
+| Switch | relay | Insure once K covers the loan. Close when losing | =borrowers= | Owners yes, firms no. Closures yes |
+| Price of the BUCK | voltage | BVIB | Yes | Yes |
+| Price of time | second voltage | The yield | =yield_speed= *new* | *Missing* |
+| Return to a set point | spring | People who trust the BUCK buy it cheap | =expecting=, =anchored= *new* | Arbitrageurs only |
+| Feeding on itself | negative resistance | People who follow the last trend | =anchored= below 1 *new* | Missing |
+| Memory | memristor | Trust, built slowly and lost quickly | =trust= *new* | Adoption follows a set date |
+| Noise | noise source | Harvests, moods | =unsteady_output=, =unsteady_money= *new* | Commodity prices only |
+| Supply | battery | Work, methods, new people | Yes | Yes |
+| Controller | feedback | K's controller | Simplified | The contract's own |
+| Ground | earth | The dollar economy outside | *Missing* | Yes |
+
+=CANADA= in growth_economy.py turns on the price of time, borrowing to replace
+loans and trust. It rests at K 0.46, yield 3.6%, money 0.41 and investment 0.21
+of output, homes 2.5 years of output. All are near Canada's. Firms earn 13.5%
+against about 8.5% measured, down from 15%.
+
+** What shaking it shows
+A 5% swing in how much money people want, and how far BVIB moves:
+
+| Swing lasts | No expectations | Everyone trusts one basket |
+|---|---|---|
+| Half a year | 3.3% | 0.4% |
+| 2 years | 2.7% | 0.4% |
+| 8 years | 1.1% | 0.4% |
+| 16 years | 0.4% | 0.5% |
+
+- K is a slow damper. It deals with swings longer than about four years. Trust
+  has to deal with the rest.
+- With ordinary luck and evidence-based sensitivity to expected prices, prices
+  stay steady when 75% or more expect the BUCK back at one basket. At 50% or
+  fewer the model breaks down. The sensitivity is the studies' 0.45 elasticity
+  at a holding cost of 5% a year. The people who trend-follow look back six
+  months, which is a guess.
+- Trust (run without expectations) that starts with 10% of payments reaches 28% in 40 years by itself, 35%
+  with public works, and 76% when those start faster while the BUCK is cheap.
+  How fast trust spreads is a guess.
+
+** One lever at a time, every part on
+30 years, against no change (K 0.46, yield 3.8%).
+
+| Lever | K | Yield | Output | Consumption |
+|---|---|---|---|---|
+| Money held doubles | 0.61 | 2.9% | +2% | +1% |
+| Half as many have loans to replace | 0.54 | 3.6% | +1% | +0% |
+| Firms repay at the rate of wear | 0.51 | 3.9% | +0% | +0% |
+| Workers save 17%, not 13% | 0.48 | 1.0% | +6% | +3% |
+| Workers save 20% | 0.56 | -1.1% | +10% | +4% |
+| Public works, 2% of output | 0.47 | 5.2% | +1% | +0% |
+| Bonds that pay for consumption, 4% | 0.47 | 6.1% | -4% | -2% |
+| Bond-funded homes, 2% | 0.41 | 5.3% | -3% | -3%, homes +11% |
+| Home prices outrun the basket by 2% a year | 0.38 | 3.9% | -1% | +0% |
+| Half of payments in BUCKs | 0.32 | 4.1% | -1% | +0% |
+| Save 17%, repay, public works | 0.53 | 2.9% | +7% | +3% |
+| ... and money at 6.4 months | 0.58 | 2.7% | +8% | +3% |
+| ... instead, half as many loans | 0.74 | 2.9% | +7% | +3% |
+
+- Two levers set K: how much money people hold, and how many want BUCKs to
+  replace a loan. Repayment is next.
+- Bonds bid for the same savings as firms, so public works add a third of what
+  they did without a yield (016). Saving more makes room for them.
+- *Better methods change sign again:* K 0.49 at 3% a year and 0.45 at none. The
+  sandbox and 016 say they lower K by about 0.02. The paper should not claim a
+  direction.
+- Demurrage is a floor under the yield. At -2% people would rather hold BUCKs.
+  Close to it, land prices and money held rise steeply.
+
+** Next
+- [X] 1,000 random economies with every part on. K rests at 0.52 in the middle
+  one, 0.44 to 0.60 in the middle half, and above 0.6 in 24%. Matching any one
+  measurement changes this little (22% to 36% above 0.6). Only 14 match all
+  five, too few to lean on. 016's version without a yield gave 0.53 and 24%.
+- [ ] The planner, with every part on. Its plans without a yield (four starts)
+  all save far more, build public works and work more for ten years, then less.
+- [ ] Sandbox: a yield, firms that borrow only what they need, and adoption that
+  follows trust. In that order.
+- [ ] Python: the dollar economy outside.
+- [ ] Why do real firms earn less than ours?
+- Not covered by either model: goods whose prices move apart, taxes and
+  government, insurers' losses, and people of unequal means.
