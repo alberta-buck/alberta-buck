@@ -44,6 +44,7 @@ export async function readSupplyBreakdown(sim, frame, pools, basketCash) {
     desk: desk ? [desk.address] : [],
     opening_property: openingProperty ? [openingProperty] : [],
     shock: shock ? [shock] : [],
+    ...(op?.projects ? { projects: [op.projects.wallet.address] } : {}),
     jubilee_fund: [w.net.fund.address],
     insurer: [w.poolAcct, w.operator.account.address],
     treasury: [w.gov],

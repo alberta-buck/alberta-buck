@@ -78,6 +78,7 @@ export const supplyGroups = {
   households: ["Households", "#a46bd4"],
   desk: ["Monetary desk", "#d6527b"],
   shock: ["Shock wallet", "#b58a54"],
+  projects: ["Building projects", "#8a6d3b"],
   jubilee_deferred: ["Deferred principal", "#75869c"],
   pool_buck_usdc: ["BUCK / USDC pool", "#4174bd"],
   pools_token_buck: ["Commodity pools", "#1a998b"],

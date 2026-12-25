@@ -18,7 +18,7 @@ export const FIRM_WEAR = Object.values(KINDS).reduce((sum, { share, wear }) => s
 export const ASSET_YEARS = 1.3;               // firms' assets over yearly wages, in both currencies
 export const CAPITAL_SHARE = .3;              // output's response to assets a person
 const BUILD_YEARS = 2;                        // time firms take to close the gap to the assets they want
-const WAGE_SHARE_PCT = 65n;                   // of a new asset's price that its makers pay out as wages
+export const WAGE_SHARE_PCT = 65n;                   // of a new asset's price that its makers pay out as wages
 
 /** Output a person against the opening, in ppm. */
 export const outputPpm = (assetsPerPerson, methods = 1) => ppm(assetsPerPerson ** CAPITAL_SHARE * methods);

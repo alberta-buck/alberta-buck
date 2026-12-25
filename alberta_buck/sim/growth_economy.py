@@ -423,6 +423,7 @@ class World:
             consumption=12 * float(spent.sum() + (1 - e.creates) * done) / people,         # a person, with what bonds paid for
             wealth=float(self.home.sum() + self.kf.sum() + self.public_built + self.wip) / people,
             owed=float(issued + bonds) / people,
+            housing=float(self.home.sum()) / people,
             lost=(lost * 12 + shortfall) / issued, retired_over_limit=share(self.n, payoff_h > k * ih, RETIRED),
             closing_over_limit=share(self.firms, payoff_f > k * if_, CLOSING),
             closing_under_water=share(self.firms, payoff_f > if_, CLOSING),

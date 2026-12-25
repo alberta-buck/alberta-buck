@@ -95,16 +95,53 @@ All 144 combinations of money (0.25 to 0.55 of output), eagerness to insure,
 insurance cost, repayment and bonds rest between K 0.34 and 0.75, with BVIB at 1.
 48 rest above 0.6: 1 of 36 at 0.25, 24 of 36 at 0.55.
 
-- Higher K goes with higher consumption here, because it makes firms' assets
-  cheaper to fund. The gain is small, about 3% from 0.49 to 0.61.
-- Still to try: what owners need before they insure; how money wanted responds
-  to its cost; idle workers that projects could employ; land.
+*** Match real measurements, and see where K lands
+Three things we can measure: money held (0.33 to 0.54 of output), investment
+(22.9% of output in Canada in 2025, 18.7% without governments'), and what firms'
+assets earn (about 8.5% before tax, US 1959-1996). A fifth of assets insured.
+
+| Money wanted | Workers save | K | Money | Invested | Firms earn |
+|---|---|---|---|---|---|
+| 2 months (the paper) | 10% | 0.50 | 0.24 | 19% | 14.8% |
+| 3.75 months | 10% | 0.58 | 0.35 | 21% | 13.0% |
+| 3.75 months | 15% | 0.65 | 0.34 | 23% | 10.6% |
+| 6.4 months | 10% | 0.67 | 0.52 | 23% | 11.0% |
+| 6.4 months | 15% | 0.74 | 0.50 | 25% | 8.7% |
+
+- The paper's neutral holds too little money and its firms earn too much. The
+  rows that fit better rest at K 0.65 to 0.74.
+- Saving raises K because firms buy assets with their owners' money instead of
+  issuing. Past 20%, assets that no longer pay push K down again.
+- What is still a guess: the share insured. 27% of homeowners have a
+  home-equity line and use about 23% of it, which suits a fifth. But 71% of
+  owner households have a mortgage they might replace. At 40% insured, K loses
+  about 0.13.
+- Money wanted falls when it costs more, with an elasticity of 0.3 to 0.6 across
+  38 countries (Benati, Lucas, Nicolini & Weber). Not modelled yet.
+- Still to try: idle workers that projects could employ; land; young and old firms.
 
 ** Planner
-[[file:../../../alberta_buck/sim/planner.py][planner.py]] searches for the plan that gives the most consumption and free time
-over 60 years, from five starting economies. It sets projects, what they build,
-their timing, saving and hours, now and after ten years.
-- [ ] Results.
+[[file:../../../alberta_buck/sim/planner.py][planner.py]] searches for the plan that gives the most consumption, use of a home
+and free time over 60 years, from five starting economies. The first version
+gave homes no value, so it would never build one. Those results are discarded.
+
+One change at a time, with money at 6.4 months. Score is in thousandths; 10 is
+about 1% more to consume for good. After 30 years, against no change:
+
+| Change | Score | K | Consumption | Wealth | Owed |
+|---|---|---|---|---|---|
+| Workers save 20%, not 10% | +9 | 0.80 | +3.3% | +29% | 1.05x |
+| Public works, 2-3% of output a year | +6 | 0.65 | +1.4% | +11-17% | 1.5-1.7x |
+| Firms repay at the rate of wear | +4 | 0.71 | +1.1% | +6% | 1.01x |
+| Bonds that pay for consumption, 4% | -4 | 0.63 | -1.1% | -4% | 1.8x |
+| Public works 2%, half as useful as studies say | -8 | 0.65 | -0.8% | +10% | 1.5x |
+| Bond-funded homes, 2% | -12 | 0.58 | -3.7% | -1% | 1.1x |
+
+- Public works are worth it only if they are as useful as the average study
+  finds. Half as useful, and they cost more than they give.
+- More homes than people want to pay for score badly even with their use counted.
+  That compares with neutral, which already builds homes.
+- [ ] Plans from the corrected planner.
 
 ** Sandbox
 - [X] Citizens buy their BUCK cushion with saved dollars. =--operating-cushion-from-savings=,
@@ -112,17 +149,29 @@ their timing, saving and hours, now and after ten years.
 - 015 said they never did. Not quite: they used half their opening dollars, in
   orders of at most 0.25% of the pool a day. Saved wages all went to renovation.
   Now the cushion comes first, and may use 0.5% a day, as property owners do.
-- [ ] Sweep am, four years: neutral, slow, four months' cash (both), better
-  methods, shrinking.
-- [ ] A builder of subdivisions: sells BUCK bonds, pays firms and workers,
-  sells homes, repays. Buyers issue against the finished homes.
+- [X] Sweep am, four years, all exit 0. Mean K by year:
+
+| Run | 1 | 2 | 3 | 4 | Highest |
+|---|---|---|---|---|---|
+| Neutral | 0.54 | 0.50 | 0.58 | 0.41 | 0.63 |
+| ... four months' cash | 0.54 | 0.54 | 0.60 | 0.44 | 0.64 |
+| ... better methods, 3% a year | 0.55 | 0.49 | 0.58 | 0.33 | 0.62 |
+| Slow growth | 0.52 | 0.49 | 0.47 | 0.45 | 0.57 |
+| ... four months' cash | 0.53 | 0.56 | 0.50 | 0.55 | 0.60 |
+| Shrinking | 0.52 | 0.49 | 0.47 | 0.45 | 0.57 |
+
+- More cash raises K here too: by 0.02 in fast growth and 0.05 in slow growth, over four years.
+- Fast growth booms and busts. Firms' orders for new assets go from nothing to
+  $267M a year and back to nothing. Pay for making them nearly matches all
+  ordinary BUCK pay, and households sized their cushions on last week's pay.
+- [X] Reserves can follow a year's usual pay. =--operating-usual-pay-days=.
+- [X] [[file:../../../core/js/src/agents/bond-projects.js][Bond-funded homes]]: =--operating-project-pct=, =--operating-project-timing-pct=
+  (extra launches for each 1% cheap), =--operating-project-weeks=. All off by
+  default. With them off, 61 days repeat sweep am exactly.
+- [ ] Sweep an, twelve runs of four years: usual pay, projects, and both.
 - [ ] Tranches of 1, 5 and 10 years, rated and insured against default.
 - [ ] Savers and insurers who buy bonds.
 
-- Fast growth in sweep am booms and busts: K 0.63 near day 1000, 0.37 by day
-  1280. When K is high, firms buy more assets, the makers earn more and want
-  more BUCKs, and K rises again. Slow growth does not do this. Test whether
-  timed projects calm it.
 
 ** Open
 - If owners issue BUCKs to buy bonds and hold them to maturity, K falls: from

@@ -7,7 +7,7 @@ from several economies. A plan sets a few things for the next ten years and for
 the years after: how much to build with BUCK bonds, what to build, how strongly
 to launch when the BUCK is cheap, how much workers save, and the hours worked.
 
-"The most" is consumption and free time, over 60 years and beyond, less a cost
+"The most" is consumption, the use of a home and free time, over 60 years and beyond, less a cost
 for unsteady prices and, if asked, for what people owe. Free time is weighted so
 that neutral would keep today's hours. Those weights are judgements. So is the
 model. Read a plan as a direction, not a prescription.
@@ -28,10 +28,11 @@ YEARS, NOW                      = 60, 10        # a plan's whole life, and its f
 PATIENCE                        = .03           # a year later is worth this much less
 SIGMA                           = 1.25          # above 1, people take some of their gains as free time
 AT_WORK                         = .32           # share of waking hours: 36 of 112 a week
+HOME_USE                        = .06           # what a year in a home is worth, as a share of what it cost to build
 UNSTEADY                        = 5.            # cost of the square of BVIB's distance from 1
 BASE                            = replace(ge.NEUTRAL, owner_return=.28)
 # Two values each, now and later, then the settings that hold throughout.
-KNOBS                           = (("launch", 0., .10), ("hours", .8, 1.15), ("saving", .05, .20))
+KNOBS                           = (("launch", 0., .10), ("hours", .8, 1.15), ("saving", .05, .35))
 STEADY                          = (("public", 0., 1.), ("business", 0., 1.), ("launch_timing", 0., 3.))
 STARTS                          = {
     "neutral": {},
@@ -90,8 +91,12 @@ def _rested(hours):
     return np.log(1 - AT_WORK * hours)
 
 
+def _enjoyed(r):
+    return r["consumption"] + HOME_USE * r["housing"]
+
+
 def _living(r):
-    c                           = r["consumption"].reshape(YEARS, 12).mean(1) / float(ge.neutral(BASE).stats["consumption"])
+    c                           = _enjoyed(r).reshape(YEARS, 12).mean(1) / float(_enjoyed(ge.neutral(BASE).stats))
     return float(_weights() @ (np.maximum(c, .05) ** (1 - SIGMA) / (1 - SIGMA)))
 
 
@@ -153,7 +158,7 @@ def main():
                 (was, idle), (_, r) = score(start, None, owing), score(start, plan, owing)
                 print(f"\n{name}, cost of owing {owing:g}: score {was:.4f} -> {best:.4f}")
                 print("  " + ", ".join(f"{n} {v:.3g}" for n, v in zip(names, plan, strict=True)))
-                for key in ("k", "per_person", "consumption", "wealth", "owed"):
+                for key in ("k", "per_person", "consumption", "housing", "wealth", "owed"):
                     print(f"  {key:12}" + "  ".join(
                         f"yr{y}: {idle[key][12 * y - 12:12 * y].mean():.2f} -> {r[key][12 * y - 12:12 * y].mean():.2f}" for y in (1, 5, 10, 30, 60)))
                 print(f"  BVIB {r['bvib'].min():.3f} to {r['bvib'].max():.3f}, was {idle['bvib'].min():.3f} to {idle['bvib'].max():.3f}", flush=True)

@@ -53,7 +53,7 @@ export class FirmProfits {
   markDaily(economy) {
     // What owners were paid last week, or expect in the first.
     const weekly = this.lastPaid ?? sum([...this.rows.values()], "weekly") * BigInt(economy.adoptionBp) / 10_000n;
-    this.dailyBuck = (weekly + (economy.assetBooks.wagesPaid ?? 0n)) / STEP_DAYS;
+    this.dailyBuck = (weekly + (economy.assetBooks.wagesPaid ?? 0n) + (economy.projects?.wagesPaid ?? 0n)) / STEP_DAYS;
   }
 
   /** What a firm may put into new assets this week from its own profit. */

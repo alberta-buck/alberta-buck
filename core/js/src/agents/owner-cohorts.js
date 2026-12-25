@@ -84,6 +84,7 @@ export class OwnerCohorts {
   async setup(world, operating) {
     if (!operating.usdcFlows) throw new Error("Owner cohorts need funded USDC wages");
     this.operating = operating;
+    if (operating.projects) operating.projects.owners = this;
     await this.lender?.setup(world);
     const issuer = operating.matureOpening?.settlement?.issuer;
     const { loans_usd, loans_per_year_usd, ltv_pct } = this.settings;
@@ -131,6 +132,19 @@ export class OwnerCohorts {
   newcomerLoan(pct = this.settings.newcomer_loan_pct) {
     const founders = BigInt(this.operating.initialCitizens);
     return founders ? BigInt(this.settings.loans_usd) * RAW * BigInt(pct) / (100n * founders) : 0n;
+  }
+
+  /** Buy homes a project has finished. The mortgage is owed to the savers who
+   *  funded it, and the rest is owners' savings changing hands. */
+  buyFinished(value, fair) {
+    const buyers = this.cohorts.filter((c) => !c.legacy), n = BigInt(buyers.length);
+    for (const c of buyers) {
+      const homes = min(value / n, excess(c.face, c.enrolled));
+      const loan = homes * fair.num / fair.den * BigInt(this.settings.ltv_pct) / 100n;
+      c.enrolled += homes;
+      c.loan += loan;
+      c.book.arrived_loans_usdc += loan;
+    }
   }
 
   async refresh(world, c) {

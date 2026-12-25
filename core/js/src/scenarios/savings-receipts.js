@@ -26,7 +26,7 @@ function ownerGroups(sim) {
   register("shock", w._proxies.get(sim.shock.account.address)?.address);
   register("opening_property", op?.matureOpening?.settlement?.issuer?.address);
   if (op) {
-    for (const wallet of [op.savings, op.citizen, op.midTerm]) register("citizens", wallet.address);
+    for (const wallet of [op.savings, op.citizen, op.midTerm, op.projects?.wallet].filter(Boolean)) register("citizens", wallet.address);
     for (const firm of op.businesses) register("businesses", firm.wallet.address);
   }
   for (const member of sim.pop.members) {
