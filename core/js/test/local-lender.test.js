@@ -33,6 +33,17 @@ test("the lender only lends money it was repaid", async () => {
   await assert.rejects(lender.frame(world), /reconcile/);
 });
 
+test("money nobody wants to borrow goes back to savers over a quarter", async () => {
+  const lender = new LocalLender(), paid = [];
+  lender.wallet = { address: "lender" };
+  const world = { netSettlementOps: { payExact: async (from, to, amount) => { paid.push([to, amount]); } } };
+  lender.deposited(1_300n);
+  assert.equal(await lender.giveBack(world, "savers", 1_300n), 0n);
+  assert.equal(await lender.giveBack(world, "savers", 0n), 100n);
+  assert.deepEqual(paid, [["savers", 100n]]);
+  assert.equal(lender.cash, 1_200n);
+});
+
 test("deposits become loanable cash", async () => {
   const lender = new LocalLender();
   lender.deposited(500n);

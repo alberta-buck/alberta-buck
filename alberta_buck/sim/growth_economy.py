@@ -42,6 +42,8 @@ RELIEF                          = .02           # yearly claim on principal and 
 K_MONTHS                        = 6             # K closes a sixth of its gap a month
 FIRST_AGE, RETIRE_AGE, LAST_AGE = 25, 65, 89
 FIRM_LIFE                       = 40
+PREMIUM                         = .0025         # yearly insurance on what is accepted
+BUILD_YEARS                     = 2             # firms close the gap to the assets they want over this long
 AGES                            = np.arange(FIRST_AGE, LAST_AGE + 1)
 FIRM_AGES                       = np.arange(FIRM_LIFE)
 YOUNG, RETIRED                  = AGES < 45, AGES >= RETIRE_AGE
@@ -88,6 +90,8 @@ class Economy:
     home_price_drift: float     = 0.            # homes and land against the basket, a year
     failure: float              = .03           # firms that fail in a year
     recovery: float             = .5            # value recovered from a failed firm's assets
+    owner_return: float         = 0.            # what firms' owners need on their own money. Above 0, firms buy what earns it
+    repay_rate: float           = .2            # principal a firm that repays retires a year
     pension: float              = .35           # of the average wage, paid by workers
 
 
@@ -201,6 +205,18 @@ class World:
         limit                   = UTILIZATION * k
         return (np.maximum(0, uh * limit * vh - self.dh) / 6, np.maximum(0, uf * limit * vf - self.df) / 6)
 
+    def _worthwhile(self, k):
+        """Assets firms add this month because they pay at this K, or let go because they
+        do not. New BUCKs fund the share K allows, and owners need `owner_return` on the rest."""
+        e                       = self.e
+        if not e.owner_return:
+            return np.zeros(FIRM_LIFE)
+        issued                  = UTILIZATION * k
+        cost                    = e.firm_wear + (1 - issued) * e.owner_return + issued * PREMIUM
+        earns                   = e.capital_share * 12 * self.output / self.kf.sum()
+        gap                     = (earns / cost) ** (1 / (1 - e.capital_share)) - 1
+        return np.where(CLOSING, 0, self.kf) * max(gap / BUILD_YEARS, -e.firm_renewal * e.firm_wear) / 12
+
     def step(self):
         e, dt                   = self.e, 1 / 12
         workers                 = self.n * ~RETIRED
@@ -235,7 +251,7 @@ class World:
         self.kf, self.df, self.cf, self.bf = (a * (1 - gone) for a in (self.kf, self.df, self.cf, self.bf))
         # Owners repay on a plan, and sooner when the BUCK is cheap.
         cheap                   = min(.5, e.bargain * max(0., held_gap(self))) * dt
-        repay_f                 = np.where(MATURE, .2 * e.repaying * dt, 0) + cheap
+        repay_f                 = np.where(MATURE, e.repay_rate * e.repaying * dt, 0) + cheap
         burn_f                 += (repay_f * self.df).sum()
         self.df, self.cf        = self.df * (1 - repay_f), self.cf * (1 - repay_f)
         repay_h                 = np.where(MIDDLE, e.middle_repay * dt, 0) + cheap
@@ -255,10 +271,14 @@ class World:
         low, high               = 0., 4.
         for _ in range(24):
             mid                 = (low + high) / 2
-            low, high           = (mid, high) if sum(x.sum() for x in self._issue(mid)) < need else (low, mid)
+            offered             = sum(x.sum() for x in self._issue(mid)) + UTILIZATION * mid * np.maximum(0, self._worthwhile(mid)).sum()
+            low, high           = (mid, high) if offered < need else (low, mid)
         wanted_k                = high
         self.k = k              = min(K_MAX, max(K_MIN, self.k + (high - self.k) / K_MONTHS))
         new_h, new_f            = self._issue(k)
+        worthwhile              = self._worthwhile(k)
+        lent                    = UTILIZATION * k * np.maximum(0, worthwhile)       # BUCKs that buy those assets
+        usual, new_f            = new_f, new_f + lent
         extra                   = new_h.sum() + new_f.sum() - need      # nonzero while K lags or sits at a rail
         dm_h, dm_f              = dm_h + extra * want_h / total, dm_f + extra * want_f / total
 
@@ -277,7 +297,7 @@ class World:
         sold                    = np.where(RETIRED, self.shares * book * dt / left, 0)
         bought                  = e.saving * np.maximum(self.income, 0) * young_h + put_in
         fresh                   = bought.sum() - sold.sum()
-        build_f                 = rate * e.firm_wear * dt * self.kf + e.to_firms * new_f
+        build_f                 = rate * e.firm_wear * dt * self.kf + e.to_firms * usual + worthwhile
         build_f                += np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0)
         build_f                += max(0., fresh) * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
         paid_f                  = build_f.sum() - min(used, build_f.sum())
@@ -301,7 +321,7 @@ class World:
         self.home               = self.home * (1 - e.home_wear * dt) + build_h
         self.kf                 = self.kf * (1 - e.firm_wear * dt) + build_f
         self.basket            += stored
-        funded                  = e.to_firms * new_f + put_in.sum() * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
+        funded                  = e.to_firms * usual + np.maximum(0, worthwhile) + put_in.sum() * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
         self.bf                 = self.bf * (1 - (1 - np.where(CLOSING, e.closing_renewal, 1)) * e.firm_wear * dt) + funded
         self.bh                 = self.bh * (1 - (1 - np.where(RETIRED, e.retired_renewal, 1)) * e.home_wear * dt)
         self.bh                += e.to_homes * new_h * young_h / self.price

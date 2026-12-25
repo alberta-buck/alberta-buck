@@ -29,7 +29,7 @@ const FIELDS = {
   owner_apr_bp: [550, 0, 10_000], owner_service_pct: [8, 0, 100], owner_turnover_pct: [6, 0, 100],
   owner_prepay_x: [2, 0, 100], owner_interest_local_pct: [0, 0, 100],
   owner_accept_discount_bp: [0, 0, 2_000], owner_local_lending: [0, 0, 1],
-  owner_newcomer_loan_pct: [0, 0, 300], owner_home_renewal_pct: [100, 0, 100],
+  owner_newcomer_loan_pct: [0, 0, 300], owner_home_renewal_pct: [100, 0, 100], owner_lender_returns: [0, 0, 1],
 };
 
 export function ownerCohortSettings(sets) {
@@ -218,6 +218,7 @@ export class OwnerCohorts {
     const usdc = (buckAmount) => buckAmount * fair.num / fair.den;
     const limit = min(buildingLoan({ debt: c.loan + usdc(c.principal), collateral: usdc(c.enrolled),
       ltvPct: BigInt(this.settings.ltv_pct) }), usdc(excess(c.face, c.enrolled)));
+    c.wantsLoan = limit;
     const firms = this.operating.businesses, firm = firms[(this.day + c.index) % firms.length].wallet.address;
     const amount = await this.lender.build(world, firm, limit, days, BigInt(this.settings.cohorts));
     this.operating.recordSale(firm, amount);
@@ -343,6 +344,12 @@ export class OwnerCohorts {
       await this.refresh(world, c);
       if (day > 0 && day % PAY_DAYS === c.index % PAY_DAYS) await this.payday(world, c, day, market);
       if (await this.trade(world, c, market)) market = await this.observe(world);
+    }
+    if (this.settings.lender_returns && this.lender && day > 0 && day % PAY_DAYS === 0) {
+      const wanted = this.cohorts.reduce((sum, c) => sum + (c.wantsLoan ?? 0n), 0n);
+      const { citizen, usdcFlows } = this.operating;
+      const returned = await this.lender.giveBack(world, citizen.address, wanted);
+      if (returned) usdcFlows.creditProceeds(returned);      // savings, spent or saved like any others
     }
     this.market = market;
   }

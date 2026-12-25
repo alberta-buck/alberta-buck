@@ -4,6 +4,7 @@
 // firms' assets a person and progress in methods. See growth_economy.py,
 // which uses the same proportions.
 import { buyFromEachOther, excess, min, settleDifferences } from "./amounts.js";
+import { RECOVERY } from "./firm-turnover.js";
 import { PREMIUM_RATE_BP, UTILIZATION_BP } from "./issue-principal.js";
 
 const RAW = 1_000_000n, YEAR = 365;
@@ -71,7 +72,17 @@ export class AssetBooks {
     const value = [...this.rows.values()].reduce((sum, row) => sum + row.value, 0n);
     this.perPersonPpm = fair ? value * PPM / fair : PPM;
     this.methods *= (1 + this.technologyPct / 100) ** (1 / YEAR);
-    this.output = outputPpm(Number(this.perPersonPpm) / 1e6, this.methods);
+    this.skill = this.methods * (economy.profits?.productivity(economy) ?? 1);      // and how good the firms still open are
+    this.output = outputPpm(Number(this.perPersonPpm) / 1e6, this.skill);
+  }
+
+  /** A share of a firm's assets changes hands because their firm closed. What
+   *  other firms can use stays on the books, and the rest is scrapped. */
+  close(firm, share) {
+    const row = this.rows.get(firm), assets = row.value * ppm(share) / PPM, scrapped = assets - assets * ppm(RECOVERY) / PPM;
+    row.funded -= row.value > 0n ? row.funded * scrapped / row.value : 0n;
+    row.value -= scrapped;
+    return { assets, scrapped };
   }
 
   yearlyWear(firm) { return this.rows.get(firm).value * ppm(FIRM_WEAR) / PPM; }
@@ -82,7 +93,7 @@ export class AssetBooks {
     if (!elapsed || elapsed % STEP_DAYS) return;
     const settlements = economy.dailySettlements(), firms = economy.businesses, sizes = firms.map((firm) => firm.capitalBp);
     this.k = this.returnPct ? Number(await world.session.call(world.kctrl, "currentBuckK")) / 1e18 : null;
-    this.wanted = this.returnPct ? wantedAssets({ methods: this.methods, returnPct: this.returnPct, k: this.k }) : null;
+    this.wanted = this.returnPct ? wantedAssets({ methods: this.skill, returnPct: this.returnPct, k: this.k }) : null;
     this.wagesPaid = 0n;
     const worn = firms.map((firm) => this.rows.get(firm).value * ppm(FIRM_WEAR * STEP_DAYS / YEAR) / PPM);
     const dollarWages = economy.usdcFlows?.frame().firms ?? [];
@@ -165,6 +176,7 @@ export class AssetBooks {
     const rows = [...this.rows.values()], sum = (key) => rows.reduce((total, row) => total + row[key], 0n);
     return { firm_assets_buck: String(sum("value")), firm_assets_funded_buck: String(sum("funded")),
       ...(this.wanted ? { assets_wanted_ppm: Number(ppm(this.wanted)) } : {}),
+      ...(this.skill !== undefined ? { firm_skill_ppm: Number(ppm(this.skill)) } : {}),
       assets_a_person_ppm: Number(this.perPersonPpm), output_a_person_ppm: Number(this.output),
       ...Object.fromEntries(Object.entries(this.book).map(([key, value]) => [key, String(value)])) };
   }

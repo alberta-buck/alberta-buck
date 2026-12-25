@@ -85,6 +85,9 @@ export const carriedSettings = {
   "scenario.operating_technology_pct": "flows",
   "scenario.operating_wages_follow_basket": "flows",
   "scenario.operating_wage_share_pct": "flows",
+  "scenario.operating_firm_spread_pct": "flows",
+  "scenario.operating_customer_switch_pct": "flows",
+  "scenario.operating_outside_trade": "flows",
   "scenario.operating_sellers_spend_pct": "flows",
   "scenario.owner_home_renewal_pct": "owners",
   "scenario.liquidity_wage_days": "exit",
@@ -94,6 +97,7 @@ export const carriedSettings = {
   "scenario.owner_prepay_x": "owners",
   "scenario.owner_interest_local_pct": "owners",
   "scenario.owner_local_lending": "owners",
+  "scenario.owner_lender_returns": "owners",
   "scenario.bootstrap_deposit_surplus": "lentExit",
 };
 

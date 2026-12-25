@@ -147,6 +147,11 @@ export function operatingSettings(sets, population) {
   if (assetBooks && (!policy || !usdcFlows)) throw new Error("scenario.operating_asset_books requires income and USDC flows");
   const wagePct = policySetting(sets, "operating_wage_share_pct", 100, 40, 100);
   if (wagePct < 100 && !assetBooks) throw new Error("scenario.operating_wage_share_pct requires scenario.operating_asset_books");
+  const firmSpreadPct = policySetting(sets, "operating_firm_spread_pct", 0, 0, 60);
+  const customerSwitchPct = policySetting(sets, "operating_customer_switch_pct", 50, 0, 300);
+  const outsideTrade = policySetting(sets, "operating_outside_trade", 0, 0, 1) === 1;
+  if (outsideTrade && wagePct === 100) throw new Error("scenario.operating_outside_trade requires scenario.operating_wage_share_pct below 100");
+  if (firmSpreadPct && wagePct === 100) throw new Error("scenario.operating_firm_spread_pct requires scenario.operating_wage_share_pct below 100");
   const sellersSpendPct = policySetting(sets, "operating_sellers_spend_pct", 0, 0, 100);
   const wagesFollowBasket = policySetting(sets, "operating_wages_follow_basket", 0, 0, 1) === 1;
   const payrollBufferDays = optionalWhole(sets, "operating_payroll_buffer_days", 0, 365) ?? 0;
@@ -168,7 +173,7 @@ export function operatingSettings(sets, population) {
     tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays,
     matureOpening, improvementPct, basketSavingPct,
     wagesFirst: String(wagesFirst) === "true", saveProceeds: String(saveProceeds) === "true",
-    firmCashDays, firmAssetsPct, firmCreditDays, firmRepayPct, firmRepayWearPct, shareSavingPct, shareYieldPct, assetBooks, wagePct, wagesFollowBasket, sellersSpendPct };
+    firmCashDays, firmAssetsPct, firmCreditDays, firmRepayPct, firmRepayWearPct, shareSavingPct, shareYieldPct, assetBooks, wagePct, firmSpreadPct, customerSwitchPct, outsideTrade, wagesFollowBasket, sellersSpendPct };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -231,7 +236,8 @@ export class OperatingEconomy {
     this.firmShares = new FirmShares({ pct: settings.shareSavingPct ?? 0, yieldPct: settings.shareYieldPct ?? 5 });
     this.assetBooks = settings.assetBooks ? new AssetBooks(settings.assetBooks) : null;
     // Below 100% firms keep the rest as profit. At 100% they have none, as before.
-    this.profits = (settings.wagePct ?? 100) < 100 ? new FirmProfits({ wagePct: settings.wagePct }) : null;
+    this.profits = (settings.wagePct ?? 100) < 100 ? new FirmProfits({ wagePct: settings.wagePct,
+      spreadPct: settings.firmSpreadPct ?? 0, switchPct: settings.customerSwitchPct ?? 0, trade: settings.outsideTrade ?? false }) : null;
     this.otherSales = new Map();
     this.sellers = new CommoditySellers(settings.sellersSpendPct ?? 0);
     // Dollar wages keep their buying power when this is on. BUCK wages always do.

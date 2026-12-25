@@ -1,8 +1,10 @@
 // A lender inside the economy. Repaid principal becomes cash to lend again:
 // first to property buyers at closing, then to owners who pay local firms to
 // build. It creates no money. A buyer's shortfall comes from outside lenders.
+// Money no owner wants to borrow can go back to savers.
 const min = (...v) => v.reduce((a, b) => a < b ? a : b);
 const excess = (a, b) => a > b ? a - b : 0n;
+const RETURN_WEEKS = 13n;              // hand back idle cash over about a quarter
 const PACE_DAYS = 30n;                // lend out idle cash over about a month
 
 /** Most a cohort may borrow to build. The work adds its cost to accepted
@@ -13,14 +15,14 @@ export function buildingLoan({ debt, collateral, ltvPct }) {
 }
 
 export class LocalLender {
-  constructor() { this.book = { received_usdc: 0n, deposits_usdc: 0n, buyers_usdc: 0n, building_usdc: 0n }; }
+  constructor() { this.book = { received_usdc: 0n, deposits_usdc: 0n, buyers_usdc: 0n, building_usdc: 0n, returned_usdc: 0n }; }
 
   async setup(world) {
     const key = { address: "operating:local-lender" };
     this.wallet = { key, address: (await world.proxyFor(key)).address };
   }
 
-  get cash() { return this.book.received_usdc + this.book.deposits_usdc - this.book.buyers_usdc - this.book.building_usdc; }
+  get cash() { return this.book.received_usdc + this.book.deposits_usdc - this.book.buyers_usdc - this.book.building_usdc - this.book.returned_usdc; }
 
   async receive(world, from, amount) {
     if (amount <= 0n) return;
@@ -46,9 +48,12 @@ export class LocalLender {
     return this.#lend(world, firm, min(limit, this.cash * days / (PACE_DAYS * share)), "building_usdc");
   }
 
+  /** Pay savers this week's part of the cash beyond what owners could `borrow`. */
+  giveBack(world, savers, borrow) { return this.#lend(world, savers, excess(this.cash, borrow) / RETURN_WEEKS, "returned_usdc"); }
+
   async frame(world) {
     const held = await world.session.call(world.usdc, "balanceOf", [this.wallet.address]);
     if (held !== this.cash) throw new Error("Local lender cash does not reconcile");
-    return { cash_usdc: String(held), ...Object.fromEntries(Object.entries(this.book).map(([k, v]) => [k, String(v)])) };
+    return { cash_usdc: String(held), ...Object.fromEntries(Object.entries(this.book).filter(([k, v]) => v || k !== "returned_usdc").map(([k, v]) => [k, String(v)])) };
   }
 }

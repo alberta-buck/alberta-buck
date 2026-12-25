@@ -19,24 +19,148 @@ K, without applying to a bank.
 - [X] Firms buy from each other in proportion to size and pay the difference.
   Before, renewal went round a ring and small firms ran short. This changes
   every run with asset books. A firm behind on wages renews nothing.
-- [X] [[file:../../../core/js/src/agents/firm-profits.js][Profit accounts]]: sales less wages, wear and insurance, each week.
+- [X] [[file:../../../core/js/src/agents/firm-profits.js][Profit accounts]]: what firms make less wages, wear and insurance, each week.
   =--operating-wage-share-pct=, below 100. 70% matches the 30% of output that
-  assets earn. Dividends follow a quarter's average profit.
+  assets earn.
 - [X] Return-seeking investment and repayment at wear, from 014.
-- In a 42-day test firms kept 13M of 67M in sales as profit, renewed all wear
-  and put 9M into new assets beside 8M of new BUCKs.
+
+** Closures, off by default
+- [X] [[file:../../../core/js/src/agents/firm-turnover.js][Firms differ in productivity]]. =--operating-firm-spread-pct=. Better firms
+  win customers. Those that cannot cover wages and wear renew nothing and
+  close after three years on average. Others take over customers, staff and
+  the assets they can use, and must repay the BUCKs owed on them.
+- Spread 25%: a 90th percentile US plant makes 1.92 times a 10th percentile
+  one, and 60-80% of an edge lasts a year ([[https://www.nber.org/papers/w15712][Syverson]]).
+- Closing firms' assets fetch 35% of book value, the average for plant and
+  equipment in US bankruptcies ([[https://www.nber.org/papers/w27642][Kermani and Ma]]).
+- About 5% of assets close a year. US concrete plants run from 3% for the most
+  productive fifth to 7% for the least ([[https://pages.stern.nyu.edu/%7Eacollard/Productivity%20Dispersion%20and%20Plant%20Selection.pdf][Collard-Wexler]]). In Canada 11.9% of
+  businesses closed in 2023 ([[https://www150.statcan.gc.ca/n1/daily-quotidien/260212/dq260212a-eng.htm][Statistics Canada]]).
+- These are read from abstracts and search extracts, not the full papers.
+- BUCKs owed beyond what the assets fetch are counted, but other firms still
+  repay them. The insurer does not pay yet.
+- How fast customers switch, 50%, is a guess.
 
 ** Runs
-- [ ] Sweep ag, before the ring was fixed: investment by return, no profit.
-- [ ] Sweep ah: the ring alone, then profit at wage shares 70% and 80%, owners'
-  returns of 20% and 30%, and slow growth with 20% and 30% BUCK pay.
+- [X] Sweep ag: investment by return and repayment at wear, no profit and the
+  ring not yet fixed. All seven finished. K is a 30-day mean. Before is sweep af.
+
+| Run | Day 365 | Day 1000 | Day 1459 | Before, 1459 |
+|---|---|---|---|---|
+| Neutral, owners need 30% | 0.554 | 0.519 | 0.486 | 0.900 |
+| ... 20% | 0.318 | 0.296 | 0.254 | |
+| ... 40% | 0.575 | 0.607 | 0.615 | |
+| ... repay at twice wear | 0.556 | 0.515 | 0.492 | |
+| ... no shares sold | 0.503 | 0.422 | 0.375 | |
+| Slow growth | 0.459 | 0.441 | 0.412 | 0.470 |
+| ... 30% BUCK pay | 0.514 | 0.448 | 0.433 | 0.541 |
+
+- K never passed 0.69 in any run. BVIB averaged 1.00 in the last year of each.
+- The return owners need moves K most. Repaying twice as fast does nothing
+  clear. Shares hold K up by 0.11, because savings replace BUCKs.
+- [X] Sweep ah: the ring fix alone ends at K 0.564 in neutral, renews all wear
+  and holds 1.12 times the opening assets a person. Its other six runs used
+  the faulty accounts below, so they do not count.
+- [X] Fault: profit counted sales, and sales come partly from owners' own
+  spending. One weak quarter cut dividends, then sales, for good. By day 460
+  half the firms were losing money. Profit now counts what firms make, priced
+  to clear, and cash above a month's reserve is paid out. Sales are still
+  counted, to show any gap. Sweeps ah and ai used the old accounts. Ai was stopped.
+- [X] Trial aj0, one year: profit steady at 21% of output, but firms sold only
+  80-89% of what they made and owners got a third of what was due.
+- [X] Cause: the local lender hoards. Repaid mortgages it cannot lend again
+  reach 31M in a year of slow growth, and 64-77M in four years of neutral.
+  This is in every earlier run with local lending. It can now return what no
+  owner wants to borrow to savers, over a quarter. =--owner-lender-returns=,
+  off by default. Firms also paid no dollars out of half their opening cash.
+  With profit on they now keep a week of dollar wages, and a month at rest.
+- [X] Trial aj1: with both changes sales hold at 95-103% of output to day 240,
+  then run 10-13% over. People cannot buy what was not made.
+- [X] Firms can sell abroad what is left at home and import what is missing, in
+  dollars, over a quarter. =--operating-outside-trade=, off by default. A large
+  balance either way would show money stuck or loose here.
+- [X] Trial aj2: the overshoot shrinks as the lender's backlog clears. In the last
+  120 of 730 days sales are within 2% of output, trade is at most a sixth of
+  profit and falling, profit is 20-21%, and K is 0.48-0.53 in all four.
+- [X] Sweep aj, four years with every fix. All eight finished, no overdue wages.
+  K is a 30-day mean. Assets a person are against the opening.
+
+| Run | Day 365 | Day 730 | Day 1000 | Day 1459 | Assets a person |
+|---|---|---|---|---|---|
+| Neutral, owners need 30% | 0.542 | 0.496 | 0.529 | 0.495 | 0.96 |
+| ... no closures | 0.545 | 0.533 | 0.554 | 0.543 | 1.08 |
+| ... owners need 20% | 0.328 | 0.340 | 0.363 | 0.351 | 1.07 |
+| ... owners need 40% | 0.554 | 0.697 | 0.516 | 0.671 | 0.95 |
+| ... spread 40%, not 25% | 0.528 | 0.496 | 0.499 | 0.521 | 0.92 |
+| Slow growth | 0.479 | 0.482 | 0.465 | 0.442 | 0.89 |
+| ... owners need 20% | 0.261 | 0.301 | 0.316 | 0.307 | 1.05 |
+| ... 30% BUCK pay | 0.550 | 0.549 | 0.476 | 0.501 | 0.98 |
+
+- K peaked at 0.703 in any run. BVIB averaged 0.994-1.001 in every last year.
+- Sales are 99-105% of output, profit 21%, and the lender ends with under 3M idle.
+- Slow growth still loses K, about 0.03 in the last year, and assets a person.
+  Firms want more than they have but close the gap slowly, while closures scrap assets.
+- At 40% K swings between 0.52 and 0.70. Cause not yet known.
+- Closed firms' assets always covered the BUCKs they owed.
+- [X] Sweep al: one lever at a time from neutral. Mean K for each year. Slow
+  growth (0.480, 0.482, 0.466, 0.450) is the control for the shrinking economy.
+
+| Run | Year 1 | Year 2 | Year 3 | Year 4 |
+|---|---|---|---|---|
+| Neutral | 0.495 | 0.522 | 0.521 | 0.484 |
+| Methods do not improve | 0.493 | 0.532 | 0.537 | 0.476 |
+| Methods improve 3% a year | 0.493 | 0.505 | 0.501 | 0.464 |
+| Citizens want four months' cash | 0.495 | 0.522 | 0.522 | 0.487 |
+| 40% of firms' assets insured | 0.495 | 0.522 | 0.521 | 0.484 |
+| Shrinking, 60% upkeep, no progress | 0.475 | 0.475 | 0.465 | 0.449 |
+
+- Better methods lower K by about 0.02, as the new paper model says for four
+  years. The old one says they raise it by 0.04.
+- The shrinking economy does not end with a higher K than slow growth.
+- Cash proves nothing yet. Citizens want 128M BUCKs and hold 88M after four
+  years, because they fill the cushion only from BUCK wages. They never buy
+  BUCKs for it with saved dollars. The paper's people do so in months.
+- Insuring more proves little. Firms use a fifth of their limit, so a higher
+  one changes nothing. The paper also insures homes, and its firms use most of
+  their limit.
+- [ ] Citizens buy BUCKs with saved dollars until their cushion is full. Rerun
+  neutral, slow growth and four months' cash before the paper claims a size
+  for that lever.
 - Look for K that settles below about 0.75 without a cap, BVIB near 1.0,
   steady assets a person, and no overdue wages.
 
+- With closures off, two old runs (ab/all and ah/neutral) repeat exactly for 61 days.
+
+** Then update the levers paper, once the runs are in
+[[file:../../../alberta-buck-levers.org][What Moves K]] uses growth_economy.py. Its owners issue a fixed share of their
+limit whatever K is, so nobody takes cheap money there either.
+- Prototype in growth_economy.py, =owner_return=, off by default. With it off
+  the model's K at rest is unchanged. At 28% it also rests at K 0.50. K after 30 years:
+
+| Lever | Without | With 28% |
+|---|---|---|
+| Eight months' cash | 0.90, BVIB 0.73 | 0.70, BVIB 1.00 |
+| 10% of assets insured | 0.87 | 0.58 |
+| Every mature firm repays a fifth a year | 0.68 | 0.57 |
+| ... repays at the rate of wear | 0.64 | 0.54 |
+| Methods improve 3% a year | 0.64 | 0.44 |
+| Retiring economy | 0.59 | 0.44 |
+| Business-building economy | 0.41 | 0.44 |
+
+- K never passes 0.81 with it, and ends at 0.70 at most. Output now moves with
+  the money levers, because K changes what firms build.
+- Two claims reverse: better methods raise K, and a dying economy has a high K.
+- [ ] Firms and owners buy assets when they pay at today's K. Set the return
+  owners need so that neutral stays at K 0.5, and say so.
+- [ ] Repay at the rate of wear. Lever 3 assumes a fifth a year.
+- [ ] Replace the even 3% failure rate and 50% recovery with firms that differ.
+- [ ] New lever: the return owners need. Perhaps another: spread in productivity.
+- [ ] Recheck every lever. Most exposed: eight months' cash (K 0.90, BVIB 0.57),
+  10% insured (K 0.87), lever 4, the mixes and "K is not a grade".
+- [ ] The insurer needs K 0.55 to 0.75. Check it against where K now settles.
+- [ ] Compare directions with the sandbox. Report any that disagree.
+
 ** Next
-- [ ] Firms differ in productivity. Those that cannot cover wages and wear
-  close. Their customers, staff and usable assets go to profitable firms, and
-  their insured assets settle the BUCKs they still owe.
 - [ ] Young firms with good prospects and few assets. What can they insure?
 - [ ] Compare a firm funded by BUCKs with one that needs a bank loan: what it
   pays, how long it waits, and how many projects go ahead.
