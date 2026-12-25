@@ -1,6 +1,7 @@
 """Figures for alberta-buck-levers.org. Each function draws one file and returns its path."""
 from __future__ import annotations
 
+import json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import numpy as np
 
 from alberta_buck.sim import consols as uk
 from alberta_buck.sim import growth_economy as ge
-from alberta_buck.sim import insurer_shares
+from alberta_buck.sim import insurer_shares, plausible
 
 INK, MUTED, GRID                = "#191919", "#666666", "#dddddd"
 RAMP                            = ("#84b9f3", "#519ced", "#2370cd", "#1757ac", "#0e3d7e")     # light to dark is low to high dose
@@ -37,8 +38,8 @@ def _dots(ax, x, y, colors):
     ax.scatter(x, y, c=colors, s=46, edgecolors="white", linewidths=1.5, zorder=3)
 
 
-def dose(field, path, years=30):
-    """How K and BVIB move for each dose of one lever, and where K and output end."""
+def dose(field, path, years=30, price="bvib"):
+    """How K and a price move for each dose of one lever, and where K and output end."""
     lever                       = ge.LEVERS[field]
     runs                        = ge.dose(field, years=years)
     neutral                     = getattr(ge.NEUTRAL, field)
@@ -48,11 +49,15 @@ def dose(field, path, years=30):
         for color, (d, r) in zip(RAMP, runs.items(), strict=False):
             name                = lever.label(d) + (" (neutral)" if d == neutral else "")
             k.plot(r["year"], r["k"], color=color, label=name)
-            bvib.plot(r["year"], r["bvib"], color=color)
+            bvib.plot(r["year"], r[price], color=color)
         k.set(title="K", ylim=(0, 1), xlabel="years")
-        bvib.set(title="BVIB: what the basket costs in BUCKs", xlabel="years")
-        low, high               = bvib.get_ylim()
-        bvib.set_ylim(min(low, .97), max(high, 1.03))
+        if price == "bvib":
+            bvib.set(title="BVIB: what the basket costs in BUCKs", xlabel="years")
+            low, high           = bvib.get_ylim()
+            bvib.set_ylim(min(low, .97), max(high, 1.03))
+        else:
+            bvib.set(title="The yield, after inflation", xlabel="years")
+            bvib.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1, 0))
         x, colors               = list(runs), RAMP[:len(runs)]
         _dots(last, x, [ge.end(r) for r in runs.values()], colors)
         last.set(title=f"K after {years} years, by dose", ylim=(0, 1), xticks=x, xticklabels=[lever.label(d) for d in x])
@@ -99,23 +104,110 @@ def summary(path, years=30):
         return _save(fig, path)
 
 
-def mixes(path, years=30):
-    """Whole economies: K, BVIB is close to 1 in all, against output and BUCKs in use."""
-    runs                        = {"neutral": ge.run(years)} | {name: ge.run(years, **c) for name, c in ge.MIXES.items()}
-    first                       = runs["neutral"]["issued"][0]
-    panels                      = (("K", {n: ge.end(r) for n, r in runs.items()}),
-                                   ("Output a person", {n: ge.end(r, "growth") for n, r in runs.items()}),
-                                   ("BUCKs in use a person", {n: ge.end(r, "issued") * ge.end(r, "growth") / first for n, r in runs.items()}))
+def _bars(path, panels, height=2.3):
+    """Small bar panels that share their names. The first row is what the others are compared with."""
     with plt.rc_context(STYLE | {"axes.grid": False}):
-        fig, axes               = plt.subplots(1, 3, figsize=(7.2, 2.3), layout="constrained", sharey=True)
-        for ax, (title, values) in zip(axes, panels, strict=True):
+        fig, axes               = plt.subplots(1, len(panels), figsize=(7.2, height), layout="constrained", sharey=True)
+        for ax, (title, values, form) in zip(axes, panels, strict=True):
             names               = list(values)[::-1]
-            ax.barh(names, [values[n] for n in names], color=[MUTED if n == "neutral" else SERIES[0] for n in names], height=.55)
+            ax.barh(names, [values[n] for n in names], color=[MUTED if n == names[-1] else SERIES[0] for n in names], height=.55)
+            top                 = max(values.values())
             for y, n in enumerate(names):
-                ax.annotate(f"{values[n]:.2f}", (values[n], y), xytext=(4, 0), textcoords="offset points", va="center", fontsize=8)
-            ax.set(title=title, xlim=(0, 1.25 * max(values.values())), xticks=[])
+                ax.annotate(form.format(values[n]), (max(0, values[n]), y), xytext=(4, 0), textcoords="offset points", va="center", fontsize=8)
+            ax.set(title=title, xlim=(0, 1.35 * top), xticks=[])
             ax.spines[["left", "bottom"]].set_visible(False)
             ax.tick_params(axis="y", labelcolor=INK)
+        return _save(fig, path)
+
+
+def _ends(cases, years):
+    ge.neutral()
+    with ProcessPoolExecutor() as pool:
+        jobs                    = {name: pool.submit(ge.run, years, **c) for name, c in cases.items()}
+        return {name: job.result() for name, job in jobs.items()}
+
+
+def bonds(path, years=30):
+    """What bonds worth 4% of output a year do, by what they pay for."""
+    runs                        = _ends({"no bonds": {}} | ge.BONDS, years)
+    base                        = runs["no bonds"]
+    against                     = lambda r, key: ge.end(r, key) / ge.end(base, key)     # noqa: E731
+    return _bars(path, (("K", {n: ge.end(r) for n, r in runs.items()}, "{:.2f}"),
+                        ("The yield", {n: ge.end(r, "time_price") for n, r in runs.items()}, "{:.1%}"),
+                        ("Output", {n: against(r, "per_person") for n, r in runs.items()}, "{:.2f}"),
+                        ("Homes", {n: against(r, "housing") for n, r in runs.items()}, "{:.2f}")))
+
+
+def mixes(path, years=30):
+    """Whole economies."""
+    runs                        = _ends({"like Canada": {}} | ge.MIXES, years)
+    base                        = runs["like Canada"]
+    against                     = lambda r, key: ge.end(r, key) / ge.end(base, key)     # noqa: E731
+    return _bars(path, (("K", {n: ge.end(r) for n, r in runs.items()}, "{:.2f}"),
+                        ("Output a person", {n: against(r, "per_person") for n, r in runs.items()}, "{:.2f}"),
+                        ("Consumption", {n: against(r, "consumption") for n, r in runs.items()}, "{:.2f}"),
+                        ("Owed to outsiders", {n: max(0., -ge.end(r, "abroad")) for n, r in runs.items()}, "{:.2f}")))
+
+
+PACES                           = {
+    "all owners in five years": lambda month: min(1., .05 + .95 * month / 60),
+    "owners five years ahead": lambda month: ge.spreading(month + 60),
+    "in step": ge.spreading,
+    "owners at half the pace": lambda month: .5 * ge.spreading(month),
+}
+
+
+def spread(path):
+    """K while BUCKs spread through the economy, by how fast owners join beside it."""
+    runs                        = {name: ge.spread(owners) for name, owners in PACES.items()}
+    with plt.rc_context(STYLE):
+        fig, (k, bvib)          = plt.subplots(1, 2, figsize=(7.2, 2.9), layout="constrained")
+        for color, (name, r) in zip((RAMP[0], RAMP[2], RAMP[4], SERIES[1]), runs.items(), strict=True):
+            t                   = (np.arange(len(r["k"])) + 1) / 12
+            k.plot(t, r["k"], color=color, label=name)
+            bvib.plot(t, r["bvib"], color=color)
+        k.set(title="K", ylim=(0, 1), xlabel="years")
+        bvib.set(title="BVIB: what the basket costs in BUCKs", ylim=(.9, 1.1), xlabel="years")
+        fig.legend(*k.get_legend_handles_labels(), loc="outside upper center", ncols=2)
+        return _save(fig, path)
+
+
+def sway(path, periods=(.5, 1, 2, 4, 8, 16)):
+    """How far the price moves when the BUCKs people want swing by 5%, by how long a swing lasts."""
+    sides                       = {"nobody thinks ahead": 0., "everyone expects one basket": ge.NEUTRAL.expecting}
+    with ProcessPoolExecutor() as pool:
+        jobs                    = {name: [pool.submit(ge.sway, p, x) for p in periods] for name, x in sides.items()}
+        moved                   = {name: [job.result() for job in row] for name, row in jobs.items()}
+    with plt.rc_context(STYLE):
+        fig, ax                 = plt.subplots(figsize=(7.2, 2.7), layout="constrained")
+        for color, (name, y) in zip(SERIES, moved.items(), strict=False):
+            ax.plot(periods, y, color=color, marker="o", markersize=6, markeredgecolor="white", label=name)
+        ax.set(xscale="log", xticks=periods, xticklabels=[f"{p:g}" for p in periods], ylim=(0, None), xlabel="years a swing lasts",
+               title="How far BVIB moves when the BUCKs people want swing by 5%")
+        ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+        ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1, 0))
+        ax.legend()
+        return _save(fig, path)
+
+
+def drawn():
+    """K in the random economies kept from plausible.py, and which of them are near what is measured."""
+    rows                        = json.loads(Path(plausible.__file__).with_suffix(".json").read_text())
+    rows                        = [r for r in rows if abs(r["bvib"] - 1) < .02]
+    return np.array([r["k"] for r in rows]), np.array([plausible.fits(r) for r in rows])
+
+
+def scan(path):
+    """Where K rests in random economies, and in those near what is measured."""
+    k, near                     = drawn()
+    with plt.rc_context(STYLE):
+        fig, ax                 = plt.subplots(figsize=(7.2, 2.7), layout="constrained")
+        bins                    = np.arange(.1, .91, .05)
+        ax.hist(k, bins, color="#c9ced6", edgecolor="white", linewidth=1.5, label=f"all {len(k)}")
+        ax.hist(k[near], bins, color=SERIES[0], edgecolor="white", linewidth=1.5, label=f"the {near.sum()} near what is measured")
+        ax.set(xlabel="K at rest", title="Random economies, by where K rests")
+        ax.grid(axis="x", visible=False)
+        ax.legend()
         return _save(fig, path)
 
 

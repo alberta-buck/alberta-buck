@@ -10,20 +10,22 @@ buy. Output comes from workers and firms' assets. Homes add none.
 
 Households keep `cash_months` of spending in BUCKs and `basket_months` in the
 BuckBasket. The basket stores goods and holds no BUCKs, because it issues what
-it pairs. Everything else they save buys shares of the firms.
+it pairs. Workers save part of their pay. Firms, projects and people outside
+bid for it, and the yield moves until they agree.
 
-`neutral()` settles one economy at K 0.5 and BVIB 1. `run(**changes)` copies it,
-changes some settings and continues, so one lever moves at a time. K follows
-the limit at which owners would issue exactly the BUCKs people want to hold,
-closing 1 / K_MONTHS of the gap a month within [K_MIN, K_MAX]. BVIB is read off
-the difference: 1% more BUCKs than people want makes the basket cost 1% more.
+`neutral()` lets one economy settle. `run(**changes)` copies it, changes some
+settings and continues, so one lever moves at a time. K follows the limit at
+which owners would issue exactly the BUCKs people want to hold, closing
+1 / K_MONTHS of the gap a month within [K_MIN, K_MAX]. BVIB is read off the
+difference between BUCKs held and wanted, which people who expect the BUCK back
+at one basket make smaller.
 
 Every BUCK issued is held by someone or by the Jubilee fund, and every month's
-output is consumed, invested or stored. `step` checks both.
+output is consumed, invested, stored or sent abroad. `step` checks both.
 
 This is a map of directions and sizes, not a forecast. The settings are round
-assumptions, and `pledged` is chosen to make K 0.5. Household stages match
-household_policy (retire at 65).
+assumptions near what can be measured. K is not chosen: it is what comes out.
+Household stages match household_policy (retire at 65).
 """
 from __future__ import annotations
 
@@ -57,52 +59,47 @@ MATURE                          = ~GROWING & ~CLOSING
 
 @dataclass(frozen=True)
 class Economy:
-    # What new BUCKs buy. The rest is consumed.
-    to_firms: float             = .15           # share that adds to firms' assets
-    to_homes: float             = .15           # share of households' that adds to their homes
     # Renewal is spending on assets over their wear. Below 1 they run down.
     home_renewal: float         = 1.            # working households
     retired_renewal: float      = .3
     firm_renewal: float         = 1.            # growing and mature firms
     closing_renewal: float      = .2
-    # Appetite to issue: the share of the limit each stage uses. Closing firms never redraw.
-    pledged: float              = .193          # share of assets insured for BUCKs, besides what BUCKs bought. Sets K 0.5
+    # Who issues. Owners with a loan insure once K covers all of it, and issue that much.
+    # Loans run evenly from nothing to `most_owed`. Closing firms never redraw.
+    borrowers: float            = .60           # share of homes with a loan. 60.0% of owner households have one (2021 census)
+    firms_borrow: float         = .95           # share of firms' assets with one
+    joined: float               = 1.            # share of those owners who would replace a loan with BUCKs
     insurance: float            = PREMIUM       # yearly cost, as a share of the asset
-    borrowers: float            = 0.            # above 0, the share of assets with a loan against them. Owners insure once K covers
-                                                # their whole loan, and issue that much. Loans run evenly from nothing to `most_owed`
-    firms_borrow: float         = 0.            # the same share for firms, if not `borrowers`
     most_owed: float            = .8            # of an asset's value
-    young_use: float            = 1.
-    middle_use: float           = .5
+    middle_use: float           = 1.            # share of the limit used from 45 to 65
     retired_use: float          = 0.            # above 0, retired owners draw on their homes to live
-    growing_use: float          = 1.
-    mature_use: float           = .7            # of the mature firms that redraw
-    repaying: float             = 0.            # share of mature firms that repay 20% a year and never redraw
+    mature_use: float           = 1.            # of the mature firms that redraw
+    repaying: float             = 0.            # share of mature firms that repay `repay_rate` a year and never redraw
     middle_repay: float         = .03           # principal middle-aged households repay a year
     bargain: float              = 5.            # extra yearly repayment for each 100% that the BUCK is cheap
     # Demand for BUCKs.
     reach: float                = 1.            # share of payments made in BUCKs
-    cash_months: float          = 2.            # months of spending households keep in BUCKs
+    cash_months: float          = 5.            # months of spending households keep in BUCKs
     basket_months: float        = 6.            # and in the basket
     firm_days: float            = 36.
     # The real economy.
-    saving: float               = .10           # workers' income put into shares
+    saving: float               = .13           # workers' income put into shares
     population: float           = .01           # growth a year in new households
     technology: float           = .01
     capital_share: float        = .30
     home_wear: float            = .02
     firm_wear: float            = .075
     homes: float                = 2.            # buildings per person at 45, in years of output per person
-    land: float                 = .8
+    land: float                 = 1.6
     capital: float              = 1.5           # assets a growing firm builds towards, same unit
     home_price_drift: float     = 0.            # homes and land against the basket, a year
     failure: float              = .03           # firms that fail in a year
     recovery: float             = .5            # value recovered from a failed firm's assets
-    repay_rate: float           = .2            # principal a firm that repays retires a year
+    repay_rate: float           = .075          # principal a firm that repays retires a year: the rate of wear
     pension: float              = .35           # of the average wage, paid by workers
     # The price of time: a yearly yield, after inflation and default insurance, that rises while
-    # projects and firms want more than savers offer. Off at 0. The responses are for each 1% it moves.
-    yield_speed: float          = 0.            # how far it moves in a year when the two differ by 1% of output, in %
+    # projects and firms want more than savers offer. The responses are for each 1% it moves.
+    yield_speed: float          = 1.            # how far it moves in a year when the two differ by 1% of output, in %
     risk_premium: float         = .09           # what firms need above it on a whole project. 3% and 9% make Poterba & Summers' 12%
     pass_through: float         = 1.            # how much of a change in it firms act on. Surveys say little
     saving_response: float      = .05           # more saved
@@ -112,14 +109,13 @@ class Economy:
     outside: float              = 0.            # savings that leave each year, in % of output, for each 1% the yield is below the
                                                 # usual one, which the outside world pays. Goods leave with them, and come back as income
     # Expectation, memory and chance.
-    expecting: float            = 0.            # money people shed for each 1% they expect the BUCK to cheapen in a year, in %. An
+    expecting: float            = 9.            # money people shed for each 1% they expect the BUCK to cheapen in a year, in %. An
                                                 # elasticity of 0.45 at a cost of 5% a year makes 9
     anchored: float             = 1.            # share who expect it back at one basket in a year. The rest expect the last trend to go on
     trust: float                = 0.            # how fast payments in BUCKs spread, a year, while the price is steady. Lost faster when it is not
     unsteady_output: float      = 0.            # spread of yearly luck in output, and in money wanted, each lasting about two years
     unsteady_money: float       = 0.
     hours: float                = 1.            # worked, against today's
-    idle: float                 = 0.            # share of output that people without work could add, if projects employ them
     # Projects: BUCK bonds raise the whole cost at launch, the money is spent as work is done, and
     # the finished homes and businesses are sold to citizens. Yields are net of default insurance.
     launch: float               = 0.            # new projects a year, as a share of output
@@ -148,28 +144,31 @@ class Lever:
         return self.title + (f" ({self.unit})" if self.unit else "")
 
 
+# Money, homes, loans, investment and the yield are near Canada's in 2025. K is not chosen.
 NEUTRAL                         = Economy()
-# Every element on. Money, homes, loans, investment and the yield are near Canada's in 2025.
-CANADA                          = replace(NEUTRAL, cash_months=5., saving=.13, land=1.6, borrowers=.71, firms_borrow=.95, middle_use=1., mature_use=1.,
-                                          repay_rate=.075, yield_speed=1., expecting=9.)
 LEVERS                          = {lever.field: lever for lever in (
-    Lever("cash_months", "BUCKs kept as cash", (.5, 1., 2., 4., 8.), "months"),
-    Lever("pledged", "Assets insured for BUCKs", (.1, .15, .193, .3, .4), percent=True),
+    Lever("cash_months", "BUCKs kept as cash", (2., 3.5, 5., 7.5, 10.), "months of spending"),
+    Lever("joined", "Owners who replace loans with BUCKs", (.25, .5, .75, 1.), percent=True),
     Lever("repaying", "Mature firms that repay", (0., .25, .5, .75, 1.), percent=True),
-    Lever("to_firms", "New BUCKs put into firms", (0., .15, .35, .6, .85), percent=True),
-    Lever("to_homes", "New BUCKs put into homes", (0., .15, .35, .6, .85), percent=True),
-    Lever("retired_use", "Limit drawn by the retired", (0., .25, .5, .75, 1.), percent=True),
+    Lever("saving", "Pay that workers save", (.09, .11, .13, .17, .20), percent=True),
     Lever("home_price_drift", "Home prices against the basket", (-.01, 0., .01, .02, .03), "a year", percent=True),
-    Lever("technology", "Technology growth", (0., .005, .01, .02, .03), "a year", percent=True),
-    Lever("firm_renewal", "Firms' renewal over wear", (.4, .7, 1., 1.3, 1.6)),
-    Lever("reach", "Payments made in BUCKs", (.25, .5, 1.), percent=True),
+    Lever("reach", "Payments made in BUCKs", (.1, .25, .5, .75, 1.), percent=True),
+    Lever("technology", "Better methods", (0., .005, .01, .02, .03), "growth a year", percent=True),
 )}
+# What bonds worth 4% of output a year can pay for.
+BONDS                           = {
+    "consumption": dict(launch=.04, creates=0.),
+    "homes": dict(launch=.04, public=0., business=0.),
+    "businesses": dict(launch=.04, public=0., business=1.),
+    "public works": dict(launch=.04, public=1., business=0.),
+}
 # Whole economies that move several levers.
+BUILDING                        = dict(saving=.17, repaying=1., launch=.02, public=1., business=0.)
 MIXES                           = {
-    "retiring": dict(home_renewal=.6, firm_renewal=.6, to_firms=0., to_homes=0., retired_use=.5, population=-.01),
-    "home-building": dict(home_renewal=1.3, to_homes=.8, to_firms=0.),
-    "business-building": dict(firm_renewal=1.3, to_firms=.8, to_homes=0.),
-    "business-building, repaying": dict(firm_renewal=1.3, to_firms=.8, to_homes=0., repaying=1.),
+    "retiring": dict(home_renewal=.6, firm_renewal=.6, retired_use=.5, population=-.01),
+    "borrowing to consume": dict(launch=.04, creates=0., outside=2.),
+    "building and repaying": BUILDING,
+    "... with a little more cash": dict(BUILDING, cash_months=6.4),
 }
 
 
@@ -221,8 +220,8 @@ class World:
         self.public_owed        = 0.            # bonds that taxes repay
         self.public_built       = 0.            # beyond the public works there already
         self.k, self.trend      = .5, 0.
-        self.pledged            = e.pledged
-        self.firms_pledged      = e.pledged
+        self.pledged            = e.joined * e.borrowers / 2                    # share of homes insured, besides what BUCKs bought
+        self.firms_pledged      = e.joined * e.firms_borrow / 2
         self.stats, self.first  = {}, None
 
     def _firm_size(self):
@@ -231,15 +230,14 @@ class World:
     def _targets(self):
         e                       = self.e
         reach                   = (self.reach if e.trust else e.reach) * np.exp(self.luck[1]) * np.exp(-min(1.5, max(-1.5, e.expecting * self.seen)))
-        if e.yield_speed:
-            reach              *= ((RELIEF + USUAL_YIELD) / max(.005, RELIEF + self.time_price)) ** e.money_elasticity
+        reach                  *= ((RELIEF + USUAL_YIELD) / max(.005, RELIEF + self.time_price)) ** e.money_elasticity
         h                       = reach * e.cash_months * self.spent
         f                       = reach * e.firm_days / 365 * 12 * self.output * self.kf / self.kf.sum()
         return h, f
 
     @property
     def land(self):
-        worth                   = ((USUAL_YIELD + LAND_COST) / (max(-.02, self.time_price) + LAND_COST)) ** self.e.land_response if self.e.yield_speed else 1.
+        worth                   = ((USUAL_YIELD + LAND_COST) / (max(-.02, self.time_price) + LAND_COST)) ** self.e.land_response
         return self.e.land * self.n * self.living * worth
 
     def value(self):
@@ -258,30 +256,25 @@ class World:
     def _issue(self, k):
         e                       = self.e
         vh, vf                  = self.insured()
-        if e.borrowers:
-            # Assets that BUCKs bought are issued against in full, and the rest only for the loans they replace.
-            (ah, af), p, q      = self.value(), self.pledged, self.firms_pledged
-            spare               = 1 - min(.5, e.most_owed / (2 * max(1e-9, UTILIZATION * k)))
-            vh, vf              = vh - spare * p * np.maximum(0, ah - self.price * self.bh), vf - spare * q * np.maximum(0, af - self.bf)
-        uh                      = np.where(YOUNG, e.young_use, np.where(MIDDLE, e.middle_use, e.retired_use))
-        uf                      = np.where(GROWING, e.growing_use, np.where(MATURE, e.mature_use * (1 - e.repaying), 0.))
+        # Assets that BUCKs bought are issued against in full, and the rest only for the loans they replace.
+        (ah, af), p, q          = self.value(), self.pledged, self.firms_pledged
+        spare                   = 1 - min(.5, e.most_owed / (2 * max(1e-9, UTILIZATION * k)))
+        vh, vf                  = vh - spare * p * np.maximum(0, ah - self.price * self.bh), vf - spare * q * np.maximum(0, af - self.bf)
+        uh                      = np.where(YOUNG, 1., np.where(MIDDLE, e.middle_use, e.retired_use))
+        uf                      = np.where(GROWING, 1., np.where(MATURE, e.mature_use * (1 - e.repaying), 0.))
         limit                   = UTILIZATION * k
         return (np.maximum(0, uh * limit * vh - self.dh) / 6, np.maximum(0, uf * limit * vf - self.df) / 6)
 
     def _lent_share(self, k):
         """The part of firms' new assets that new BUCKs pay for. Shares pay for the rest."""
         e, limit                = self.e, min(1., UTILIZATION * k)
-        if not (e.yield_speed and e.borrowers):
-            return limit
         covered                 = min(1., limit / e.most_owed)          # as for the assets they have: only loans that K covers whole
-        return (e.firms_borrow or e.borrowers) * covered * min(limit, e.most_owed) / 2
+        return e.joined * e.firms_borrow * covered * min(limit, e.most_owed) / 2
 
     def _worthwhile(self, k):
         """Assets firms add this month because they pay at this K, or let go because they
-        do not. Only with a price of time."""
+        do not."""
         e                       = self.e
-        if not e.yield_speed:
-            return np.zeros(FIRM_LIFE)
         # A project must earn the yield and its risk. BUCKs save the yield on what they fund, and earn relief.
         needs                   = USUAL_YIELD + e.pass_through * (self.time_price - USUAL_YIELD)
         cost                    = e.firm_wear + max(.02, needs + e.risk_premium - self._lent_share(k) * (needs + RELIEF - e.insurance))
@@ -293,7 +286,7 @@ class World:
         """Launch, work and finish. Returns this month's launches, work done and completions, at cost."""
         e                       = self.e
         cheap                   = 100 * held_gap(self)
-        dear                    = np.exp(-e.launch_response * 100 * (self.time_price - USUAL_YIELD)) if e.yield_speed else 1.
+        dear                    = np.exp(-e.launch_response * 100 * (self.time_price - USUAL_YIELD))
         launched                = e.launch * y * min(3., max(0., 1 + e.launch_timing * cheap) * dear)
         if launched:
             self.under_way.append([launched, 0, max(1, round(12 * e.build_time))])
@@ -333,18 +326,12 @@ class World:
         e, dt                   = self.e, 1 / 12
         workers                 = self.n * ~RETIRED
         # Owners take about five years to act when K covers more or fewer of their loans.
-        if e.borrowers:
-            covered             = min(1., UTILIZATION * self.k / e.most_owed)
-            self.pledged       += (e.borrowers * covered - self.pledged) / 60
-            self.firms_pledged += ((e.firms_borrow or e.borrowers) * covered - self.firms_pledged) / 60
-        else:
-            self.pledged        = self.firms_pledged = e.pledged
+        covered                 = e.joined * min(1., UTILIZATION * self.k / e.most_owed)
+        self.pledged           += (e.borrowers * covered - self.pledged) / 60
+        self.firms_pledged     += (e.firms_borrow * covered - self.firms_pledged) / 60
         self._remember(dt)
         self.output             = y = dt * self.scale * np.exp(self.luck[0]) * self.tfp * self._public_lift() * (e.hours * workers.sum()) ** (1 - e.capital_share) \
             * self.kf.sum() ** e.capital_share
-        # Projects first employ people who have no work, who then add what they make.
-        hired                   = min(e.idle * y, sum(cost / months for cost, _, months in self.under_way))
-        self.output             = y = y + hired
         people                  = self.n.sum()
         self.first              = self.first or 12 * y / people
 
@@ -416,7 +403,7 @@ class World:
         new_h, new_f            = self._issue(k)
         worthwhile              = self._worthwhile(k)
         lent                    = self._lent_share(k) * np.maximum(0, worthwhile)       # BUCKs that buy those assets
-        usual, new_f            = new_f, new_f + lent
+        new_f                   = new_f + lent
         new_c                   = UTILIZATION * k * sold_c      # issued against finished projects
         extra                   = new_h.sum() + new_f.sum() + new_c - need      # nonzero while K lags or sits at a rail
         dm_h, dm_f              = dm_h + extra * want_h / total, dm_f + extra * want_f / total
@@ -428,31 +415,26 @@ class World:
         full                    = e.capital * people * per_person * size / size.sum()
         rate                    = np.where(CLOSING, e.closing_renewal, e.firm_renewal)
         young_h                 = ~RETIRED
-        put_in                  = e.to_firms * new_h * young_h
         # Workers buy shares, first from retired owners and then newly issued to build with.
         book                    = max(1e-9, self.kf.sum() + self.mf.sum() - self.df.sum() - self.closed[0]
                                       + cover * self.cf.sum())
         left                    = np.maximum(1, LAST_AGE + 1 - AGES)
         sold                    = np.where(RETIRED, self.shares * book * dt / left, 0)
-        leaving                 = 0.
-        saving                  = e.saving * np.exp(100 * e.saving_response * (self.time_price - USUAL_YIELD)) if e.yield_speed else e.saving
+        saving                  = e.saving * np.exp(100 * e.saving_response * (self.time_price - USUAL_YIELD))
         saving                 *= min(1., 1 + self.time_price / RELIEF)         # below 0 people save less, and at -2% they keep BUCKs instead
-        bought                  = saving * np.maximum(self.income, 0) * young_h + put_in
+        bought                  = saving * np.maximum(self.income, 0) * young_h
         offered                 = bought.sum() - sold.sum()
         # Bonds draw on the same savings as shares.
         crowded                 = min(launched, bought.sum())
         bought                  = bought * (1 - crowded / max(1e-12, bought.sum()))
         fresh                   = bought.sum() - sold.sum()
-        build_f                 = rate * e.firm_wear * dt * self.kf + e.to_firms * usual + worthwhile
+        build_f                 = rate * e.firm_wear * dt * self.kf + worthwhile
         build_f                += np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0)
-        if e.yield_speed:
-            # Firms take only what pays, and return the rest to their owners.
-            leaving             = e.outside * (USUAL_YIELD - self.time_price) * y
-            offered            -= leaving
-            wanted              = (1 - self._lent_share(k)) * np.maximum(0, worthwhile).sum() + np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0).sum() + launched
-            self.time_price     = min(.2, max(-RELIEF, self.time_price + e.yield_speed * dt * (wanted - offered) / y))
-        else:
-            build_f            += max(0., fresh) * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
+        # Firms take only what pays, and return the rest to their owners.
+        leaving                 = e.outside * (USUAL_YIELD - self.time_price) * y
+        offered                -= leaving
+        wanted                  = (1 - self._lent_share(k)) * np.maximum(0, worthwhile).sum() + np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0).sum() + launched
+        self.time_price         = min(.2, max(-RELIEF, self.time_price + e.yield_speed * dt * (wanted - offered) / y))
         paid_f                  = build_f.sum() - min(used, build_f.sum())
         dividends               = e.capital_share * y + new_f.sum() + fresh - paid_f - burn_f - dm_f.sum() - dem_f.sum()
 
@@ -466,7 +448,6 @@ class World:
         build_h                 = rate * e.home_wear * dt * self.home
         build_h                += np.where(YOUNG, np.maximum(0, full - self.home) / 60, 0)
         build_h                 = np.minimum(build_h, .4 * np.maximum(income, 0))
-        build_h                += e.to_homes * new_h * young_h
         stored                  = (e.basket_months * self.spent - self.basket) / 12
         # Savers fund the rest of the bonds, and everyone pays projects' demurrage in their prices.
         exported                = leaving - self.abroad * USUAL_YIELD * dt
@@ -479,11 +460,9 @@ class World:
         self.home               = self.home * (1 - e.home_wear * dt) + build_h
         self.kf                 = self.kf * (1 - e.firm_wear * dt) + build_f
         self.basket            += stored
-        needy                   = bool(e.yield_speed and e.borrowers)           # new assets join the rest, insured only when that replaces a loan
-        funded                  = e.to_firms * usual + (0 if needy else 1) * np.maximum(0, worthwhile) + put_in.sum() * np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
-        self.bf                 = self.bf * (1 - (1 - np.where(CLOSING, e.closing_renewal, 1)) * e.firm_wear * dt) + funded
+        # New assets join the rest, insured only when that replaces a loan.
+        self.bf                 = self.bf * (1 - (1 - np.where(CLOSING, e.closing_renewal, 1)) * e.firm_wear * dt)
         self.bh                 = self.bh * (1 - (1 - np.where(RETIRED, e.retired_renewal, 1)) * e.home_wear * dt)
-        self.bh                += e.to_homes * new_h * young_h / self.price
         holdings                = self.shares * book - sold + bought
         self.shares             = holdings / holdings.sum()
         self.spent              = .9 * self.spent + .1 * np.maximum(spent, 0)
@@ -578,6 +557,38 @@ def run(years=30, start=NEUTRAL, **changes):
         rows.append(w.step())
     return {key: np.array([r[key] for r in rows]) for key in before} | dict(
         year=np.arange(len(rows)) / 12, growth=np.array([r["per_person"] for r in rows]) / before["per_person"])
+
+
+def follow(start, schedule, years):
+    """Monthly statistics while `schedule(month)` names the settings in force."""
+    w                           = copy.deepcopy(neutral(start))
+    rows                        = []
+    for month in range(12 * years):
+        w.e                     = schedule(month)
+        rows.append(w.step())
+    return {key: np.array([r[key] for r in rows]) for key in rows[0]}
+
+
+def spreading(month, years=30, start=.05):
+    """BUCKs' share of payments: an S-curve from `start` to all but `start` in `years`."""
+    far                         = np.log(start / (1 - start)) * (1 - 2 * min(1., max(0., month / 12 / years)))
+    return float(1 / (1 + np.exp(-far)))
+
+
+def spread(owners, years=30, watch=40, start=NEUTRAL):
+    """BUCKs spread through the economy. `owners(month)` is the share of owners with loans who have joined."""
+    def at(month):
+        return replace(start, reach=spreading(month, years), joined=float(owners(month)))
+    return follow(at(0), at, watch)
+
+
+def sway(period, expecting=NEUTRAL.expecting, swing=.05, years=48, settle=16):
+    """How far BVIB moves when the BUCKs people want swing by `swing` every `period` years."""
+    e                           = replace(NEUTRAL, expecting=expecting)
+    calm_, moved                = (follow(e, lambda m, s=s: replace(e, cash_months=e.cash_months * (1 + s * np.sin(2 * np.pi * m / 12 / period)),
+                                                                  firm_days=e.firm_days * (1 + s * np.sin(2 * np.pi * m / 12 / period))), years)["bvib"]
+                                   for s in (0., swing))
+    return float(np.sqrt(2) * np.std((moved - calm_)[12 * settle:]))
 
 
 def dose(field, doses=None, years=30):

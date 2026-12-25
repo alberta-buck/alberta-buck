@@ -5,12 +5,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from alberta_buck.sim import consols, insurer_shares
-from alberta_buck.sim.growth_economy import CANADA, K_MAX, K_MIN, LEVERS, MIXES, NEUTRAL, dose_for, end, neutral, run
+from alberta_buck.sim import consols, insurer_shares, plausible
+from alberta_buck.sim.growth_economy import BUILDING, K_MAX, K_MIN, LEVERS, MIXES, NEUTRAL, dose_for, end, neutral, run
 
 
 @pytest.mark.parametrize("changes", [
-    {}, *MIXES.values(), dict(failure=.2), dict(cash_months=0.), dict(cash_months=12.), dict(reach=.1), dict(pledged=1.)], ids=str)
+    {}, *MIXES.values(), dict(failure=.2), dict(cash_months=0.), dict(cash_months=12.), dict(reach=.1), dict(joined=0.), dict(borrowers=1., firms_borrow=1.)], ids=str)
 def test_books_balance_and_stay_positive(changes):
     world                       = copy.deepcopy(neutral())
     world.e                     = replace(NEUTRAL, **changes)
@@ -23,9 +23,10 @@ def test_books_balance_and_stay_positive(changes):
         assert abs(world.shares.sum() - 1) < 1e-9
 
 
-def test_neutral_is_at_rest():
+def test_neutral_is_at_rest_and_near_what_is_measured():
     untouched                   = run(30)
-    assert np.abs(untouched["k"] - .5).max() < .01 and np.abs(untouched["bvib"] - 1).max() < .005
+    assert np.ptp(untouched["k"]) < .01 and np.abs(untouched["bvib"] - 1).max() < .005
+    assert plausible.fits(neutral().stats)
 
 
 def test_a_run_does_not_disturb_the_neutral_start():
@@ -34,8 +35,8 @@ def test_a_run_does_not_disturb_the_neutral_start():
     assert neutral().stats == before
 
 
-@pytest.mark.parametrize("field, rises", [("cash_months", True), ("pledged", False), ("repaying", True), ("to_firms", False),
-                                          ("to_homes", False), ("technology", True), ("home_price_drift", False), ("reach", True)])
+@pytest.mark.parametrize("field, rises", [("cash_months", True), ("joined", False), ("repaying", True), ("saving", True),
+                                          ("home_price_drift", False), ("reach", True)])
 def test_each_lever_moves_k_one_way(field, rises):
     ends                        = [end(run(30, **{field: d})) for d in LEVERS[field].doses]
     steps                       = np.diff(ends) if rises else -np.diff(ends)
@@ -43,14 +44,14 @@ def test_each_lever_moves_k_one_way(field, rises):
 
 
 def test_the_papers_main_claims():
-    base, repay                 = run(30), run(30, repaying=1.)
-    assert end(repay) > end(base) + .15 and abs(end(repay, "growth") - end(base, "growth")) < .01
-    firms                       = run(30, to_firms=.85)
-    assert end(firms) < end(base) and end(firms, "growth") > end(base, "growth")
-    retiring, builders          = run(30, **MIXES["retiring"]), run(30, **MIXES["business-building, repaying"])
-    assert end(retiring) > end(base) and end(retiring, "growth") < end(base, "growth")
-    assert end(builders) > .55 and end(builders, "growth") > end(base, "growth")
-    assert 5 < dose_for("cash_months", 1., 12., pledged=.4) < 7
+    base, half                  = run(30), run(30, joined=.5)
+    assert end(half) > end(base) + .15 and abs(end(half, "growth") - end(base, "growth")) < .01     # room to issue moves, output does not
+    building                    = run(30, **BUILDING)
+    assert end(building) > end(base) + .05 and end(building, "growth") > 1.05 * end(base, "growth")
+    assert end(run(30, **MIXES["... with a little more cash"])) > .6
+    retiring                    = run(30, **MIXES["retiring"])
+    assert end(retiring) >= end(base) and end(retiring, "growth") < .95 * end(base, "growth")       # K is not a grade
+    assert 7 < dose_for("cash_months", 5., 12., target=.6) < 10
 
 
 def test_the_oldest_homes_pass_with_their_liens():
@@ -75,41 +76,26 @@ def test_consols():
 
 
 def test_projects_hold_money_and_leave_wealth():
-    run_canada = lambda **c: run(30, CANADA, public=1., business=0., **c)       # noqa: E731
-    base, built = run_canada(), run_canada(launch=.04)
+    run_works = lambda **c: run(30, public=1., business=0., **c)       # noqa: E731
+    base, built = run_works(), run_works(launch=.04)
     assert end(built, "unspent") == pytest.approx(.03 * 3 / 2, rel=.35)         # half the cost of three years' launches, fewer as the yield rises
     assert end(built, "wealth") > end(base, "wealth")
-    assert end(run_canada(launch=.04, creates=0.), "wealth") < end(base, "wealth")
-    assert end(run_canada(launch=.04, dealers=1.)) < end(built) - .05           # owners who hold bonds use up room
-
-
-def test_owners_who_borrow_what_they_need_steady_k():
-    start = replace(CANADA, yield_speed=0.)
-    settled = neutral(start)
-    assert .4 < settled.stats["k"] < .6 and settled.stats["bvib"] == pytest.approx(1, abs=.01)
-    assert settled.pledged < .71                                    # K does not cover every loan
-    fixed = replace(start, borrowers=0., pledged=settled.pledged)
-    rise = lambda s: end(run(30, s, cash_months=10.)) - end(run(30, s))     # noqa: E731
-    assert 0 < rise(start) < rise(replace(fixed, pledged=.193))     # more owners come in as K rises
-
-
-def test_projects_put_idle_people_to_work():
-    busy, idle = (run(10, launch=.04, public=1., business=0., idle=i) for i in (0., .04))
-    assert end(idle, "consumption") > end(busy, "consumption") * 1.01
+    assert end(run_works(launch=.04, creates=0.), "wealth") < end(base, "wealth")
+    assert end(run_works(launch=.04, dealers=1.)) < end(built) - .05           # owners who hold bonds use up room
 
 
 def test_every_element_on_rests_near_measured_canada():
-    s = neutral(CANADA).stats
+    s = neutral().stats
     assert .33 < s["issued"] < .54 and .187 < s["invested"] < .229 and 2.3 < s["homes"] < 2.9
     assert .01 < s["time_price"] < .05 and .40 < s["k"] < .55
-    thrifty = neutral(replace(CANADA, saving=.17)).stats
+    thrifty = neutral(replace(NEUTRAL, saving=.17)).stats
     assert thrifty["time_price"] < s["time_price"] - .01                    # savers bid the yield down
     assert thrifty["issued"] > s["issued"]                                  # and money is then cheaper to hold
 
 
 def test_trust_steadies_the_price_and_trend_chasing_does_not():
     luck = dict(unsteady_output=.02, unsteady_money=.05)
-    swing = lambda **c: np.std(run(20, CANADA, **luck, **c)["bvib"][24:])   # noqa: E731
+    swing = lambda **c: np.std(run(20, **luck, **c)["bvib"][24:])   # noqa: E731
     none, trust = swing(expecting=0.), swing()
     assert trust < none / 3
     assert swing(anchored=.25) > 5 * none
@@ -117,18 +103,18 @@ def test_trust_steadies_the_price_and_trend_chasing_does_not():
 
 def test_outsiders_who_lend_hide_the_cost_of_consuming():
     bonds = dict(launch=.04, creates=0.)
-    alone, lent = run(30, CANADA, **bonds), run(30, CANADA, outside=2., **bonds)
+    alone, lent = run(30, **bonds), run(30, outside=2., **bonds)
     assert end(lent, "time_price") < end(alone, "time_price")
     assert end(lent, "consumption") > end(alone, "consumption")
     assert end(lent, "abroad") < -.3                                        # owed to them, in years of output
 
 
 def test_nobody_saves_at_a_loss_for_long():
-    glut = run(40, CANADA, saving=.35)
+    glut = run(40, saving=.35)
     assert -.015 < end(glut, "time_price") < .01 and end(glut, "homes") < 5
 
 
 def test_k_follows_owners_against_payments_not_how_far_either_has_spread():
-    rest = lambda paid, owners: neutral(replace(CANADA, reach=paid, borrowers=.71 * owners, firms_borrow=.95 * owners)).stats["k"]     # noqa: E731
-    assert rest(.2, .2) == pytest.approx(neutral(CANADA).stats["k"], abs=.01)
+    rest = lambda paid, owners: neutral(replace(NEUTRAL, reach=paid, joined=owners)).stats["k"]     # noqa: E731
+    assert rest(.2, .2) == pytest.approx(neutral().stats["k"], abs=.01)
     assert rest(.2, .1) > .6 and rest(.2, .4) < .4

@@ -57,6 +57,31 @@ A 5% swing in how much money people want, and how far BVIB moves:
   with public works, and 76% when those start faster while the BUCK is cheap.
   How fast trust spreads is a guess.
 
+** 2026-12-25, later: three corrections, and the model the paper now uses
+- *Mortgages.* 71% of owners with a mortgage was wrong. The 2021 census says
+  60.0%. =borrowers= is now 0.60.
+- *A leftover.* The model still put 15% of new BUCKs straight into firms and 15%
+  into homes, past the savings market. Removed, with =pledged=, =to_firms=,
+  =to_homes=, =idle= and the switches for running without a yield. With the two
+  leftovers off the old model gives the new one's numbers exactly.
+- *At rest is not on the way.* The table below of owners against payments is for
+  economies that have stopped spreading. While they spread, every new user needs
+  new BUCKs, which holds K up. See the paper's "Starting from nothing".
+
+=NEUTRAL= is now this economy, and =CANADA= is gone. It rests at *K 0.51*, money
+0.40, investment 0.20, homes 2.4, yield 3.8%. Of 600 random economies 53 match
+everything measured. Their middle K is 0.57, and 42% rest above 0.6.
+
+| BUCKs spread over 30 years, owners join | K at 5 years | 10 | 20 | Lowest |
+|---|---|---|---|---|
+| In step with payments | 0.73 | 0.78 | 0.64 | 0.50 |
+| Five years ahead | 0.49 | 0.57 | 0.57 | 0.32 |
+| All in five years | 0.26 | 0.34 | 0.55 | 0.26 |
+| At half the pace | 0.90 | 0.90 | 0.90 | 0.72 |
+
+The same order holds over 15 and 50 years. *Numbers below this line are from
+before the corrections*, about 0.04 lower in K.
+
 ** One lever at a time, every part on
 30 years, against no change (K 0.46, yield 3.8%).
 
@@ -135,9 +160,8 @@ K at rest:
 | 100% | 0.64 | 0.46 | | | 0.46 |
 
 - How far BUCKs have spread does not matter. The ratio does.
-- *A young BUCK economy can keep K high enough for mortgages*, if insurers
-  enrol owners no faster than people come to be paid in BUCKs. If every owner
-  joins at once, K falls to 0.15 to 0.2 and mortgages wait for decades.
+- *Corrected above.* On the way there, owners joining in step keep K near 0.7. All
+  at once costs about 15 years, not decades. Half the pace runs short of BUCKs.
 - [ ] Sweep aq: the same in the sandbox, with 10M to 80M of owners' loans.
 
 ** Sandbox: projects do not cure the bust

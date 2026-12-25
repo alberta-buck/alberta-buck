@@ -1,12 +1,12 @@
                  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-                  THE ALBERTA BUCK - WHAT MOVES K (V1)
+                  THE ALBERTA BUCK - WHAT MOVES K (V2)
                       Pulling One Lever at a Time
 
                              Perry Kundert
                  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
-                               2026-12-24
+                               2026-12-25
 
 
 <https://perry.kundert.ca/images/dominion-logo.png>
@@ -17,10 +17,13 @@ insured house can carry 200,000 BUCKs.  No committee sets K.  A
 controller moves it until one BUCK buys one basket of commodities.
 
 So where does it settle?  We built an economy small enough to
-understand, let it come to rest, and pulled its levers one at a time.
-Three results surprised us.  Productive investment does not raise K by
-itself.  Repaying does.  And K is not a grade: a dying economy can have
-a high one.
+understand, gave it Canada's homes, loans, savings and investment, and
+let it come to rest.  K came to rest at about a half.  Then we pulled
+its levers one at a time.  Two of them do most of the work: how much
+money people hold, and how many owners want to replace a loan.  Neither
+makes anyone richer.  What does make people richer, saving and building,
+hardly moves K.  So K tells you how much room there is.  It does not
+tell you how well you are doing.
 
 Every figure here is drawn by the code printed above it.  ([PDF],
 [Text])
@@ -30,19 +33,22 @@ Table of Contents
 
 1. Two numbers
 2. An economy at rest
-3. How to read the figures
-4. Lever 1: How much cash people keep
-5. Lever 2: How much gets insured
-6. Lever 3: Whether firms repay
-7. Lever 4: What the new money buys
-8. Lever 5: Doing more with the same
-9. Lever 6: Homes that outrun the basket
-10. All of them at once
-11. K is not a grade
-12. A pension you could retire on
-13. The insurer's trick, and its price
-14. What this can't tell you
-15. Try it
+3. How sure are we?
+4. How to read the figures
+5. Lever 1: How much money people hold
+6. Lever 2: How many owners want BUCKs
+7. Lever 3: Whether firms repay
+8. Lever 4: How much people save
+9. Lever 5: What the bonds are for
+10. Lever 6: Homes that outrun the basket
+11. All of them at once
+12. K is not a grade
+13. Starting from nothing
+14. What holds the price still
+15. A pension you could retire on
+16. The insurer's trick, and its price
+17. What this can't tell you
+18. Try it
 
 
 [PDF] <https://perry.kundert.ca/images/alberta-buck-levers.pdf>
@@ -77,12 +83,19 @@ Table of Contents
   ┌────
   │          BUCKs people want to hold
   │ K  =  -------------------------------
-  │       insured assets, times how fully
-  │       their owners use them
+  │       insured assets, times how much
+  │       of them their owners need to owe
   └────
 
   Everything below is a way of moving the top of that fraction or the
   bottom.  If you remember one thing, remember the fraction.
+
+  There is one more price, and we left it out of the first version of
+  this paper: *the yield*, what a saver is paid to wait.  When firms and
+  builders want more savings than people offer, it rises, fewer things
+  are worth building, and the two meet.  An economy without it can build
+  anything it likes at no cost to anything else.  Ours could, and its
+  results were too good.
 
 
 2 An economy at rest
@@ -93,16 +106,27 @@ Table of Contents
 
   The model has households aged 25 to 89 and firms aged 0 to 39.  Assets
   wear out and are renewed.  Workers and firms' assets make output;
-  homes just sit there being nice.  The young issue BUCKs and build.
-  The middle-aged pay some back.  The retired stop issuing, and their
-  homes pass to the next generation with the lien attached, shrinking by
-  Jubilee relief until it is gone after 50 years.
+  homes just sit there being nice.  The middle-aged pay some of what
+  they issued back.  The retired stop issuing, and their homes pass to
+  the next generation with the lien attached, shrinking by Jubilee
+  relief until it is gone after 50 years.
 
-  People keep money the way people do: two months' spending in BUCKs,
-  six months' in the BuckBasket, and the rest in shares of firms,
-  because cash that loses 2% a year is for spending.  The basket holds
-  idle savings without soaking up BUCKs, because it issues the BUCKs it
-  pairs with its commodities.
+  Its owners do one thing that matters more than all the rest.  They
+  issue BUCKs to replace a loan.  Nobody insures a house for the
+  pleasure of being allowed to owe more.  So an owner with a mortgage
+  waits until K covers all of it, insures, issues that much, and stops.
+  An owner with no mortgage does nothing.
+
+  The rest we took from Canada, as near as we could.
+
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   What we set                                  In the model  In Canada                                  
+  ───────────────────────────────────────────────────────────────────────────────────────────────────────
+   Homes with a loan on them                             60%  60.0% of owners have a mortgage [1]        
+   Money people hold, in BUCKs            5 months' spending  see the next table                         
+   What firms need above the yield                        9%  bosses ask 12% in all, after inflation [2] 
+   How money held falls as it costs more                0.45  0.3 to 0.6 [3]                             
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   Left alone for 120 years, it stops drifting.  That is our neutral.
 
@@ -113,34 +137,75 @@ Table of Contents
   │ from alberta_buck.sim import plot_growth as plot
   │ 
   │ rest = ge.neutral().stats
-  │ print(f"K                            {rest['k']:.2f}")
-  │ print(f"BVIB                         {rest['bvib']:.3f}")
-  │ print(f"BUCKs issued / year's output  {rest['issued']:.2f}")
-  │ print(f"homes, firms / year's output {rest['homes']:.2f}, {rest['capital']:.2f}")
-  │ print(f"share of assets insured      {rest['insured']:.0%}")
+  │ print("in years of output             model   Canada")
+  │ print(f"money held                      {rest['issued']:.2f}   0.33 to 0.54")
+  │ print(f"homes and their land            {rest['homes']:.2f}   2.60")
+  │ print(f"built and renewed each year     {rest['invested']:.2f}   0.19 to 0.23")
+  │ print(f"the yield                       {rest['time_price']:.1%}   1% to 5%")
+  │ print(f"\nK {rest['k']:.2f}, BVIB {rest['bvib']:.3f}, assets insured {rest['insured']:.0%}")
   │ later = ge.run(30)
   │ k, bvib = ge.end(later), ge.end(later, "bvib")
   │ print(f"30 years on, untouched: K {k:.2f}, BVIB {bvib:.3f}")
   └────
 
   ┌────
-  │ K                            0.50
-  │ BVIB                         1.000
-  │ BUCKs issued / year's output  0.24
-  │ homes, firms / year's output 1.84, 1.34
-  │ share of assets insured      21%
-  │ 30 years on, untouched: K 0.50, BVIB 1.001
+  │ in years of output             model   Canada
+  │ money held                      0.40   0.33 to 0.54
+  │ homes and their land            2.43   2.60
+  │ built and renewed each year     0.20   0.19 to 0.23
+  │ the yield                       3.8%   1% to 5%
+  │ 
+  │ K 0.51, BVIB 0.998, assets insured 44%
+  │ 30 years on, untouched: K 0.51, BVIB 1.000
   └────
 
 
-  We cheated in one place, and you should know where.  We /chose/ how
-  much of the economy is insured for BUCKs so that K came out at one
-  half.  It took about a fifth.  That is the first finding, and it is
-  not small: people who hold two months' cash can support K = 0.5 on
-  about a fifth of what they own.  Not on all of it.
+  The Canadian figures are in the notes [4].  Nobody set K.  It is what
+  came out: about a half, with a bit under half of everything insured.
+
+  That is a good place for it.  At a half, an owner who owes half of
+  what a house is worth can swap the whole mortgage for BUCKs that cost
+  no interest.  But most new buyers borrow more than half.  They have to
+  wait, or bring a second loan.  So it matters what would lift it to
+  0.6.
 
 
-3 How to read the figures
+3 How sure are we?
+══════════════════
+
+  Not very, if you mean the second decimal.  Many of the settings could
+  be anywhere in a wide range.  So we drew 600 economies at random from
+  those ranges and let each one settle.
+
+  ┌────
+  │ plot.scan("images/levers-scan.png")
+  └────
+
+  <file:images/levers-scan.png>
+
+
+  ┌────
+  │ k, near = plot.drawn()
+  │ for name, some in (("all of them", k), ("like Canada", k[near])):
+  │     low, mid, high = np.quantile(some, (.25, .5, .75))
+  │     print(f"{name}: {len(some):3}, middle one {mid:.2f}, half of them {low:.2f} to {high:.2f},",
+  │           f"above 0.6: {(some > .6).mean():.0%}")
+  └────
+
+  ┌────
+  │ all of them: 599, middle one 0.55, half of them 0.46 to 0.62, above 0.6: 33%
+  │ like Canada:  53, middle one 0.57, half of them 0.51 to 0.66, above 0.6: 42%
+  └────
+
+
+  All but one of the 600 settled with BVIB within 2% of 1, wherever
+  their K was.  That is the point of K: it moves so that the price
+  doesn't have to.  Of the ones that match Canada's money, homes,
+  investment and yield, the middle one rests at 0.57 and about four in
+  ten rest above 0.6.  Our neutral is on the low side of the pack.
+
+
+4 How to read the figures
 ═════════════════════════
 
   Each figure pulls one lever to five doses, easing in over the first
@@ -153,8 +218,8 @@ Table of Contents
   birthday on the same day.
 
 
-4 Lever 1: How much cash people keep
-════════════════════════════════════
+5 Lever 1: How much money people hold
+═════════════════════════════════════
 
   ┌────
   │ plot.dose("cash_months", "images/levers-cash.png")
@@ -164,54 +229,53 @@ Table of Contents
 
 
   This is the top of the fraction, and it does what the top of a
-  fraction does.  Half a month's cash gives K = 0.30, two months 0.50,
-  four months 0.73.
+  fraction does.  Two months' money gives K = 0.37, five months 0.51,
+  seven and a half 0.60.
 
-  It isn't quite proportional because firms hold cash too, and theirs
-  didn't change.
+  Canadians held 0.54 of a year's output in cash and chequing accounts
+  at the end of 2025.  A century ago it was closer to a third, savings
+  accounts included.  Our neutral is in between.
 
-  Look at what happens at eight months.  K runs up to its limit of 0.9
-  and stays there, and BVIB falls to 0.57 and has not recovered 30 years
-  later.  People want more BUCKs than owners are allowed to issue, so
-  the BUCK stays dear.  A controller at its limit is no longer a
-  controller.
-
-  The other side is more forgiving.  When people want /less/ cash, the
-  BUCK gets cheap, and cheap BUCKs are a bargain for anyone with a lien:
-  they buy them and retire what they issued.  K dives well past its
-  resting place and comes back, but BVIB is close to 1 again in a few
-  years.
+  Sudden changes hurt more than large ones.  When people decide to hold
+  less, the BUCK gets cheap, and cheap BUCKs are a bargain for anyone
+  with a lien: they buy them and retire what they issued.  K dives well
+  past its resting place and comes back.
 
 
-5 Lever 2: How much gets insured
-════════════════════════════════
+6 Lever 2: How many owners want BUCKs
+═════════════════════════════════════
 
   ┌────
-  │ plot.dose("pledged", "images/levers-insured.png")
+  │ plot.dose("joined", "images/levers-owners.png")
   └────
 
-  <file:images/levers-insured.png>
+  <file:images/levers-owners.png>
 
 
-  Now the bottom.  Insure 10% of assets and K is 0.87.  Insure 40% and
-  it is 0.26.
+  Now the bottom.  If half as many owners want to replace a loan, K is
+  0.72.
 
   Output doesn't move at all.  Neither does the number of BUCKs in use.
-  Twice the assets chasing the same money just means each owner may
-  issue half as much.
+  Fewer owners sharing the same money just means each may issue more.
 
   This is the lever people get wrong.  It feels as though more
   collateral should mean more money.  It doesn't.  Money is what people
   want to hold.  Collateral only decides who gets to issue it.
 
-  It also puts a size on a hope.  In the model, the BUCKs in use come to
-  about a quarter of a year's output.  Canadians owe over $2.4 trillion
-  on their homes [1], which is about three quarters of a year's output.
-  Cash balances alone cannot refinance all of that.  They could
-  refinance perhaps a third.
+  It works as a thermostat too.  When K rises it covers bigger loans, so
+  more owners come in, and that pushes it back.  But there is an end to
+  it.  Once K covers every loan, raising it brings nobody new.  That is
+  the lightest line: with only a quarter of owners, K runs to its limit
+  of 0.9, the BUCK stays a little dear, and the controller has nothing
+  left to push with.
+
+  It also puts a size on a hope.  The BUCKs in use come to 0.40 of a
+  year's output.  Canadians owe over $2.4 trillion on their homes [5],
+  about three quarters of a year's output.  Even if firms issued
+  nothing, money alone could refinance a little over half of that.
 
 
-6 Lever 3: Whether firms repay
+7 Lever 3: Whether firms repay
 ══════════════════════════════
 
   ┌────
@@ -221,76 +285,82 @@ Table of Contents
   <file:images/levers-repay.png>
 
 
-  A firm that buys a truck by issuing BUCKs can do one of two things
-  when the truck has earned its keep.  It can retire the BUCKs from
-  sales, or it can leave them out and issue again whenever there is
-  room.
+  A firm that buys a truck by issuing BUCKs can do one of two things as
+  the truck wears out.  It can retire the BUCKs from sales, at the rate
+  the truck wears.  Or it can leave them out and issue again whenever
+  there is room.
 
-  If every mature firm retires a fifth of its BUCKs each year instead of
-  redrawing, K goes from 0.50 to 0.68.  Output is the same.  The same
-  money is in use.  The room those firms gave up has gone to someone
-  else, probably someone with a mortgage.
+  If every mature firm repays, K goes from 0.51 to 0.57.  Output is the
+  same.  The same money is in use.  The room those firms gave up has
+  gone to someone else, probably someone with a mortgage.
 
   That is about as close to a free lunch as economics serves.  It is
   also a choice nobody can be made to take, since no one can call the
-  BUCKs in.  It has to be the sensible thing to do.  Wear helps: a
-  truck's insured value drops far faster than relief shrinks what was
-  issued against it, so a firm that never repays soon finds it has no
-  room left.
+  BUCKs in.  It has to be the sensible thing to do.
 
 
-7 Lever 4: What the new money buys
-══════════════════════════════════
+8 Lever 4: How much people save
+═══════════════════════════════
 
   ┌────
-  │ plot.dose("to_firms", "images/levers-firms.png")
+  │ plot.dose("saving", "images/levers-saving.png", price="time_price")
   └────
 
-  <file:images/levers-firms.png>
+  <file:images/levers-saving.png>
 
 
-  Here we expected to be right, and weren't.  Surely money that builds
-  factories supports a higher K than money that buys dinners?
+  This one shows the yield instead of BVIB, because the yield is what
+  moves.
 
-  It goes the other way.  Put 85% of new BUCKs into firms and K falls
-  from 0.50 to 0.41.
+  Look at K.  It barely stirs.  Now look at output.  If workers save 17%
+  of their pay rather than 13%, the yield falls from 4% to 1%, more
+  things are worth building, and in 30 years output is 5% higher.  If
+  they save 9%, the yield passes 8% and output is 6% lower.
 
-  The fraction explains it.  A new machine adds to both halves.  It
-  makes output, so people need more BUCKs: that is the top.  But it is
-  also a new insured asset, all of it, on the day it arrives: that is
-  the bottom.  And the bottom usually wins, because a dollar of machine
-  makes much less than a dollar of output a year, and people keep only a
-  few weeks of that output as cash.  Dinner adds to neither half.
+  So saving is what makes people richer, and K doesn't notice.
 
-  This is not an argument for dinner.  Output is higher with the
-  machines, and so is the number of BUCKs in use.  K fell because owners
-  have /more/ to issue against.  Homes do the same thing without the
-  output: put 85% into homes and K falls to 0.42 while output stays put.
+  There is a floor.  An idle BUCK loses 2% a year.  If waiting pays
+  worse than that, people may as well keep BUCKs, and well before then
+  they stop bothering to save.  Past about 20% more thrift buys very
+  little.
 
 
-8 Lever 5: Doing more with the same
-═══════════════════════════════════
+9 Lever 5: What the bonds are for
+═════════════════════════════════
+
+  Homes and bridges have to be paid for before they exist.  So someone
+  sells bonds, raises BUCKs, and pays them out as the work is done.  Let
+  every kind of bond raise the same 4% of output a year, and change only
+  what it buys.
 
   ┌────
-  │ plot.dose("technology", "images/levers-technology.png")
+  │ plot.bonds("images/levers-bonds.png")
   └────
 
-  <file:images/levers-technology.png>
+  <file:images/levers-bonds.png>
 
 
-  This is what we were really thinking of when we said "productive."
+  All of them push the yield up, because all of them draw on the same
+  savings.  What differs is what you have afterwards.
 
-  Better methods raise output without adding collateral.  The top grows
-  and the bottom lags behind.  With no progress K settles at 0.44; at 3%
-  a year it is 0.64, and output a person has tripled.
+  • /Consumption./ Nothing.  Output is 3% lower, since the savings would
+    have built something.
+  • /Homes./ A fifth more homes, and less of everything else.  K falls
+    to 0.40, because a finished home is something new to issue against.
+  • /Businesses./ About what you would have had.  Firms were already
+    building what paid.
+  • /Public works./ Output is higher by 1.5%, even after what they crowd
+    out.  Nobody owns a bridge, so nobody issues against it, and K
+    doesn't fall.  The gain rests on one average from 68 studies [6],
+    and a bridge to nowhere earns nothing.
 
-  So the intuition was right and the word was wrong.  K does not reward
-  having more machines.  It rewards getting more out of the ones you
-  have.
+  That is the difference between a bond that creates and one that
+  consumes.  Both pay the saver the same.  Only one of them leaves the
+  next generation something to pay with.
 
 
-9 Lever 6: Homes that outrun the basket
-═══════════════════════════════════════
+10 Lever 6: Homes that outrun the basket
+════════════════════════════════════════
 
   ┌────
   │ plot.dose("home_price_drift", "images/levers-homes.png")
@@ -303,9 +373,9 @@ Table of Contents
   measured in dollars.  What matters is whether homes rise faster than
   the basket.
 
-  If they do, by 2% a year, K slides from 0.50 to about 0.35 in 30
-  years.  No one built anything.  The same houses simply count for more,
-  and all of that is the bottom of the fraction.
+  If they do, by 2% a year, K slides from 0.51 to 0.43 in 30 years.  No
+  one built anything.  The same houses simply count for more, their
+  buyers owe more, and all of that is the bottom of the fraction.
 
   Didn't we say a BUCK is square feet of house?  It is: of the lumber,
   labour and energy that go into one.  It is not a promise about what
@@ -319,7 +389,7 @@ Table of Contents
   from the people who don't have one yet.
 
 
-10 All of them at once
+11 All of them at once
 ══════════════════════
 
   ┌────
@@ -331,15 +401,16 @@ Table of Contents
 
   The order depends on how hard we pulled each lever, so don't read it
   as a league table.  Read it for direction, and for scale.  The big
-  levers are how many BUCKs people use and how much they insure.  The
-  levers a government would reach for, such as investment and
-  construction, are the small ones.
+  levers are how many BUCKs people use and how many owners want them.
+  The levers that make people richer are at the bottom.
 
 
-11 K is not a grade
+12 K is not a grade
 ═══════════════════
 
-  Real economies pull several levers at once.  Here are four.
+  Real economies pull several levers at once.  Here are four, 30 years
+  on.  Output and consumption are against the economy we started with.
+  The last column is in years of output.
 
   ┌────
   │ plot.mixes("images/levers-economies.png")
@@ -348,26 +419,112 @@ Table of Contents
   <file:images/levers-economies.png>
 
 
-  The /retiring/ economy lets things wear out, invests nothing, shrinks
-  1% a year and draws on its homes to live.  Its K is 0.59, better than
-  neutral.  It is also the poorest.  K is high there for the same reason
-  a dying mall has good parking.
+  The /retiring/ economy lets things wear out, shrinks 1% a year and
+  draws on its homes to live.  Its K is no worse than neutral.  It makes
+  9% less.
 
-  The /business-building/ economy has the most output and the most money
-  in use, and a K of 0.41.  Have its mature firms repay and it keeps the
-  output and gets K = 0.62.
+  The /borrowing/ economy sells bonds to pay for consumption, and
+  outsiders buy them.  This is the one to look at twice.  Its people
+  consume /more/, for a whole generation.  Its K is up.  Everything
+  looks fine, except that it makes a little less each year and owes
+  foreigners two thirds of a year's output.  Without the outsiders the
+  yield would have told everyone to stop.
 
-  So ask an economy two questions, not one.  Is it making more?  And do
-  its owners give the room back when they're done with it?  An economy
-  that does both gets everything.
+  The /building/ economy saves 17%, spends 2% of output a year on public
+  works, and its firms repay.  It makes 7% more and gets K = 0.59.  If
+  its people also hold as much money as Canadians do now, K is 0.64.
+
+  The best economy does have the highest K.  But the other two have no
+  worse a K than where we started, and nothing in it warns you.  So ask
+  an economy two questions, not one.  Is it making more?  And do its
+  owners give the room back when they're done with it?
 
 
-12 A pension you could retire on
+13 Starting from nothing
+════════════════════════
+
+  Everything so far has the whole economy using BUCKs.  It won't start
+  that way.  Say BUCKs begin with 5% of payments and take 30 years to
+  reach nearly all of them.  How fast should owners be let in?
+
+  ┌────
+  │ plot.spread("images/levers-spread.png")
+  └────
+
+  <file:images/levers-spread.png>
+
+
+  /In step/ is best.  As payments grow, so does the money needed to make
+  them, and every new BUCK has to be issued by someone.  Growth itself
+  holds K up.  It stays above a half throughout, and near 0.7 for a
+  decade.  A young BUCK economy can finance homes better than an old
+  one.
+
+  /All the owners first/ is the obvious mistake.  Of course they come
+  first: who wouldn't trade a mortgage for BUCKs?  But no one is yet
+  being paid in them.  K falls to 0.26 and takes 15 years to get back to
+  a half.
+
+  /Too few owners/ is a mistake too.  People want BUCKs, not enough are
+  issued, K sits at its limit, and the BUCK is dear for twenty years.
+
+  Five years ahead is survivable.  So the rule for insurers is simple.
+  Enrol owners about as fast as people come to be paid in BUCKs, and
+  don't be proud of a queue.
+
+
+14 What holds the price still
+═════════════════════════════
+
+  K is slow.  It never calls a BUCK in, so it can only wait for people
+  to repay.  Suppose the amount of money people want swings up and down
+  by 5%.
+
+  ┌────
+  │ plot.sway("images/levers-sway.png")
+  └────
+
+  <file:images/levers-sway.png>
+
+
+  If nobody thinks ahead, K smooths out swings that take ten years and
+  does little about ones that take two.  What handles those is people.
+  If they expect one BUCK to buy one basket next year, they buy when it
+  is cheap, and it stops being cheap.
+
+  So what if they don't?  Give the economy ordinary bad luck, and let
+  some people bet that the last trend will go on.
+
+  ┌────
+  │ luck = dict(unsteady_output=.02, unsteady_money=.05)
+  │ print("expect one basket   BVIB over 30 years")
+  │ for trust in (1, .75, .5):
+  │     b = ge.run(30, **luck, anchored=trust)["bvib"]
+  │     print(f"     {trust:4.0%}           {b.min():.2f} to {b.max():.2f}")
+  └────
+
+  ┌────
+  │ expect one basket   BVIB over 30 years
+  │      100%           0.98 to 1.01
+  │       75%           0.98 to 1.02
+  │       50%           0.84 to 1.77
+  └────
+
+
+  With three quarters who trust it, the price is steady.  With half, it
+  isn't a currency any more.  The exact line depends on guesses.  That
+  there is a line does not.
+
+  K decides how much money there is.  Trust decides what it does
+  tomorrow.  You need the first to earn the second.
+
+
+15 A pension you could retire on
 ════════════════════════════════
 
   If cash is for spending, where do savings go?  In our model, into
-  shares.  That deserves a closer look, because of what a BUCK income
-  would be.
+  shares and bonds.  That deserves a closer look, because of what a BUCK
+  income would be.
 
   ┌────
   │ plot.pension("images/levers-pension.png")
@@ -387,7 +544,7 @@ Table of Contents
 
   This has been tried.  From 1821 to 1914 Britain was on gold, and its
   government bonds, consols, never came due.  They just paid, forever
-  [2].
+  [7].
 
   ┌────
   │ plot.consols("images/levers-consols.png")
@@ -430,12 +587,12 @@ Table of Contents
   things directly instead of guessing at them through a metal.
 
   Is 5% reasonable?  For shares, yes: the world's have paid 5.2% a year
-  after inflation since 1900 [3].  It is an average, though, and not a
+  after inflation since 1900 [8].  It is an average, though, and not a
   guarantee.  The right unit protects you from the currency.  It does
   not protect you from the company.
 
 
-13 The insurer's trick, and its price
+16 The insurer's trick, and its price
 ═════════════════════════════════════
 
   One kind of company fits this especially well.  Everyone who issues
@@ -476,11 +633,12 @@ Table of Contents
 
   It works, if you are careful about three things.
 
-  /It needs K./ With bonds paying 4% after inflation, the pool earns its
-  10% once K passes 0.55.  At 0.62 it earns 12%, and if each BUCK of
-  shares stands behind 2.5 of premium, the shares pay 5%.  Below 0.55
-  the insurer falls short and must charge more.  Here is a second reason
-  to want K above a half, and it has nothing to do with mortgages.
+  /It needs K./ With bonds paying 4% after inflation, which is about the
+  yield our model settles at, the pool earns its 10% once K passes 0.55.
+  At 0.62 it earns 12%, and if each BUCK of shares stands behind 2.5 of
+  premium, the shares pay 5%.  Below 0.55 the insurer falls short and
+  must charge more.  Here is a second reason to want K above a half, and
+  it has nothing to do with mortgages.
 
   /It needs good bonds./ Bonds worldwide have paid about 1.7% after
   inflation since 1900, not 4%.  At 1.7%, K would have to be 0.75.
@@ -490,59 +648,69 @@ Table of Contents
   K they depend on.  That is a healthy brake, but it is a brake.
 
   And it stays small.  In our economy, all the premium ever paid up
-  front comes to under 2% of one year's output.  Insurers' shares can be
+  front comes to about 4% of one year's output.  Insurers' shares can be
   a fine thing to own.  They cannot be everyone's pension.  That has to
   be the rest of the firms, which is as it should be: in the end a
   pension is a claim on people who are still working.
 
 
-14 What this can't tell you
+17 What this can't tell you
 ═══════════════════════════
 
   The model is a map, and a small one.
 
-  • It has no dollars.  A real BUCK begins life inside a dollar economy,
-    where people can leave.  Pull "payments made in BUCKs" down to a
-    quarter and K falls below 0.15, which is why adoption is the problem
-    to solve first.
-  • The numbers are round guesses.  Trust the directions, then the rough
-    sizes, and the second decimal not at all.
-  • BVIB is read straight off the surplus: 1% too many BUCKs make the
-    basket cost 1% more.  Real markets are ruder than that.
-  • Its owners are patient and never panic.
-  • We set neutral at K = 0.5.  If far more or less than a fifth of
-    assets were insured, the levers would push the same way from a
-    different floor.
+  • It has no taxes, no insurers' losses, one price for all goods, and
+    no rich or poor.  Its dollars are only the outsiders who buy bonds.
+  • The numbers are round guesses, near what we could measure.  Trust
+    the directions, then the rough sizes, and the second decimal not at
+    all.
+  • Loans are spread evenly from nothing to 80% of an asset.  Real ones
+    aren't.  If most were near 80%, K would have further to climb before
+    it helped anyone.
+  • Its firms earn more than Canada's.  Perhaps firms that can expand
+    without asking anyone would.  Perhaps we are wrong.
+  • Better methods make everyone richer.  What they do to K is small,
+    and changed sign as we improved the model, so we claim nothing.
+  • The first version of this paper said that a dying economy can have a
+    high K, that investment lowers it, and that a fifth of assets must
+    be insured.  It had no yield, and its owners issued all they were
+    allowed.  With both put right, the first is weaker, the second
+    depends on what you build, and the third was never a choice.
 
   What should survive a better model is the fraction.  How many BUCKs do
-  people want?  How much have they offered to issue them against, and do
-  they give the room back?  Everything we pulled was one of those.
+  people want?  How many owners have a loan to replace, and do they give
+  the room back?  Everything we pulled was one of those.
 
 
-15 Try it
+18 Try it
 ═════════
 
   The model is one file, [growth_economy.py].  Ask it something we
   didn't:
 
   ┌────
-  │ print("cash     insured   K after 30 years")
-  │ for cash, insured in ((2, .193), (2, .4), (5.8, .4)):
-  │     r = ge.run(30, cash_months=cash, pledged=insured)
-  │     print(f"{cash:3} months   {insured:4.0%}     {ge.end(r):.2f}")
+  │ print("money held   owners   firms repay   K after 30 years")
+  │ for cash, owners, repay in ((5, 1, 0), (6.4, 1, 0), (6.4, 1, 1), (6.4, .75, 1)):
+  │     k = ge.end(ge.run(30, cash_months=cash, joined=owners, repaying=repay))
+  │     pays = "yes" if repay else "no "
+  │     print(f"{cash:3} months    {owners:4.0%}      {pays}           {k:.2f}")
+  │ months = ge.dose_for("cash_months", 2., 12., target=.6)
+  │ print(f"With money alone, K = 0.6 takes {months:.1f} months of it.")
   └────
 
   ┌────
-  │ cash     insured   K after 30 years
-  │   2 months    19%     0.50
-  │   2 months    40%     0.25
-  │ 5.8 months    40%     0.50
+  │ money held   owners   firms repay   K after 30 years
+  │   5 months    100%      no            0.51
+  │ 6.4 months    100%      no            0.56
+  │ 6.4 months    100%      yes           0.62
+  │ 6.4 months     75%      yes           0.72
+  │ With money alone, K = 0.6 takes 7.6 months of it.
   └────
 
 
-  Double what is insured, and people must hold almost three times the
-  cash to keep K at a half.  To rebuild this paper, figures and all:
-  `make nix-venv-doc-levers'.
+  To rebuild this paper, figures and all: `make nix-venv-doc-levers'.
+  To draw the random economies again: `python -m
+  alberta_buck.sim.plausible'.
 
 
 [growth_economy.py] <file:alberta_buck/sim/growth_economy.py>
@@ -552,19 +720,50 @@ Table of Contents
 Footnotes
 ─────────
 
-[1] Canada Mortgage and Housing Corporation, [Residential Mortgage
+[1] Statistics Canada, [2021 Census]
+(<https://www150.statcan.gc.ca/n1/pub/46-28-0001/2022001/article/00002-eng.htm>),
+owner households off reserve.
+
+[2] Poterba and Summers, [A CEO Survey of U.S. Companies' Time
+Horizons and Hurdle Rates]
+(<https://sloanreview.mit.edu/article/a-ceo-survey-of-us-companies-time-horizons-and-hurdle-rates/>):
+12.2%.  We use a yield of 3% and 9% more.
+
+[3] Benati, Lucas, Nicolini and Weber, [International Evidence on
+Long-Run Money Demand]
+(<https://www.minneapolisfed.org/research/working-papers/international-evidence-on-long-run-money-demand>).
+They measure money against interest rates.  We apply it to what a BUCK
+costs to hold: 2% demurrage plus the yield.
+
+[4] Homes: [$8,451 billion]
+(<https://www150.statcan.gc.ca/n1/daily-quotidien/260316/dq260316b-eng.htm>)
+at the end of 2025.  Output, $3,247 billion, and investment, with and
+without governments': Statistics Canada table 36-10-0104.  Money: 0.54
+is M1+ at the end of 2025, $1,746 billion, from the [Bank of Canada]
+(<https://www.bankofcanada.ca/rates/banking-and-financial-statistics/selected-monetary-aggregates-and-their-components-formerly-e1/>)'s
+series as republished by CEIC; 0.33 is broad money, 1880 to 1913, from
+the [Jorda-Schularick-Taylor database]
+(<https://www.macrohistory.net/database/>).  The range for the yield
+is our judgement.
+
+[5] Canada Mortgage and Housing Corporation, [Residential Mortgage
 Industry Report]
 (<https://www.cmhc-schl.gc.ca/professionals/housing-markets-data-and-research/housing-research/research-reports/housing-finance/residential-mortgage-industry-report>),
 December 2025.  The comparison with a year's output is ours.
 
-[2] Yields and prices are FRED series [LTCYUKA]
+[6] Bom and Ligthart, [What Have We Learned from Three Decades of
+Research on the Productivity of Public Capital?]
+(<https://ideas.repec.org/a/bla/jecsur/v28y2014i5p889-916.html>) 1%
+more public works go with 0.106% more output.
+
+[7] Yields and prices are FRED series [LTCYUKA]
 (<https://fred.stlouisfed.org/series/LTCYUKA>) and [CPIUKA]
 (<https://fred.stlouisfed.org/series/CPIUKA>), from the Bank of
 England's Millennium of Macroeconomic Data.  The returns are our own
 sums, with coupons reinvested.  Parliament also cut the coupon, from
 3% to 2.75% in 1889 and 2.5% in 1903, which the chart includes.
 
-[3] Dimson, Marsh and Staunton, Global Investment Returns Yearbook
+[8] Dimson, Marsh and Staunton, Global Investment Returns Yearbook
 2025, as [reported by Cambridge Judge Business School]
 (<https://www.jbs.cam.ac.uk/2025/report-stocks-have-far-outperformed-over-the-past-125-years/>):
 5.2% for shares, 1.7% for bonds.

@@ -21,7 +21,7 @@ from alberta_buck.sim import growth_economy as ge
 RANGES                          = dict(
     cash_months=(1.5, 7.5),                     # wide enough to cover every value of money below
     firm_days=(20., 60.),
-    borrowers=(.35, .75),                       # homes with a loan to replace. 71% of owner households have one, and not all will switch
+    borrowers=(.35, .75),                       # homes with a loan to replace. 60% of owner households have one, and not all will switch
     firms_borrow=(.5, 1.),                      # the same for firms, which owe about 38% of what they own
     most_owed=(.7, .9),                         # largest loan over value. 0.8 fits Canadian mortgages: 26% of all home value is
                                                 # owed, and about 70% of mortgages are at or below 65%
@@ -35,6 +35,7 @@ RANGES                          = dict(
     saving_response=(0., .1),
     launch_response=(0., .4),
     land_response=(0., 1.),
+    outside=(0., 2.),
     repaying=(0., 1.),
     insurance=(.0025, .0075),                   # a year. Mortgage and residual-value insurance cost about 0.1 to 0.6%
     technology=(0., .02),
@@ -58,7 +59,7 @@ def draw(rng):
 
 def rest(setting):
     try:
-        stats                   = ge.neutral.__wrapped__(replace(ge.CANADA, **setting)).stats
+        stats                   = ge.neutral.__wrapped__(replace(ge.NEUTRAL, **setting)).stats
     except AssertionError:
         return None
     return {key: float(stats[key]) for key in KEEP}
@@ -93,7 +94,7 @@ def main():
     parser.add_argument("--draws", type=int, default=600)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--workers", type=int)
-    parser.add_argument("--json")
+    parser.add_argument("--json", help="where to keep what each economy settled at. plausible.json is the default 600")
     args                        = parser.parse_args()
     rng                         = np.random.default_rng(args.seed)
     settings                    = [draw(rng) for _ in range(args.draws)]
@@ -102,7 +103,7 @@ def main():
     report(rows)
     if args.json:
         with open(args.json, "w") as f:
-            json.dump(rows, f)
+            json.dump([{key: round(v, 4) for key, v in r.items()} for _, r in rows if r], f, separators=(",", ":"))
 
 
 if __name__ == "__main__":

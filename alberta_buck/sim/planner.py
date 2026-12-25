@@ -15,7 +15,6 @@ model. Read a plan as a direction, not a prescription.
 from __future__ import annotations
 
 import argparse
-import copy
 import functools
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
@@ -30,7 +29,7 @@ SIGMA                           = 1.25          # above 1, people take some of t
 AT_WORK                         = .32           # share of waking hours: 36 of 112 a week
 HOME_USE                        = .06           # what a year in a home is worth, as a share of what it cost to build
 UNSTEADY                        = 5.            # cost of the square of BVIB's distance from 1
-BASE                            = ge.CANADA
+BASE                            = ge.NEUTRAL
 # Two values each, now and later, then the settings that hold throughout.
 KNOBS                           = (("launch", 0., .10), ("hours", .8, 1.15), ("saving", .05, .35))
 STEADY                          = (("public", 0., 1.), ("business", 0., 1.), ("launch_timing", 0., 3.), ("repaying", 0., 1.))
@@ -40,16 +39,6 @@ STARTS                          = {
     "retiring": dict(ge.MIXES["retiring"]),
     "a quarter of payments in BUCKs": dict(reach=.25),
 }
-
-
-def follow(start, schedule, years):
-    """Monthly statistics while `schedule(month)` names the settings in force."""
-    w                           = copy.deepcopy(ge.neutral(start))
-    rows                        = []
-    for month in range(12 * years):
-        w.e                     = schedule(month)
-        rows.append(w.step())
-    return {key: np.array([r[key] for r in rows]) for key in rows[0]}
 
 
 def schedule(start, plan):
@@ -74,7 +63,7 @@ def schedule(start, plan):
 def free_time():
     """The weight on free time at which neutral would keep today's hours."""
     def gain(hours):
-        return _living(follow(BASE, lambda m: replace(BASE, hours=hours), YEARS))
+        return _living(ge.follow(BASE, lambda m: replace(BASE, hours=hours), YEARS))
     slope                       = (gain(1.01) - gain(.99)) / .02
     rest                        = (_rested(1.01) - _rested(.99)) / .02 * _weights().sum()
     return -slope / rest
@@ -102,7 +91,7 @@ def _living(r):
 def score(start, plan, owing=0.):
     """Returns the plan's score and its monthly statistics. `owing` costs what people owe, in years of consumption."""
     at                          = schedule(start, plan) if plan is not None else lambda month: start
-    r                           = follow(start, at, YEARS)
+    r                           = ge.follow(start, at, YEARS)
     hours                       = np.array([at(12 * y + 6).hours for y in range(YEARS)])
     yearly                      = lambda x: x.reshape(YEARS, 12).mean(1)        # noqa: E731
     cost                        = UNSTEADY * yearly((r["bvib"] - 1) ** 2) + owing * yearly(r["owed"] / r["consumption"])
