@@ -30,16 +30,17 @@ SIGMA                           = 1.25          # above 1, people take some of t
 AT_WORK                         = .32           # share of waking hours: 36 of 112 a week
 HOME_USE                        = .06           # what a year in a home is worth, as a share of what it cost to build
 UNSTEADY                        = 5.            # cost of the square of BVIB's distance from 1
-BASE                            = replace(ge.NEUTRAL, owner_return=.28)
+# Owners borrow what they need. Money, home values and loans are near Canada's.
+BASE                            = replace(ge.NEUTRAL, owner_return=.28, cash_months=5., land=1.6, borrowers=.71, firms_borrow=.95,
+                                          middle_use=1., mature_use=1., repay_rate=.075)
 # Two values each, now and later, then the settings that hold throughout.
 KNOBS                           = (("launch", 0., .10), ("hours", .8, 1.15), ("saving", .05, .35))
-STEADY                          = (("public", 0., 1.), ("business", 0., 1.), ("launch_timing", 0., 3.))
+STEADY                          = (("public", 0., 1.), ("business", 0., 1.), ("launch_timing", 0., 3.), ("repaying", 0., 1.))
 STARTS                          = {
-    "neutral": {},
-    "holds as much money as Canada": dict(cash_months=6.4),
-    "borrows to consume": dict(cash_months=6.4, launch=.04, creates=0.),
-    "retiring": dict(ge.MIXES["retiring"], cash_months=6.4),
-    "a quarter of payments in BUCKs": dict(cash_months=6.4, reach=.25),
+    "like Canada": {},
+    "borrows to consume": dict(launch=.04, creates=0.),
+    "retiring": dict(ge.MIXES["retiring"]),
+    "a quarter of payments in BUCKs": dict(reach=.25),
 }
 
 
@@ -122,7 +123,7 @@ def bounds():
     return np.array([b for name, *b in KNOBS for _ in range(2)] + [b for name, *b in STEADY])
 
 
-def search(pool, start, owing=0., rounds=30, tries=48, seed=1):
+def search(pool, start, owing=0., rounds=24, tries=48, seed=1):
     """Differential evolution: keep a crowd of plans, and replace any that a mixture of others beats."""
     rng, (low, high)            = np.random.default_rng(seed), bounds().T
     plans                       = low + (high - low) * rng.random((tries, len(low)))

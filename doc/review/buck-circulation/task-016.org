@@ -138,7 +138,7 @@ the share insured. 71% of owner households have a mortgage (2021 census).
   homeowners have a credit line.
 - UK and residual-value figures come from search extracts.
 
-One lever at a time, 5 months' money, 71% with loans, all but the retired issue
+Before the corrections below. One lever at a time, 5 months' money, 71% with loans, all but the retired issue
 what they need. After 30 years, against no change:
 
 | Lever | K | Output | Consumption |
@@ -154,7 +154,26 @@ what they need. After 30 years, against no change:
 | Home prices outrun the basket by 2% a year | 0.45 | -3% | -1% |
 | Retiring economy | 0.51 | -10% | -4% |
 
-- [ ] Draw 1,000 economies again with owners choosing.
+*** Then match Canadian homes and loans
+| Checked against | Data | Assumed | |
+|---|---|---|---|
+| Mortgages over all home values | 26% (owners' equity 73.7%, mid-2025) | 28% | Fits |
+| Mortgage money at or below 65% of value | About 70% of mortgages (Bank of Canada, 2024) | 66% | Fits |
+| Homes and land, in years of output | 2.60 ($8,451B, end of 2025) | 1.84 | *Too low.* =land= 1.6 |
+| Firms' debt over debt and equity | 37% to 39% | 28% | *Too low.* =firms_borrow= 0.95 |
+
+Both corrections lower K. Where the corrected economy rests:
+
+| Money held, of a year's output | Left alone | Firms repay at wear | And save 15%, public works 2% |
+|---|---|---|---|
+| 0.34 | 0.43 | 0.49 | 0.50 |
+| 0.44 | 0.48 | 0.54 | 0.57 |
+| 0.54 | 0.52 | 0.58 | 0.61 |
+
+- So K near 0.5 now comes from measurements instead of a choice.
+- If only half of those with loans switch, K rests at 0.58 instead of 0.48.
+- Firms' assets still earn 14 to 15%, against about 8.5% measured. Unexplained.
+- [ ] 1,000 random economies, and plans, on the corrected data.
 - Idle people (=idle=): projects that employ them cost others almost nothing. K
   does not change. How many are idle is a guess, so it is off.
 - Money wanted falls when it costs more, with an elasticity of 0.3 to 0.6 across
@@ -163,9 +182,11 @@ what they need. After 30 years, against no change:
 
 ** Planner
 [[file:../../../alberta_buck/sim/planner.py][planner.py]] searches for the plan that gives the most consumption, use of a home
-and free time over 60 years, from five starting economies. The first version
-gave homes no value, so it would never build one. Those results are discarded.
+and free time over 60 years, from four starting economies. Results so far came
+from an economy that gave homes no use, or owners no reason to borrow less than
+they are allowed. They are discarded.
 
+These scores also come from the older economy, with a fifth insured.
 One change at a time, with money at 6.4 months. Score is in thousandths; 10 is
 about 1% more to consume for good. After 30 years, against no change:
 
@@ -182,7 +203,7 @@ about 1% more to consume for good. After 30 years, against no change:
   finds. Half as useful, and they cost more than they give.
 - More homes than people want to pay for score badly even with their use counted.
   That compares with neutral, which already builds homes.
-- [ ] Plans from the corrected planner.
+- [ ] Plans from the corrected economy.
 
 ** Sandbox
 - [X] Citizens buy their BUCK cushion with saved dollars. =--operating-cushion-from-savings=,

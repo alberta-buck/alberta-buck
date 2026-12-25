@@ -3,8 +3,8 @@
     python -m alberta_buck.sim.plausible [--draws 600] [--json PATH]
 
 Draws every uncertain setting of growth_economy.py from a range, lets each
-economy settle, and keeps those whose money held, investment and firms' returns
-are near what we can measure. Owners insure once K covers the loan they need. K is not used to choose them. The ranges are
+economy settle, and keeps those whose money held, investment, home values and
+firms' returns are near what we can measure. Owners insure once K covers the loan they need. K is not used to choose them. The ranges are
 judgements where the comment gives no source.
 """
 from __future__ import annotations
@@ -21,10 +21,13 @@ from alberta_buck.sim import growth_economy as ge
 RANGES                          = dict(
     cash_months=(1.5, 7.5),                     # wide enough to cover every value of money below
     firm_days=(20., 60.),
-    borrowers=(.5, 1.),                         # share of assets with a loan. 71% of owner households have a mortgage
-    most_owed=(.6, .95),                        # the largest loans against an asset's value
-    mature_use=(.3, 1.),
-    middle_use=(.2, 1.),
+    borrowers=(.35, .75),                       # homes with a loan to replace. 71% of owner households have one, and not all will switch
+    firms_borrow=(.5, 1.),                      # the same for firms, which owe about 38% of what they own
+    most_owed=(.7, .9),                         # largest loan over value. 0.8 fits Canadian mortgages: 26% of all home value is
+                                                # owed, and about 70% of mortgages are at or below 65%
+    land=(1.2, 1.9),
+    mature_use=(.7, 1.),                        # below 1, some need no loan at that age
+    middle_use=(.5, 1.),
     saving=(.05, .25),
     owner_return=(.15, .40),                    # 0.28 is about 15% on a whole project
     repaying=(0., 1.),
@@ -37,6 +40,7 @@ RANGES                          = dict(
 MEASURED                        = dict(
     issued=(.33, .54),                          # Canada: broad money 1880-1913, M1+ in 2025
     invested=(.187, .229),                      # Canada 2025, without and with governments'
+    homes=(2.3, 2.9),                           # homes and land: $8,451B over $3,247B, Canada 2025
     profit=(.06, .11),                          # US firms before tax, 8.5% (Poterba 1999); 6 to 9% (Farhi & Gourio 2018)
 )
 KEEP                            = ("k", "bvib", "issued", "invested", "profit", "insured", "consumption", "capital", "homes")
@@ -46,7 +50,7 @@ GUESS                           = dict(pledged=(.10, .70))      # with --guess, 
 
 
 def draw(rng, guess=False):
-    spans                       = {k: v for k, v in RANGES.items() if k not in ("borrowers", "most_owed")} | GUESS if guess else RANGES
+    spans                       = {k: v for k, v in RANGES.items() if k not in ("borrowers", "firms_borrow", "most_owed")} | GUESS if guess else RANGES
     setting                     = {name: float(rng.uniform(*span)) for name, span in spans.items()}
     return {**setting, "business": (1 - setting["public"]) / 2, "repay_rate": .075}
 
@@ -66,7 +70,7 @@ def fits(stats, measured=None):
 def report(rows):
     settled                     = [(s, r) for s, r in rows if r and abs(r["bvib"] - 1) < .02]
     print(f"{len(rows)} drawn, {len(settled)} settle with BVIB within 2% of 1")
-    subsets                     = [("all of them", {})] + [(f"match {key}", {key: MEASURED[key]}) for key in MEASURED] + [("match all three", MEASURED)]
+    subsets                     = [("all of them", {})] + [(f"match {key}", {key: MEASURED[key]}) for key in MEASURED] + [("match all four", MEASURED)]
     for name, measured in subsets:
         k                       = np.array([r["k"] for _, r in settled if fits(r, measured or {"k": (0, 1)})])
         if len(k):
