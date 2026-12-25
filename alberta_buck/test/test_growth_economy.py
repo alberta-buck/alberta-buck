@@ -80,3 +80,18 @@ def test_projects_hold_money_and_leave_wealth():
     assert end(built, "wealth") > end(base, "wealth")
     assert end(run(30, launch=.04, creates=0.), "wealth") < end(base, "wealth")     # consumed, and paid for with firms' shares
     assert end(run(30, launch=.04, dealers=1.)) < end(built) - .1           # owners who hold bonds use up room
+
+
+def test_owners_who_borrow_what_they_need_steady_k():
+    start = replace(NEUTRAL, owner_return=.28, cash_months=5., borrowers=.71)
+    settled = neutral(start)
+    assert .5 < settled.stats["k"] < .65 and settled.stats["bvib"] == pytest.approx(1, abs=.01)
+    assert settled.pledged < .71                                    # K does not cover every loan
+    fixed = replace(start, borrowers=0., pledged=settled.pledged)
+    rise = lambda s: end(run(30, s, cash_months=10.)) - end(run(30, s))     # noqa: E731
+    assert 0 < rise(start) < rise(replace(fixed, pledged=.193))     # more owners come in as K rises
+
+
+def test_projects_put_idle_people_to_work():
+    busy, idle = (run(10, launch=.04, public=1., business=0., idle=i) for i in (0., .04))
+    assert end(idle, "consumption") > end(busy, "consumption") * 1.01

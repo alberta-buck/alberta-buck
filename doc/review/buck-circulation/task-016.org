@@ -71,7 +71,7 @@ setting, then the test. Do not tune to 0.6.
 | Candidate | Evidence | Effect on K | Verdict |
 |---|---|---|---|
 | People hold more money | See below | 0.50 to 0.67 at 54% of output | Large. Size uncertain |
-| Owners choose whether to insure | None yet on how eager they are | 0.35 to 0.67 | Large, and pulls down |
+| Owners insure to replace a loan | 71% of owner households have a mortgage | Rests at 0.42 to 0.66 by itself | Large. Replaces a guess |
 | Insurance costs more | None yet | +0.04 at 1% a year, not 0.25% | Moderate |
 | Firms repay at the rate of wear | Perry's rule | +0.04 | Moderate |
 | Projects funded by bonds | StatCan | -0.05 to +0.02 at rest | Small. Best for output and steadiness |
@@ -108,17 +108,58 @@ assets earn (about 8.5% before tax, US 1959-1996). A fifth of assets insured.
 | 6.4 months | 10% | 0.67 | 0.52 | 23% | 11.0% |
 | 6.4 months | 15% | 0.74 | 0.50 | 25% | 8.7% |
 
-- The paper's neutral holds too little money and its firms earn too much. The
-  rows that fit better rest at K 0.65 to 0.74.
-- Saving raises K because firms buy assets with their owners' money instead of
-  issuing. Past 20%, assets that no longer pay push K down again.
-- What is still a guess: the share insured. 27% of homeowners have a
-  home-equity line and use about 23% of it, which suits a fifth. But 71% of
-  owner households have a mortgage they might replace. At 40% insured, K loses
-  about 0.13.
+- The paper's neutral holds too little money and its firms earn too much.
+- Saving raises K here because firms buy assets with their owners' money instead
+  of issuing. Past 20%, assets that no longer pay push K down again.
+- These rows rest on a fifth insured, which was a guess. Drawing the share from
+  10% to 70% instead ([[file:../../../alberta_buck/sim/plausible.py][plausible.py]], 500 economies), 43 match all three
+  measurements. Their median K is 0.39, and 16% rest above 0.6. The share
+  insured explains most of it (rank correlation -0.83).
+
+*** The missing actor: owners borrow what they need, not what they are allowed
+Nobody insures to be allowed to owe more. They do it to replace a loan. So an
+owner switches once K covers the whole loan, and issues that much.
+=borrowers=: share of assets with a loan. =most_owed=: the largest loan, as a
+share of the asset, with loans spread evenly below it (0.8). Nobody now chooses
+the share insured. 71% of owner households have a mortgage (2021 census).
+
+| Money wanted | 50% have loans | 71% | 71%, retired apart, all issue what they need | Everyone |
+|---|---|---|---|---|
+| 2 months | 0.53 | 0.48 | 0.42 | 0.42 |
+| 3.75 months | 0.59 | 0.55 | 0.50 | 0.50 |
+| 5 months | 0.63 | 0.59 | 0.54 | 0.54 |
+| 6.4 months | 0.66 | 0.62 | 0.57 | 0.57 |
+
+- It steadies K. A higher K covers more loans, more owners insure, K falls back.
+- So K tends to rest near the share of an asset that people need to borrow.
+- Cost is not the brake. Mortgage insurance is 0.6% once at low loan to value,
+  and residual-value cover about 0.5% a year. Take-up of cheap loans is low where
+  measured: 20% for a UK government loan against the home, 27% of Canadian
+  homeowners have a credit line.
+- UK and residual-value figures come from search extracts.
+
+One lever at a time, 5 months' money, 71% with loans, all but the retired issue
+what they need. After 30 years, against no change:
+
+| Lever | K | Output | Consumption |
+|---|---|---|---|
+| No change | 0.54 | | |
+| Workers save 15% | 0.54 | +2% | +1% |
+| Firms repay at wear | 0.59 | +2% | +1% |
+| Public works, 2% of output a year | 0.53 | +4% | +2% |
+| *All three* | *0.65* | *+12%* | *+5%* |
+| Bonds that pay for consumption, 4% | 0.52 | -2% | -1% |
+| Ten months' money, not five | 0.64 | +5% | +2% |
+| Half of payments in BUCKs | 0.40 | -5% | -3% |
+| Home prices outrun the basket by 2% a year | 0.45 | -3% | -1% |
+| Retiring economy | 0.51 | -10% | -4% |
+
+- [ ] Draw 1,000 economies again with owners choosing.
+- Idle people (=idle=): projects that employ them cost others almost nothing. K
+  does not change. How many are idle is a guess, so it is off.
 - Money wanted falls when it costs more, with an elasticity of 0.3 to 0.6 across
   38 countries (Benati, Lucas, Nicolini & Weber). Not modelled yet.
-- Still to try: idle workers that projects could employ; land; young and old firms.
+- Still to try: land; young and old firms.
 
 ** Planner
 [[file:../../../alberta_buck/sim/planner.py][planner.py]] searches for the plan that gives the most consumption, use of a home

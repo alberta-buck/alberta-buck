@@ -68,6 +68,9 @@ class Economy:
     reluctance: float           = 0.            # above 0, owners insure when it pays: the yearly gain, as a share of an asset, that wins them all
     insurance: float            = PREMIUM       # yearly cost, as a share of the asset
     borrowing: float            = .03           # yearly cost, after inflation, of the loans that BUCKs replace
+    borrowers: float            = 0.            # above 0, the share of assets with a loan against them. Owners insure once K covers
+                                                # their whole loan, and issue that much. Loans run evenly from nothing to `most_owed`
+    most_owed: float            = .8            # of an asset's value
     young_use: float            = 1.
     middle_use: float           = .5
     retired_use: float          = 0.            # above 0, retired owners draw on their homes to live
@@ -98,6 +101,7 @@ class Economy:
     repay_rate: float           = .2            # principal a firm that repays retires a year
     pension: float              = .35           # of the average wage, paid by workers
     hours: float                = 1.            # worked, against today's
+    idle: float                 = 0.            # share of output that people without work could add, if projects employ them
     # Projects: BUCK bonds raise the whole cost at launch, the money is spent as work is done, and
     # the finished homes and businesses are sold to citizens. Yields are net of default insurance.
     launch: float               = 0.            # new projects a year, as a share of output
@@ -221,6 +225,11 @@ class World:
     def _issue(self, k):
         e                       = self.e
         vh, vf                  = self.insured()
+        if e.borrowers:
+            # Assets that BUCKs bought are issued against in full, and the rest only for the loans they replace.
+            (ah, af), p         = self.value(), self.pledged
+            spare               = 1 - min(.5, e.most_owed / (2 * max(1e-9, UTILIZATION * k)))
+            vh, vf              = vh - spare * p * np.maximum(0, ah - self.price * self.bh), vf - spare * p * np.maximum(0, af - self.bf)
         uh                      = np.where(YOUNG, e.young_use, np.where(MIDDLE, e.middle_use, e.retired_use))
         uf                      = np.where(GROWING, e.growing_use, np.where(MATURE, e.mature_use * (1 - e.repaying), 0.))
         limit                   = UTILIZATION * k
@@ -267,9 +276,16 @@ class World:
         workers                 = self.n * ~RETIRED
         # Owners take up to five years to act on what insuring their assets pays.
         gain                    = UTILIZATION * self.k * (e.borrowing + RELIEF) - e.insurance
-        self.pledged            = e.pledged if not e.reluctance else self.pledged + (min(1., max(0., gain / e.reluctance)) - self.pledged) / 60
+        if e.borrowers:
+            covered             = e.borrowers * min(1., UTILIZATION * self.k / e.most_owed)
+            self.pledged       += (covered - self.pledged) / 60
+        else:
+            self.pledged        = e.pledged if not e.reluctance else self.pledged + (min(1., max(0., gain / e.reluctance)) - self.pledged) / 60
         self.output             = y = dt * self.scale * self.tfp * self._public_lift() * (e.hours * workers.sum()) ** (1 - e.capital_share) \
             * self.kf.sum() ** e.capital_share
+        # Projects first employ people who have no work, who then add what they make.
+        hired                   = min(e.idle * y, sum(cost / months for cost, _, months in self.under_way))
+        self.output             = y = y + hired
         people                  = self.n.sum()
         self.first              = self.first or 12 * y / people
 
