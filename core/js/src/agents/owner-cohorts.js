@@ -224,7 +224,8 @@ export class OwnerCohorts {
       c.book.lent_usdc += cost;
       c.book.sales_buck += sold;
     }
-    if (this.lender && !c.legacy) await this.build(world, c, days, fair);
+    // With a savings market, projects and renovation do the building.
+    if (this.lender && !c.legacy && !this.operating.market) await this.build(world, c, days, fair);
   }
 
   /** Borrow to have a local firm build. The cost becomes accepted collateral. */

@@ -113,3 +113,16 @@ def test_trust_steadies_the_price_and_trend_chasing_does_not():
     none, trust = swing(expecting=0.), swing()
     assert trust < none / 3
     assert swing(anchored=.25) > 5 * none
+
+
+def test_outsiders_who_lend_hide_the_cost_of_consuming():
+    bonds = dict(launch=.04, creates=0.)
+    alone, lent = run(30, CANADA, **bonds), run(30, CANADA, outside=2., **bonds)
+    assert end(lent, "time_price") < end(alone, "time_price")
+    assert end(lent, "consumption") > end(alone, "consumption")
+    assert end(lent, "abroad") < -.3                                        # owed to them, in years of output
+
+
+def test_nobody_saves_at_a_loss_for_long():
+    glut = run(40, CANADA, saving=.35)
+    assert -.015 < end(glut, "time_price") < .01 and end(glut, "homes") < 5

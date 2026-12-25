@@ -25,11 +25,11 @@ builds, how much money people hold, and what land is worth.
 | Price of time | second voltage | The yield | =yield_speed= *new* | =yield-homes-pct= *new* |
 | Return to a set point | spring | People who trust the BUCK buy it cheap | =expecting=, =anchored= *new* | Arbitrageurs only |
 | Feeding on itself | negative resistance | People who follow the last trend | =anchored= below 1 *new* | Missing |
-| Memory | memristor | Trust, built slowly and lost quickly | =trust= *new* | Adoption follows a set date |
+| Memory | memristor | Trust, built slowly and lost quickly | =trust= *new* | =trust-pct= *new* |
 | Noise | noise source | Harvests, moods | =unsteady_output=, =unsteady_money= *new* | Commodity prices only |
 | Supply | battery | Work, methods, new people | Yes | Yes |
 | Controller | feedback | K's controller | Simplified | The contract's own |
-| Ground | earth | The dollar economy outside | *Missing* | Yes |
+| Ground | earth | The economy outside | =outside= *new* | Yes |
 
 =CANADA= in growth_economy.py turns on the price of time, borrowing to replace
 loans and trust. It rests at K 0.46, yield 3.6%, money 0.41 and investment 0.21
@@ -86,6 +86,24 @@ A 5% swing in how much money people want, and how far BVIB moves:
 - Demurrage is a floor under the yield. At -2% people would rather hold BUCKs.
   Close to it, land prices and money held rise steeply.
 
+** The world outside, and why borrowing to consume feels good
+=outside=: savings leave when the yield here is below the 3% paid elsewhere, and
+outsiders lend when it is above. Goods move with them. After 30 years, against
+no change:
+
+| | K | Yield | Output | Consumption | Owned abroad, years of output |
+|---|---|---|---|---|---|
+| Consumption bonds 4%, nobody outside | 0.47 | 6.1% | -3.5% | -1.9% | 0 |
+| Consumption bonds 4%, outsiders lend | 0.48 | 4.6% | -1.1% | *+1.1%* | *-0.62* |
+| Save 17%, nobody outside | 0.48 | 1.0% | +5.5% | +2.5% | 0 |
+| Save 17%, savings can leave | 0.47 | 2.1% | +3.1% | +0.4% | +0.32 |
+| Save 17%, repay, public works, savings can leave | 0.53 | 2.9% | +6.8% | +2.7% | 0 |
+
+- Outside lenders hide the cost of consuming. People consume more for a
+  generation, make less, and owe most of a year's output.
+- Savings stay home when there are projects at home worth paying for.
+- K hardly notices any of this.
+
 ** Simplify: one actor for each part
 Removed from the Python model with every result unchanged: =owner_return=,
 =reluctance=, =borrowing=, =crowding=, and =--guess= in plausible.py. The levers
@@ -132,11 +150,10 @@ Sweep an at day 940 to 1,000 of 1,460. Mean K by year:
   years and then 3% to 6% less, put 2% to 6% of output a year into projects,
   mostly public works, and save about a third of pay. K passes 0.6 by year ten.
   *Do not quote the saving.* It sits at the limit I set, pushes the yield to its
-  -2% floor and inflates land and money. The model lets people save on at a
-  loss, which they would not.
+  -2% floor and inflates land and money. Fixed since: people save less below a yield
+  of 0 and nothing at -2%. Run the planner again.
 - [X] Sandbox: a yield, and firms that borrow only what they need.
-- [ ] Sandbox: adoption that follows trust.
-- [ ] Python: the dollar economy outside.
+- [X] Sandbox: adoption that follows trust. =--operating-trust-pct=.
 - Firms may earn more than Canada's do. Perry: a BUCK economy lets good firms
   expand without asking. Report their return, but do not match it.
 - Not covered by either model: goods whose prices move apart, taxes and

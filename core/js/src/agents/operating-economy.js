@@ -60,12 +60,21 @@ function incomePolicy(sets) {
     startBp: policySetting(sets, "operating_adoption_start_pct", 10, 0, 100, 100),
     endBp: policySetting(sets, "operating_adoption_end_pct", 10, 0, 100, 100),
     adoptionDays: policySetting(sets, "operating_adoption_days", 0, 0, 36_500),
+    trustPct: policySetting(sets, "operating_trust_pct", 0, 0, 500),
     shortDays: policySetting(sets, "operating_short_days", 14, 1, 365),
     midDays: policySetting(sets, "operating_mid_days", 7, 0, 365),
     businessDays: policySetting(sets, "operating_business_days", 27, 1, 365),
     externalBudgetUsd: policySetting(sets, "operating_external_budget_usd", 0, 0, 100_000_000),
     externalDays: policySetting(sets, "operating_external_days", 365, 1, 36_500),
   };
+}
+
+/** BUCK's share of pay after a week, in basis points. It spreads by example, a
+ *  half-share fastest, while the price is within 3% of the basket. Trust is
+ *  lost up to three times faster than that when it is not. */
+export function trustedBp(bp, bvib, yearlyPct) {
+  const share = bp / 10_000, steady = Math.max(-3, 1 - Math.abs(bvib - 1) / .03);
+  return Math.min(10_000, Math.max(200, bp + 10_000 * yearlyPct / 100 * share * (1.02 - share) * steady * 7 / 365));
 }
 
 export function adoptionBp(policy, elapsed) {
@@ -740,7 +749,15 @@ export class OperatingEconomy {
     this.priorFlows = { ...this.flows };
     if (this.conversionRoutes) this.conversionTrades = [];
     const elapsed = day - this.startDay;
-    if (this.incomePolicy) this.adoptionBp = adoptionBp(this.incomePolicy, elapsed);
+    if (this.incomePolicy) {
+      const planned = adoptionBp(this.incomePolicy, elapsed), { trustPct, adoptionDays } = this.incomePolicy;
+      if (!trustPct || elapsed <= adoptionDays) this.adoptionBp = planned;
+      else if (elapsed % 7 === 0 && day !== this.trustedDay) {
+        this.trustedDay = day;
+        this.trusted = trustedBp(this.trusted ?? this.adoptionBp, Number(await world.bvib()) / 1e18, trustPct);
+        this.adoptionBp = Math.round(this.trusted);
+      }
+    }
     await this.admit(world, elapsed);
     if (this.customers) {
       await this.customers.act(world, this.businesses.map((f) => f.wallet),

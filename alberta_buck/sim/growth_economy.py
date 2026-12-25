@@ -109,6 +109,8 @@ class Economy:
     money_elasticity: float     = .45           # money held falls with its cost, 2% demurrage plus the yield. Benati et al. find 0.3 to 0.6
     launch_response: float      = .2            # fewer projects
     land_response: float        = 1.            # 1 if land is worth its future rents, 0 if its price ignores the yield
+    outside: float              = 0.            # savings that leave each year, in % of output, for each 1% the yield is below the
+                                                # usual one, which the outside world pays. Goods leave with them, and come back as income
     # Expectation, memory and chance.
     expecting: float            = 0.            # money people shed for each 1% they expect the BUCK to cheapen in a year, in %. An
                                                 # elasticity of 0.45 at a cost of 5% a year makes 9
@@ -213,6 +215,7 @@ class World:
         self.basket             = e.basket_months * self.spent
         self.income             = .8 / 12 * self.n
         self.closed             = [0., 0.]      # principal of firms that closed, and its monthly settlement
+        self.abroad             = 0.            # what is owned outside, less what outsiders own here
         self.under_way          = []            # projects: [cost, months done, months needed]
         self.mb = self.dd       = 0.            # BUCKs raised for work not yet done, and BUCKs issued to buy bonds
         self.public_owed        = 0.            # bonds that taxes repay
@@ -431,7 +434,9 @@ class World:
                                       + cover * self.cf.sum())
         left                    = np.maximum(1, LAST_AGE + 1 - AGES)
         sold                    = np.where(RETIRED, self.shares * book * dt / left, 0)
+        leaving                 = 0.
         saving                  = e.saving * np.exp(100 * e.saving_response * (self.time_price - USUAL_YIELD)) if e.yield_speed else e.saving
+        saving                 *= min(1., 1 + self.time_price / RELIEF)         # below 0 people save less, and at -2% they keep BUCKs instead
         bought                  = saving * np.maximum(self.income, 0) * young_h + put_in
         offered                 = bought.sum() - sold.sum()
         # Bonds draw on the same savings as shares.
@@ -442,6 +447,8 @@ class World:
         build_f                += np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0)
         if e.yield_speed:
             # Firms take only what pays, and return the rest to their owners.
+            leaving             = e.outside * (USUAL_YIELD - self.time_price) * y
+            offered            -= leaving
             wanted              = (1 - self._lent_share(k)) * np.maximum(0, worthwhile).sum() + np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0).sum() + launched
             self.time_price     = min(.2, max(-RELIEF, self.time_price + e.yield_speed * dt * (wanted - offered) / y))
         else:
@@ -462,11 +469,13 @@ class World:
         build_h                += e.to_homes * new_h * young_h
         stored                  = (e.basket_months * self.spent - self.basket) / 12
         # Savers fund the rest of the bonds, and everyone pays projects' demurrage in their prices.
-        lent                    = launched + dem_b - new_d - new_c
+        exported                = leaving - self.abroad * USUAL_YIELD * dt
+        self.abroad            += leaving
+        lent                    = launched + dem_b - new_d - new_c + exported
         spent                   = income + new_h + sold - bought - build_h - stored - dm_h - dem_h - burn_h - lent * income / income.sum()
         self.mb, self.dd        = self.mb + dm_b, self.dd - relief_d + new_d
 
-        assert abs(spent.sum() + build_h.sum() + paid_f + stored.sum() + done - y) < 1e-6 * y, "goods do not balance"
+        assert abs(spent.sum() + build_h.sum() + paid_f + stored.sum() + done + exported - y) < 1e-6 * y, "goods do not balance"
         self.home               = self.home * (1 - e.home_wear * dt) + build_h
         self.kf                 = self.kf * (1 - e.firm_wear * dt) + build_f
         self.basket            += stored
@@ -505,7 +514,7 @@ class World:
             consumption=12 * float(spent.sum() + (1 - e.creates) * done) / people,         # a person, with what bonds paid for
             wealth=float(self.home.sum() + self.kf.sum() + self.public_built + self.wip) / people,
             owed=float(issued + bonds) / people,
-            time_price=self.time_price, reach=self.reach if e.trust else e.reach,
+            abroad=float(self.abroad / (12 * y)), time_price=self.time_price, reach=self.reach if e.trust else e.reach,
             housing=float(self.home.sum()) / people,
             lost=(lost * 12 + shortfall) / issued, retired_over_limit=share(self.n, payoff_h > k * ih, RETIRED),
             closing_over_limit=share(self.firms, payoff_f > k * if_, CLOSING),
