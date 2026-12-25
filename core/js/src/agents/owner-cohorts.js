@@ -30,6 +30,7 @@ const FIELDS = {
   owner_prepay_x: [2, 0, 100], owner_interest_local_pct: [0, 0, 100],
   owner_accept_discount_bp: [0, 0, 2_000], owner_local_lending: [0, 0, 1],
   owner_newcomer_loan_pct: [0, 0, 300], owner_home_renewal_pct: [100, 0, 100], owner_lender_returns: [0, 0, 1],
+  owner_tempted_pct: [0, 0, 300],
 };
 
 export function ownerCohortSettings(sets) {
@@ -63,6 +64,13 @@ export function retireSpeed(premiumPpm) {
 /** Share of the refinancing still wanted that is issued today, in ppm. */
 export function issueSpeed(premiumPpm, threshold) {
   return premiumPpm <= threshold ? 0n : 33_333n * min(premiumPpm - threshold, 10_000n) / 10_000n;
+}
+
+/** Share of the room no loan needs that owners use while the BUCK is dear, in
+ *  ppm. None below 3%, which pays for trading and insurance, and all at 13%.
+ *  They sell above a basket and buy back when the price returns. */
+export function temptation(premiumPpm) {
+  return min(excess(premiumPpm, 30_000n), 100_000n) * 10n;
 }
 
 export class OwnerCohorts {
@@ -272,7 +280,7 @@ export class OwnerCohorts {
 
   async issue(world, c, market, wanted, refinance) {
     const owner = { address: c.address };
-    const plan = await planDraw(world.netCreditOps, c, min(wanted, market.q.reserve_buck * DEPTH_BP / BP), market.k);
+    const plan = await planDraw(world.netCreditOps, { ...c, enrolled: c.insurable ?? c.enrolled }, min(wanted, market.q.reserve_buck * DEPTH_BP / BP), market.k);
     if (!plan) return false;
     const { amount, quote } = plan;
     if (amount < MIN_LOT) { c.status = "no-room"; return false; }
@@ -316,6 +324,14 @@ export class OwnerCohorts {
     const { premium, q, k } = market;
     const room = c.id === null ? 0n : issueRoom({ enrolled: c.enrolled, k, principal: c.principal });
     const refinance = min(room, c.loan * q.price_den / q.price_num);
+    let offer = refinance;
+    if (this.settings.tempted_pct && c.id !== null) {
+      // Homes without a loan, as a share of those with one, can be insured too.
+      const all = min(c.face, c.enrolled * BigInt(100 + this.settings.tempted_pct) / 100n);
+      const spare = excess(issueRoom({ enrolled: all, k, principal: c.principal }), refinance);
+      offer += spare * temptation(premium) / PPM;
+      c.insurable = offer > refinance ? all : c.enrolled;
+    }
     const speed = issueSpeed(premium, c.threshold);
     if (speed && c.closing) {
       // Buyers who would refinance at once assume the seller's BUCK loan.
@@ -343,9 +359,9 @@ export class OwnerCohorts {
         }
       }
     }
-    c.status = !speed ? "price" : refinance < MIN_LOT ? "no-room" : "waiting";
-    const wanted = max(refinance * speed / PPM, min(refinance, MIN_LOT));
-    return speed && refinance >= MIN_LOT ? this.issue(world, c, market, wanted, refinance) : false;
+    c.status = !speed ? "price" : offer < MIN_LOT ? "no-room" : "waiting";
+    const wanted = max(offer * speed / PPM, min(offer, MIN_LOT));
+    return speed && offer >= MIN_LOT ? this.issue(world, c, market, wanted, offer) : false;
   }
 
   async act(world, day) {

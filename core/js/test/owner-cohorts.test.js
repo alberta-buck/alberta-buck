@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { coverageFor, issueRoom, issueSpeed, ownerCohortSettings, retireSpeed, thresholds } from "../src/agents/owner-cohorts.js";
+import { coverageFor, issueRoom, issueSpeed, ownerCohortSettings, retireSpeed, temptation, thresholds } from "../src/agents/owner-cohorts.js";
 import { OperatingUsdcFlows } from "../src/agents/operating-usdc.js";
 import { nextAnchor } from "../src/agents/k-anchor.js";
 import { sleeveCredit } from "../src/agents/sleeve-parity.js";
@@ -16,6 +16,13 @@ test("owner and exit settings are off by default and reject invalid terms", () =
   assert.throws(() => ownerCohortSettings({ "scenario.owner_cohorts": 9 }), /owner_cohorts/);
   assert.throws(() => ownerCohortSettings({ "scenario.owner_cohorts": 1, "scenario.owner_service_pct": 5 }), /cover the loan interest/);
   assert.throws(() => bootstrapExitSettings({ "scenario.bootstrap_exit_days": 1.5 }), /bootstrap_exit_days/);
+});
+
+test("owners issue beyond their loans only while the BUCK is dear", () => {
+  assert.equal(temptation(-50_000n), 0n);
+  assert.equal(temptation(30_000n), 0n);
+  assert.equal(temptation(80_000n), 500_000n);
+  assert.equal(temptation(5_000_000n), 1_000_000n);
 });
 
 test("cheap BUCK speeds retirement and dear BUCK stops it", () => {

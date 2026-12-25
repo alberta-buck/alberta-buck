@@ -162,7 +162,12 @@ K at rest:
 - How far BUCKs have spread does not matter. The ratio does.
 - *Corrected above.* On the way there, owners joining in step keep K near 0.7. All
   at once costs about 15 years, not decades. Half the pace runs short of BUCKs.
-- [ ] Sweep aq: the same in the sandbox, with 10M to 80M of owners' loans.
+- [X] Sweep aq: the same in the sandbox, with nobody waiting. Mean K in year 3 is 0.85, 0.87, 0.53 and
+  0.26 with 10M, 20M, 40M and 80M of owners' loans. The two smallest swing between 0.3 and 0.9 as
+  owners come and go. At 80M with 40% of payments it is 0.62.
+- [X] Sweep ap: without single households the neutral run keeps within 0.03 of
+  the full one for three years, then rests higher, 0.61 against 0.55 in year four. They carry
+  loans too, so they are not pure duplicates.
 
 ** Sandbox: projects do not cure the bust
 Sweep an, twelve runs of four years, all exit 0. Mean K by year:
@@ -201,8 +206,13 @@ reaches 0.9 within a year. Then BVIB falls all the way to *0.02*: a BUCK at 45 t
   BVIB by 3% or 4%.
 - =--operating-expecting 9= adds them: reserves shrink 9% for each 1% the BUCK is
   dear, and grow when it is cheap. Off by default.
-- Owners without a loan would also issue BUCKs that sell for far more than a
-  basket. Neither model has them yet.
+- Owners would also issue BUCKs that sell for far more than a basket, loan or no
+  loan. =--owner-tempted-pct 67= lets them, from 3% dear, against homes with and
+  without a mortgage. They keep the dollars and buy back when the price returns.
+  Off by default. Sandbox only.
+- [ ] Sweep as: owners who sell dear, with and without people who wait, five runs.
+- The paper's model shows the same danger once nobody waits: owners at half the pace of
+  payments take BVIB to 0.64, against 0.96 when people expect one basket.
 - I stopped the three 60% runs once the cause was clear.
 - [ ] Sweep ar: the same cases with people who wait, nine runs of four years.
 

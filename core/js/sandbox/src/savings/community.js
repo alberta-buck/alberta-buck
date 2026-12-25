@@ -106,6 +106,7 @@ export const carriedSettings = {
   "scenario.owner_interest_local_pct": "owners",
   "scenario.owner_local_lending": "owners",
   "scenario.owner_lender_returns": "owners",
+  "scenario.owner_tempted_pct": "owners",
   "scenario.bootstrap_deposit_surplus": "lentExit",
 };
 
