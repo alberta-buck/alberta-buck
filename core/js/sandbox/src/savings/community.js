@@ -90,6 +90,7 @@ export const carriedSettings = {
   "scenario.operating_outside_trade": "flows",
   "scenario.operating_cushion_from_savings": "flows",
   "scenario.operating_usual_pay_days": "flows",
+  "scenario.operating_yield_homes_pct": "flows",
   "scenario.operating_project_pct": "flows",
   "scenario.operating_project_timing_pct": "flows",
   "scenario.operating_project_weeks": "flows",

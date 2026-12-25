@@ -67,9 +67,7 @@ class Economy:
     closing_renewal: float      = .2
     # Appetite to issue: the share of the limit each stage uses. Closing firms never redraw.
     pledged: float              = .193          # share of assets insured for BUCKs, besides what BUCKs bought. Sets K 0.5
-    reluctance: float           = 0.            # above 0, owners insure when it pays: the yearly gain, as a share of an asset, that wins them all
     insurance: float            = PREMIUM       # yearly cost, as a share of the asset
-    borrowing: float            = .03           # yearly cost, after inflation, of the loans that BUCKs replace
     borrowers: float            = 0.            # above 0, the share of assets with a loan against them. Owners insure once K covers
                                                 # their whole loan, and issue that much. Loans run evenly from nothing to `most_owed`
     firms_borrow: float         = 0.            # the same share for firms, if not `borrowers`
@@ -100,7 +98,6 @@ class Economy:
     home_price_drift: float     = 0.            # homes and land against the basket, a year
     failure: float              = .03           # firms that fail in a year
     recovery: float             = .5            # value recovered from a failed firm's assets
-    owner_return: float         = 0.            # what firms' owners need on their own money. Above 0, firms buy what earns it
     repay_rate: float           = .2            # principal a firm that repays retires a year
     pension: float              = .35           # of the average wage, paid by workers
     # The price of time: a yearly yield, after inflation and default insurance, that rises while
@@ -130,7 +127,6 @@ class Economy:
     business: float             = .4            # share that builds businesses. The rest builds homes
     creates: float              = 1.            # share of the money that builds anything. The rest is consumed, and taxes repay it
     maturity: float             = 10.
-    crowding: float             = .5            # share of the money that would otherwise have bought firms' shares
     dealers: float              = 0.            # share of bonds held by owners who issue BUCKs to buy them. Savers hold the rest
 
 
@@ -153,7 +149,7 @@ class Lever:
 NEUTRAL                         = Economy()
 # Every element on. Money, homes, loans, investment and the yield are near Canada's in 2025.
 CANADA                          = replace(NEUTRAL, cash_months=5., saving=.13, land=1.6, borrowers=.71, firms_borrow=.95, middle_use=1., mature_use=1.,
-                                          owner_return=.28, repay_rate=.075, yield_speed=1., expecting=9.)
+                                          repay_rate=.075, yield_speed=1., expecting=9.)
 LEVERS                          = {lever.field: lever for lever in (
     Lever("cash_months", "BUCKs kept as cash", (.5, 1., 2., 4., 8.), "months"),
     Lever("pledged", "Assets insured for BUCKs", (.1, .15, .193, .3, .4), percent=True),
@@ -279,17 +275,13 @@ class World:
 
     def _worthwhile(self, k):
         """Assets firms add this month because they pay at this K, or let go because they
-        do not. New BUCKs fund the share K allows, and owners need `owner_return` on the rest."""
+        do not. Only with a price of time."""
         e                       = self.e
-        if not e.owner_return:
+        if not e.yield_speed:
             return np.zeros(FIRM_LIFE)
-        issued                  = min(1., UTILIZATION * k)
-        cost                    = e.firm_wear + (1 - issued) * e.owner_return + issued * e.insurance
-        if e.yield_speed:
-            # A project must earn the yield and its risk. BUCKs save the yield on what they fund, and earn relief.
-            needs               = USUAL_YIELD + e.pass_through * (self.time_price - USUAL_YIELD)
-            issued              = self._lent_share(k)
-            cost                = e.firm_wear + max(.02, needs + e.risk_premium - issued * (needs + RELIEF - e.insurance))
+        # A project must earn the yield and its risk. BUCKs save the yield on what they fund, and earn relief.
+        needs                   = USUAL_YIELD + e.pass_through * (self.time_price - USUAL_YIELD)
+        cost                    = e.firm_wear + max(.02, needs + e.risk_premium - self._lent_share(k) * (needs + RELIEF - e.insurance))
         earns                   = e.capital_share * 12 * self.output / self.kf.sum()
         gap                     = (earns / cost) ** (1 / (1 - e.capital_share)) - 1
         return np.where(CLOSING, 0, self.kf) * max(gap / BUILD_YEARS, -e.firm_renewal * e.firm_wear) / 12
@@ -337,15 +329,13 @@ class World:
     def step(self):
         e, dt                   = self.e, 1 / 12
         workers                 = self.n * ~RETIRED
-        # Owners take up to five years to act on what insuring their assets pays.
-        gain                    = UTILIZATION * self.k * (e.borrowing + RELIEF) - e.insurance
+        # Owners take about five years to act when K covers more or fewer of their loans.
         if e.borrowers:
             covered             = min(1., UTILIZATION * self.k / e.most_owed)
             self.pledged       += (e.borrowers * covered - self.pledged) / 60
             self.firms_pledged += ((e.firms_borrow or e.borrowers) * covered - self.firms_pledged) / 60
         else:
-            self.pledged        = e.pledged if not e.reluctance else self.pledged + (min(1., max(0., gain / e.reluctance)) - self.pledged) / 60
-            self.firms_pledged  = self.pledged
+            self.pledged        = self.firms_pledged = e.pledged
         self._remember(dt)
         self.output             = y = dt * self.scale * np.exp(self.luck[0]) * self.tfp * self._public_lift() * (e.hours * workers.sum()) ** (1 - e.capital_share) \
             * self.kf.sum() ** e.capital_share
@@ -444,8 +434,8 @@ class World:
         saving                  = e.saving * np.exp(100 * e.saving_response * (self.time_price - USUAL_YIELD)) if e.yield_speed else e.saving
         bought                  = saving * np.maximum(self.income, 0) * young_h + put_in
         offered                 = bought.sum() - sold.sum()
-        # With a price of time, bonds draw on the same savings as shares, and the price decides who gets them.
-        crowded                 = min((1. if e.yield_speed else e.crowding) * launched, bought.sum())
+        # Bonds draw on the same savings as shares.
+        crowded                 = min(launched, bought.sum())
         bought                  = bought * (1 - crowded / max(1e-12, bought.sum()))
         fresh                   = bought.sum() - sold.sum()
         build_f                 = rate * e.firm_wear * dt * self.kf + e.to_firms * usual + worthwhile

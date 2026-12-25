@@ -65,12 +65,12 @@ export class OperatingUsdcFlows {
   }
 
   /** Pay firms' owners, before the day's wages. They spend it as wages. Returns what each firm paid. */
-  async distribute(world, firms, citizen, amounts) {
+  async distribute(world, firms, citizen, amounts, places = firms.map((_, i) => i)) {
     if (this.#active || !this.#firms.length || this.#day?.phase !== "complete") throw new Error("Dividends need a settled day");
     const paid = [];
     for (const [i, amount] of amounts.entries()) {
       paid.push(amount > 0n ? await this.#pay(world, firms[i], citizen, amount) : 0n);
-      this.#firms[i].dividends += paid[i];
+      this.#firms[places[i]].dividends += paid[i];
     }
     return paid;
   }

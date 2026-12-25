@@ -8,6 +8,7 @@ import { buyBuck } from "../market.js";
 import { netPurchaseExpected, observeNetMarket } from "../net-market-quote.js";
 import { TransactionReverted } from "../session.js";
 import { excess, min } from "./amounts.js";
+import { appetite } from "./savings-market.js";
 import { WAGE_SHARE_PCT } from "./asset-books.js";
 
 const RAW = 1_000_000n, PPM = 1_000_000n, YEAR = 365n, STEP_DAYS = 7;
@@ -42,8 +43,10 @@ export class BondProjects {
 
   async launch(world, economy, fair, premium) {
     const yearly = economy.businesses.reduce((sum, firm) => sum + economy.openingYearlyWages(firm), 0n) * (economy.assetBooks?.output ?? PPM) / PPM;
-    const wanted = yearly * BigInt(this.pct * STEP_DAYS) * launchPace(premium, this.timingPct) / (100n * YEAR * PPM);
+    const keen = economy.market ? BigInt(Math.round(appetite(economy.market.rate) * 1e6)) : PPM;
+    const wanted = yearly * BigInt(this.pct * STEP_DAYS) * launchPace(premium, this.timingPct) / (100n * YEAR * PPM) * keen / PPM;
     if (wanted < MIN_LAUNCH) return;
+    if (economy.market) economy.market.wanted += wanted * fair.num / fair.den;
     const raised = await economy.usdcFlows.release(world, economy.citizen, this.wallet, wanted * fair.num / fair.den);
     const cost = raised * fair.den / fair.num;
     if (!cost) return;

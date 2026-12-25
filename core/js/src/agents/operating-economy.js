@@ -6,6 +6,7 @@ import { HouseholdLivingVendors } from "./household-calendar.js";
 import { settleOperatingOpening } from "./operating-opening.js";
 import { OperatingUsdcFlows } from "./operating-usdc.js";
 import { AssetBooks, FIRM_WEAR } from "./asset-books.js";
+import { SavingsMarket } from "./savings-market.js";
 import { BondProjects } from "./bond-projects.js";
 import { CommoditySellers } from "./commodity-sellers.js";
 import { FirmCredit } from "./firm-credit.js";
@@ -157,6 +158,9 @@ export function operatingSettings(sets, population) {
   if (wagePct < 100 && !assetBooks) throw new Error("scenario.operating_wage_share_pct requires scenario.operating_asset_books");
   const firmSpreadPct = policySetting(sets, "operating_firm_spread_pct", 0, 0, 60);
   const customerSwitchPct = policySetting(sets, "operating_customer_switch_pct", 50, 0, 300);
+  // Above 0, saved dollars go to whoever pays the yield, and this share of pay is spent on homes at the usual one.
+  const homesPct = policySetting(sets, "operating_yield_homes_pct", 0, 0, 20);
+  if (homesPct && (!assetBooks || improvementPct)) throw new Error("scenario.operating_yield_homes_pct requires asset books and replaces scenario.operating_improvement_pct");
   const outsideTrade = policySetting(sets, "operating_outside_trade", 0, 0, 1) === 1;
   if (outsideTrade && wagePct === 100) throw new Error("scenario.operating_outside_trade requires scenario.operating_wage_share_pct below 100");
   if (firmSpreadPct && wagePct === 100) throw new Error("scenario.operating_firm_spread_pct requires scenario.operating_wage_share_pct below 100");
@@ -181,7 +185,7 @@ export function operatingSettings(sets, population) {
     tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays,
     matureOpening, improvementPct, basketSavingPct,
     wagesFirst: String(wagesFirst) === "true", saveProceeds: String(saveProceeds) === "true",
-    firmCashDays, firmAssetsPct, firmCreditDays, firmRepayPct, firmRepayWearPct, shareSavingPct, shareYieldPct, assetBooks, wagePct, firmSpreadPct, customerSwitchPct, outsideTrade, wagesFollowBasket, sellersSpendPct, cushionFromSavings, usualPayDays, projects };
+    firmCashDays, firmAssetsPct, firmCreditDays, firmRepayPct, firmRepayWearPct, shareSavingPct, shareYieldPct, assetBooks, wagePct, firmSpreadPct, customerSwitchPct, outsideTrade, wagesFollowBasket, sellersSpendPct, cushionFromSavings, usualPayDays, projects, homesPct };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -247,6 +251,7 @@ export class OperatingEconomy {
     // Below 100% firms keep the rest as profit. At 100% they have none, as before.
     this.profits = (settings.wagePct ?? 100) < 100 ? new FirmProfits({ wagePct: settings.wagePct,
       spreadPct: settings.firmSpreadPct ?? 0, switchPct: settings.customerSwitchPct ?? 0, trade: settings.outsideTrade ?? false }) : null;
+    this.market = settings.homesPct ? new SavingsMarket({ homesPct: settings.homesPct }) : null;
     this.projects = settings.projects ? new BondProjects(settings.projects) : null;
     this.otherSales = new Map();
     this.sellers = new CommoditySellers(settings.sellersSpendPct ?? 0);
@@ -757,6 +762,7 @@ export class OperatingEconomy {
         await this.projects.step(world, this, elapsed, this.fair);
         earned += elapsed % 7 ? 0n : this.projects.wagesPaid;
       }
+      if (this.market && elapsed > 0 && elapsed % 7 === 0) await this.market.close(world, this);
       if (this.profits) {
         const paid = await this.profits.step(world, this, elapsed, this.fair);
         earned += paid + (elapsed % 7 ? 0n : this.assetBooks.wagesPaid ?? 0n);
@@ -1014,6 +1020,7 @@ export class OperatingEconomy {
       policy.portfolio_target_buck = String([...this.portfolioTargets.values()].reduce((sum, amount) => sum + amount, 0n));
     }
     if (this.firmCredit.lines.size) Object.assign(policy, this.firmCredit.frame());
+    if (this.market) Object.assign(policy, this.market.frame());
     if (this.projects) Object.assign(policy, await this.projects.frame(world, this));
     if (this.firmShares.capital.size) Object.assign(policy, this.firmShares.frame());
     if (this.sellers.earned) Object.assign(policy, this.sellers.frame());

@@ -4,7 +4,7 @@
 
 Draws every uncertain setting of growth_economy.py from a range, lets each
 economy settle, and keeps those whose money held, investment, home values and
-firms' returns are near what we can measure. Owners insure once K covers the loan they need. K is not used to choose them. The ranges are
+yield are near what we can measure. Owners insure once K covers the loan they need. K is not used to choose them. The ranges are
 judgements where the comment gives no source.
 """
 from __future__ import annotations
@@ -47,17 +47,12 @@ MEASURED                        = dict(
     invested=(.187, .229),                      # Canada 2025, without and with governments'
     time_price=(.01, .05),                      # a safe or rated yield after inflation
     homes=(2.3, 2.9),                           # homes and land: $8,451B over $3,247B, Canada 2025
-    profit=(.06, .11),                          # US firms before tax, 8.5% (Poterba 1999); 6 to 9% (Farhi & Gourio 2018)
 )
 KEEP                            = ("k", "bvib", "issued", "invested", "profit", "insured", "time_price", "consumption", "capital", "homes")
 
 
-GUESS                           = dict(pledged=(.10, .70))      # with --guess, the share insured is drawn instead of chosen by owners
-
-
-def draw(rng, guess=False):
-    spans                       = {k: v for k, v in RANGES.items() if k not in ("borrowers", "firms_borrow", "most_owed")} | GUESS if guess else RANGES
-    setting                     = {name: float(rng.uniform(*span)) for name, span in spans.items()}
+def draw(rng):
+    setting                     = {name: float(rng.uniform(*span)) for name, span in RANGES.items()}
     return {**setting, "business": (1 - setting["public"]) / 2, "repay_rate": .075}
 
 
@@ -87,7 +82,7 @@ def report(rows):
         ks                      = np.array([r["k"] for _, r in kept])
         print("  among those that match, how K moves with each setting (rank correlation), and the median setting below and above K 0.6")
         rank                    = lambda x: np.argsort(np.argsort(x))         # noqa: E731
-        by                      = {n: np.array([s[n] for s, _ in kept]) for n in kept[0][0] if n in RANGES or n in GUESS}
+        by                      = {n: np.array([s[n] for s, _ in kept]) for n in kept[0][0] if n in RANGES}
         for name, x in sorted(by.items(), key=lambda item: -abs(np.corrcoef(rank(item[1]), rank(ks))[0, 1])):
             low, high           = (np.median(x[side]) if side.any() else np.nan for side in (ks <= .6, ks > .6))
             print(f"    {name:13} {np.corrcoef(rank(x), rank(ks))[0, 1]:+.2f}   {low:.3g} / {high:.3g}")
@@ -97,12 +92,11 @@ def main():
     parser                      = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--draws", type=int, default=600)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--guess", action="store_true", help="draw the share insured, instead of letting owners choose it")
     parser.add_argument("--workers", type=int)
     parser.add_argument("--json")
     args                        = parser.parse_args()
     rng                         = np.random.default_rng(args.seed)
-    settings                    = [draw(rng, args.guess) for _ in range(args.draws)]
+    settings                    = [draw(rng) for _ in range(args.draws)]
     with ProcessPoolExecutor(args.workers) as pool:
         rows                    = list(zip(settings, pool.map(rest, settings, chunksize=4), strict=True))
     report(rows)

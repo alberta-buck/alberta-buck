@@ -75,17 +75,18 @@ def test_consols():
 
 
 def test_projects_hold_money_and_leave_wealth():
-    base, built = run(30), run(30, launch=.04)
-    assert end(built, "unspent") == pytest.approx(.04 * 3 / 2, rel=.15)     # half the cost of three years' launches
+    run_canada = lambda **c: run(30, CANADA, public=1., business=0., **c)       # noqa: E731
+    base, built = run_canada(), run_canada(launch=.04)
+    assert end(built, "unspent") == pytest.approx(.03 * 3 / 2, rel=.35)         # half the cost of three years' launches, fewer as the yield rises
     assert end(built, "wealth") > end(base, "wealth")
-    assert end(run(30, launch=.04, creates=0.), "wealth") < end(base, "wealth")     # consumed, and paid for with firms' shares
-    assert end(run(30, launch=.04, dealers=1.)) < end(built) - .1           # owners who hold bonds use up room
+    assert end(run_canada(launch=.04, creates=0.), "wealth") < end(base, "wealth")
+    assert end(run_canada(launch=.04, dealers=1.)) < end(built) - .05           # owners who hold bonds use up room
 
 
 def test_owners_who_borrow_what_they_need_steady_k():
-    start = replace(NEUTRAL, owner_return=.28, cash_months=5., borrowers=.71)
+    start = replace(CANADA, yield_speed=0.)
     settled = neutral(start)
-    assert .5 < settled.stats["k"] < .65 and settled.stats["bvib"] == pytest.approx(1, abs=.01)
+    assert .4 < settled.stats["k"] < .6 and settled.stats["bvib"] == pytest.approx(1, abs=.01)
     assert settled.pledged < .71                                    # K does not cover every loan
     fixed = replace(start, borrowers=0., pledged=settled.pledged)
     rise = lambda s: end(run(30, s, cash_months=10.)) - end(run(30, s))     # noqa: E731

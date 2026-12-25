@@ -17,6 +17,7 @@ export const KINDS = { buildings: { share: .5, wear: .04 }, equipment: { share: 
 export const FIRM_WEAR = Object.values(KINDS).reduce((sum, { share, wear }) => sum + share * wear, 0);
 export const ASSET_YEARS = 1.3;               // firms' assets over yearly wages, in both currencies
 export const CAPITAL_SHARE = .3;              // output's response to assets a person
+const BORROW = .95, MOST_OWED = .8, RISK = .09;
 const BUILD_YEARS = 2;                        // time firms take to close the gap to the assets they want
 export const WAGE_SHARE_PCT = 65n;                   // of a new asset's price that its makers pay out as wages
 
@@ -29,6 +30,20 @@ export const outputPpm = (assetsPerPerson, methods = 1) => ppm(assetsPerPerson *
 export function wantedAssets({ k, returnPct, methods = 1 }) {
   const issued = k * Number(UTILIZATION_BP) / 10_000;
   const cost = FIRM_WEAR + issued * Number(PREMIUM_RATE_BP) / 10_000 + (1 - issued) * returnPct / 100;
+  return (CAPITAL_SHARE * methods / (ASSET_YEARS * cost)) ** (1 / (1 - CAPITAL_SHARE));
+}
+
+/** The part of a firm's new assets that new BUCKs pay for: only loans K covers
+ *  whole. Loans run evenly up to 80% of an asset. Shares pay for the rest. */
+export function lentShare(k) {
+  const limit = Math.min(1, k * Number(UTILIZATION_BP) / 10_000);
+  return BORROW * Math.min(1, limit / MOST_OWED) * Math.min(limit, MOST_OWED) / 2;
+}
+
+/** The same as `wantedAssets`, when a project must earn the yield and 9% for its
+ *  risk. BUCKs save the yield on what they fund, and earn 2% relief. */
+export function assetsWorthTheYield({ k, rate, methods = 1 }) {
+  const cost = FIRM_WEAR + Math.max(.02, rate + RISK - lentShare(k) * (rate + .02 - Number(PREMIUM_RATE_BP) / 10_000));
   return (CAPITAL_SHARE * methods / (ASSET_YEARS * cost)) ** (1 / (1 - CAPITAL_SHARE));
 }
 
@@ -92,8 +107,10 @@ export class AssetBooks {
   async step(world, economy, elapsed, fair) {
     if (!elapsed || elapsed % STEP_DAYS) return;
     const settlements = economy.dailySettlements(), firms = economy.businesses, sizes = firms.map((firm) => firm.capitalBp);
-    this.k = this.returnPct ? Number(await world.session.call(world.kctrl, "currentBuckK")) / 1e18 : null;
-    this.wanted = this.returnPct ? wantedAssets({ methods: this.skill, returnPct: this.returnPct, k: this.k }) : null;
+    const chooses = this.returnPct || economy.market;
+    this.k = chooses ? Number(await world.session.call(world.kctrl, "currentBuckK")) / 1e18 : null;
+    this.wanted = economy.market ? assetsWorthTheYield({ methods: this.skill, rate: economy.market.rate, k: this.k })
+      : this.returnPct ? wantedAssets({ methods: this.skill, returnPct: this.returnPct, k: this.k }) : null;
     this.wagesPaid = 0n;
     const worn = firms.map((firm) => this.rows.get(firm).value * ppm(FIRM_WEAR * STEP_DAYS / YEAR) / PPM);
     const dollarWages = economy.usdcFlows?.frame().firms ?? [];
@@ -130,7 +147,7 @@ export class AssetBooks {
       this.book.asset_worn_buck += worn[i];
       this.book.asset_renewed_buck += renewed;
     }
-    if (this.investPct || this.returnPct) {
+    if (this.investPct || chooses) {
       for (const [i, firm] of firms.entries()) await this.invest(world, economy, firm, settlements[i]);
     }
   }
@@ -143,12 +160,13 @@ export class AssetBooks {
 
   async invest(world, economy, firm, settlement) {
     const row = this.rows.get(firm), firms = economy.businesses;
-    const wanted = this.returnPct
+    const wanted = this.wanted !== null
       ? excess(this.fair(economy, firm) * ppm(this.wanted) / PPM, row.value) * BigInt(STEP_DAYS) / BigInt(BUILD_YEARS * YEAR)
       : row.value * BigInt(this.investPct * STEP_DAYS) / BigInt(100 * YEAR);
     if (wanted < MIN_LOT) return;
     // Owners put in the part K leaves them, as far as profit allows.
     const share = this.k === null ? 0n : excess(PPM, ppm(this.k * Number(UTILIZATION_BP) / 10_000));
+    if (economy.market) return this.investAtYield(world, economy, firm, wanted);
     const own = economy.profits ? min(wanted * share / PPM, economy.profits.own(firm), await this.spare(world, economy, firm, settlement)) : 0n;
     const drawn = await economy.firmCredit.draw(world, firm, this.insured(firm) + wanted - own, wanted - own);
     // Without the BUCKs a firm buys what its own money covers.
@@ -170,6 +188,34 @@ export class AssetBooks {
     this.book.asset_wages_buck += wages;
     this.book.asset_bought_buck += wages + bought;
     this.book.asset_own_buck += own;
+  }
+
+  /** New BUCKs replace the loans a firm would need. Its dollar profit and then
+   *  savers, who buy its shares, pay for the rest in dollars. */
+  async investAtYield(world, economy, firm, wanted) {
+    const row = this.rows.get(firm), firms = economy.businesses, fair = economy.fair, total = firms.reduce((sum, f) => sum + f.capitalBp, 0n);
+    const drawn = await economy.firmCredit.draw(world, firm, this.insured(firm) + wanted, wanted * ppm(lentShare(this.k)) / PPM);
+    const dollars = (wanted - drawn) * fair.num / fair.den, cash = await economy.balance(world, firm.wallet, world.usdc);
+    const own = min(dollars, excess(cash, economy.protectedCash(firm.wallet, cash)), (economy.profits?.own(firm) ?? 0n) * fair.num / fair.den);
+    const usdc = own + await economy.market.raise(world, economy, firm, dollars - own);
+    const wages = await economy.transfer(world, firm.wallet, economy.citizen, drawn * WAGE_SHARE_PCT / 100n, "asset-wages");
+    const [paid] = await economy.usdcFlows.distribute(world, [firm.wallet], economy.citizen, [usdc * WAGE_SHARE_PCT / 100n], [firms.indexOf(firm)]);
+    let bought = 0n;
+    for (const maker of firms) {
+      const buck = excess(drawn, wages) * maker.capitalBp / total, dollar = excess(usdc, paid) * maker.capitalBp / total;
+      let sold = maker === firm ? buck : await economy.transfer(world, firm.wallet, maker.wallet, buck, "asset-materials");
+      if (maker !== firm && dollar) await world.netSettlementOps.payExact(firm.wallet.address, maker.wallet.address, dollar);
+      sold += dollar * fair.den / fair.num;
+      this.rows.get(maker).sold += sold;
+      bought += sold;
+    }
+    const made = wages + paid * fair.den / fair.num, inDollars = usdc * fair.den / fair.num;
+    row.value += made + bought;
+    row.ownThisWeek = own * fair.den / fair.num;
+    this.wagesPaid += wages;
+    this.book.asset_wages_buck += made;
+    this.book.asset_bought_buck += made + bought;
+    this.book.asset_own_buck += inDollars;
   }
 
   frame() {
