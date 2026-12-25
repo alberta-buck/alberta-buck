@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib
@@ -13,6 +14,7 @@ import numpy as np
 
 from alberta_buck.sim import consols as uk
 from alberta_buck.sim import growth_economy as ge
+from alberta_buck.sim import healthy as hl
 from alberta_buck.sim import insurer_shares, plausible
 
 INK, MUTED, GRID                = "#191919", "#666666", "#dddddd"
@@ -149,6 +151,53 @@ def mixes(path, years=30):
                         ("Owed to outsiders", {n: max(0., -ge.end(r, "abroad")) for n, r in runs.items()}, "{:.2f}")))
 
 
+def lives(path):
+    """Three stable economies, by what they are like to live in."""
+    r                           = {name: hl.measure(hl.LIVES[name]) for name in ("like Canada", "treadmill", "healthy")}
+    pick                        = lambda key: {name: row[key] for name, row in r.items()}       # noqa: E731
+    return _bars(path, (("Hours a week", pick("work"), "{:.0f}"), ("Owes, years", pick("owes"), "{:.1f}"), ("Owns, years", pick("owns"), "{:.1f}"),
+                        ("Runway, months", pick("runway"), "{:.0f}"), ("K", pick("k"), "{:.2f}")), height=1.6)
+
+
+def living(path):
+    """Where random economies end up, and that K does not tell them apart."""
+    rows, score                 = hl.drawn()
+    get                         = lambda key: np.array([r[key] for _, r in rows])       # noqa: E731
+    groups                      = (("in between", (score > 0) & (score < 4), "#c9ced6"), ("degenerate", score == 0, SERIES[1]), ("healthy", score == 4, SERIES[0]))
+    with plt.rc_context(STYLE):
+        fig, (ax, k)            = plt.subplots(1, 2, figsize=(7.2, 3.2), layout="constrained", width_ratios=(3, 2))
+        for name, who, color in groups:
+            ax.scatter(get("work")[who], get("runway")[who], color=color, s=20, edgecolors="white", linewidths=.6, label=f"{name}, {who.sum()}")
+        ax.set(title="How each economy lives", xlabel="hours a week for the same living", ylabel="months of runway")
+        ax.legend(fontsize=8)
+        rng                     = np.random.default_rng(0)
+        for y, (name, who, color) in enumerate(groups):
+            k.scatter(get("k")[who], y + .3 * (rng.random(who.sum()) - .5), color=color, s=14, edgecolors="white", linewidths=.5)
+        k.set(title="K does not tell them apart", xlabel="K", yticks=range(3), yticklabels=[name for name, *_ in groups], xlim=(.2, .95))
+        k.grid(axis="y", visible=False)
+        return _save(fig, path)
+
+
+def answers(path):
+    """What the treadmill's choices lead to when outsiders stop lending."""
+    runs                        = {"if the lending went on": hl.answer(None)} | {name: hl.answer(habits) for name, habits in hl.ANSWERS.items()}
+    first                       = runs["if the lending went on"]["consumption"][0]
+    with plt.rc_context(STYLE):
+        fig, axes               = plt.subplots(1, 3, figsize=(7.2, 2.9), layout="constrained")
+        for (name, r), color in zip(runs.items(), (MUTED, SERIES[1], SERIES[0]), strict=True):
+            t                   = (np.arange(len(r["k"])) + 1) / 12
+            for ax, y in zip(axes, (r["consumption"] / first, -r["abroad"], r["runway"]), strict=True):
+                year            = np.convolve(np.pad(y, (11, 0), mode="edge"), np.ones(12) / 12, mode="valid")      # a year's average
+                ax.plot(t, year, color=color, linestyle="--" if color == MUTED else "-", label=name)
+        for ax, title in zip(axes, ("Consumption, start = 1", "Owed abroad, years of output", "Months of runway"), strict=True):
+            ax.set(title=title, xlabel="years")
+        axes[0].set_ylim(.8, 1.6)
+        axes[1].set_ylim(0, 2)
+        axes[2].set_ylim(0, 50)
+        fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper center", ncols=3)
+        return _save(fig, path)
+
+
 PACES                           = {
     "all owners in five years": lambda month: min(1., .05 + .95 * month / 60),
     "owners five years ahead": lambda month: ge.spreading(month + 60),
@@ -160,15 +209,18 @@ PACES                           = {
 def spread(path):
     """K while BUCKs spread through the economy, by how fast owners join beside it."""
     runs                        = {name: ge.spread(owners) for name, owners in PACES.items()}
+    nobody                      = ge.spread(PACES["owners at half the pace"], start=replace(ge.NEUTRAL, expecting=0.))
     with plt.rc_context(STYLE):
-        fig, (k, bvib)          = plt.subplots(1, 2, figsize=(7.2, 2.9), layout="constrained")
+        fig, (k, bvib)          = plt.subplots(1, 2, figsize=(7.2, 3.1), layout="constrained")
         for color, (name, r) in zip((RAMP[0], RAMP[2], RAMP[4], SERIES[1]), runs.items(), strict=True):
             t                   = (np.arange(len(r["k"])) + 1) / 12
             k.plot(t, r["k"], color=color, label=name)
             bvib.plot(t, r["bvib"], color=color)
+        bvib.plot(t, nobody["bvib"], color=SERIES[1], linestyle="--", label="half the pace, and nobody waits")
         k.set(title="K", ylim=(0, 1), xlabel="years")
-        bvib.set(title="BVIB: what the basket costs in BUCKs", ylim=(.9, 1.1), xlabel="years")
-        fig.legend(*k.get_legend_handles_labels(), loc="outside upper center", ncols=2)
+        bvib.set(title="BVIB: what the basket costs in BUCKs", ylim=(.5, 1.1), xlabel="years")
+        handles, labels         = (a + b for a, b in zip(k.get_legend_handles_labels(), bvib.get_legend_handles_labels(), strict=True))
+        fig.legend(handles, labels, loc="outside upper center", ncols=2)
         return _save(fig, path)
 
 
@@ -259,4 +311,40 @@ def consols(path, start=1821, end=1975, off_gold=1914):
                     fontsize=8, color=MUTED)
         ax.annotate(f"{y[-1]:.2f}", (end, y[-1]), xytext=(5, 0), textcoords="offset points", va="center", fontsize=8)
         ax.set(title=f"What the income from a consol buys, {start} = 1", ylim=(0, 1.45), xlim=(start, end))
+        return _save(fig, path)
+
+
+SANDBOX                         = Path(__file__).with_name("sandbox-k.json")       # weekly K and BVIB from the runs named below
+SWEEPS                          = {
+    "K, by owners' loans": ("k", {"$10M": "ar/wait-loans-10m", "$20M": "ar/wait-loans-20m", "$40M": "ar/wait", "$80M": "ar/wait-loans-80m"}),
+    "K, by payments in BUCKs": ("k", {"20%": "ar/wait", "40%": "ar/wait-40", "60%": "ar/wait-60"}),
+    "BVIB, at 60%": ("bvib", {"nobody waits": "ap/slim-60", "people wait": "ar/wait-60", "and owners sell": "as/both-60"}),
+}
+
+
+def keep_sandbox(folder):
+    """Keep a little of each long sandbox run. They come from core/js/bin/savings-circulation.mjs and take hours."""
+    kept                        = {}
+    for name in sorted({n for _, row in SWEEPS.values() for n in row.values()}):
+        rows                    = [json.loads(line) for line in Path(folder, name + ".jsonl").read_text().splitlines() if line.endswith("}")]
+        kept[name]              = dict(k=[round(float(r["k"]), 3) for r in rows[::7]], bvib=[round(float(r["bvib"]), 4) for r in rows[::7]])
+    SANDBOX.write_text(json.dumps(kept, separators=(",", ":")))
+
+
+def sandbox():
+    return json.loads(SANDBOX.read_text())
+
+
+def contracts(path):
+    """The savings sandbox, which runs the contracts themselves."""
+    kept                        = sandbox()
+    with plt.rc_context(STYLE):
+        fig, axes               = plt.subplots(1, 3, figsize=(7.2, 3.), layout="constrained")
+        for ax, (title, (key, row)) in zip(axes, SWEEPS.items(), strict=True):
+            hues                = (SERIES[1], RAMP[2], RAMP[4]) if key == "bvib" else (RAMP[0], RAMP[2], RAMP[4], SERIES[1])
+            for color, (label, name) in zip(hues, row.items(), strict=False):
+                y               = kept[name][key]
+                ax.plot(np.arange(len(y)) * 7 / 365, y, color=color, label=label)
+            ax.set(title=title, ylim=(0, 1 if key == "k" else 1.1), xlim=(0, 4), xlabel="years")
+            ax.legend(loc="lower left" if key == "k" else "center right", ncols=2 if key == "k" else 1, fontsize=8, handlelength=1.2)
         return _save(fig, path)

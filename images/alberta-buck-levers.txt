@@ -25,6 +25,10 @@ makes anyone richer.  What does make people richer, saving and building,
 hardly moves K.  So K tells you how much room there is.  It does not
 tell you how well you are doing.
 
+For that we asked a different question.  Which economies hold a steady
+price for thirty years, and are still bad to live in?  About a quarter
+of them, it turns out.  And what do you do when you find you are in one?
+
 Every figure here is drawn by the code printed above it.  ([PDF],
 [Text])
 
@@ -43,12 +47,14 @@ Table of Contents
 10. Lever 6: Homes that outrun the basket
 11. All of them at once
 12. K is not a grade
-13. Starting from nothing
-14. What holds the price still
-15. A pension you could retire on
-16. The insurer's trick, and its price
-17. What this can't tell you
-18. Try it
+13. Two steady ways to live
+14. When things go wrong
+15. Starting from nothing
+16. What holds the price still
+17. A pension you could retire on
+18. The insurer's trick, and its price
+19. What this can't tell you
+20. Try it
 
 
 [PDF] <https://perry.kundert.ca/images/alberta-buck-levers.pdf>
@@ -163,11 +169,11 @@ Table of Contents
   The Canadian figures are in the notes [4].  Nobody set K.  It is what
   came out: about a half, with a bit under half of everything insured.
 
-  That is a good place for it.  At a half, an owner who owes half of
-  what a house is worth can swap the whole mortgage for BUCKs that cost
-  no interest.  But most new buyers borrow more than half.  They have to
-  wait, or bring a second loan.  So it matters what would lift it to
-  0.6.
+  That is a natural place for it, and a good one.  At a half, an owner
+  who owes half of what a house is worth can swap the whole mortgage for
+  BUCKs that cost no interest.  But most new buyers borrow more than
+  half.  They have to wait, or bring a second loan.  It helps them if K
+  is 0.6.  It isn't something to chase.
 
 
 3 How sure are we?
@@ -202,7 +208,8 @@ Table of Contents
   their K was.  That is the point of K: it moves so that the price
   doesn't have to.  Of the ones that match Canada's money, homes,
   investment and yield, the middle one rests at 0.57 and about four in
-  ten rest above 0.6.  Our neutral is on the low side of the pack.
+  ten rest above 0.6.  If you must have one number, a bit over a half is
+  a fair one.
 
 
 4 How to read the figures
@@ -440,7 +447,192 @@ Table of Contents
   owners give the room back when they're done with it?
 
 
-13 Starting from nothing
+13 Two steady ways to live
+══════════════════════════
+
+  So what is worth asking?  We picked four things.
+
+  • /Work./ How many hours a week give people the living they have in
+    our neutral economy, without new loans from abroad?  There it is 36.
+  • /What they owe./ Bonds and foreign loans, in years of output.  We
+    leave out BUCKs.  No one can call those in, and someone here holds
+    every one of them.
+  • /What they own./ Homes, firms and public works, in years of output.
+  • /Runway./ How many months could a working household live on what it
+    owns besides a home?
+
+  The last is about power.  A worker who can wait a year for the right
+  job is asked politely.  One who can't wait a week is told.  And a firm
+  that can issue BUCKs against its own shop needn't sell itself to an
+  investor to grow.  When both sides can walk away, they bargain.
+
+  Here are two sets of habits, thirty years on.
+
+  ┌────
+  │ from alberta_buck.sim import healthy as hl
+  │ 
+  │ row = "{:34} {:>10} {:>10}".format
+  │ print(row("", "treadmill", "healthy"))
+  │ for key, name in (("saving", "pay that workers save"), ("cash_months", "months of cash"),
+  │                   ("basket_months", "months in the basket"), ("launch", "bonds sold a year, of output"),
+  │                   ("creates", "share of them that build"), ("repaying", "firms that repay")):
+  │     a, b = (getattr(ge.replace(ge.NEUTRAL, **h), key) for h in (hl.TREADMILL, hl.HEALTHY))
+  │     print(row(name, *(f"{x:g}" if "months" in key else f"{x:.0%}" for x in (a, b))))
+  └────
+
+  ┌────
+  │                                     treadmill    healthy
+  │ pay that workers save                      9%        17%
+  │ months of cash                            2.5        6.4
+  │ months in the basket                        2         12
+  │ bonds sold a year, of output               4%         2%
+  │ share of them that build                   0%       100%
+  │ firms that repay                           0%       100%
+  └────
+
+
+  ┌────
+  │ plot.lives("images/levers-lives.png")
+  └────
+
+  <file:images/levers-lives.png>
+
+
+  On the treadmill, bonds pay for consumption, outsiders buy them, and
+  homes outrun the basket by 1% a year.  It works three hours a week
+  more for the same living.  It owes 1.4 years of output, and has half
+  the runway.
+
+  And its currency is perfect.  BVIB stayed within 4% of 1 for all
+  thirty years.  Nothing is broken.  No alarm rings.  You can live badly
+  on sound money for as long as you like.
+
+
+13.0.1 Which habits matter?
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+  We drew 400 economies at random, and compared each with the middle one
+  on all four counts.  Call it healthy if it does better on every one,
+  and degenerate if it does worse on every one.
+
+  ┌────
+  │ plot.living("images/levers-living.png")
+  └────
+
+  <file:images/levers-living.png>
+
+
+  ┌────
+  │ rows, score = hl.drawn()
+  │ k = np.array([r["k"] for _, r in rows])
+  │ steady = np.mean([r["low"] > .9 and r["high"] < 1.1 for _, r in rows])
+  │ print(f"{len(rows)} economies.  BVIB within 10% of 1 throughout: {steady:.0%}")
+  │ print("the middle one's habits        degenerate   healthy")
+  │ for key in ("saving", "launch", "creates", "basket_months", "cash_months"):
+  │     x = np.array([h[key] for h, _ in rows])
+  │     a, b = np.median(x[score == 0]), np.median(x[score == 4])
+  │     form = "{:.1f}" if "months" in key else "{:.1%}"
+  │     print(f"{hl.NAMES[key]:30} {form.format(a):>10} {form.format(b):>9}")
+  │ print(f"{'K':30} {np.median(k[score == 0]):10.2f} {np.median(k[score == 4]):9.2f}")
+  └────
+
+  ┌────
+  │ 400 economies.  BVIB within 10% of 1 throughout: 100%
+  │ the middle one's habits        degenerate   healthy
+  │ Pay that workers save                9.1%     17.8%
+  │ Bonds sold, of output                2.0%      1.5%
+  │ Share of bonds that build           38.6%     58.8%
+  │ Months in the basket                  4.9       7.2
+  │ Months of cash                        4.7       5.5
+  │ K                                    0.54      0.63
+  └────
+
+
+  Saving decides most of it.  Degenerate economies save 9% of pay,
+  healthy ones 18%.  After that come selling fewer bonds, having them
+  build something, and keeping more in the basket.
+
+  K hardly separates them.  Healthy economies run from 0.29 to the
+  limit, and degenerate ones from 0.34 to the limit.  If you steer by K
+  alone you can steer to either.
+
+  These are averages.  The model has no rich and poor, so it can't tell
+  you who has the runway.  An economy where a few own everything could
+  score well here and still be a treadmill for the rest.
+
+
+14 When things go wrong
+═══════════════════════
+
+  Now break something.  Take each economy after its thirty years, hit
+  it, and compare it with itself left alone.
+
+  ┌────
+  │ print("consumption, worst year in twelve        treadmill   healthy     BVIB")
+  │ for name, shock in hl.SHOCKS.items():
+  │     fall, price = [], []
+  │     for life in ("treadmill", "healthy"):
+  │         calm, hit = hl.after(hl.LIVES[life], shock)
+  │         yearly = lambda r: r["consumption"].reshape(-1, 12).mean(1)
+  │         fall.append((yearly(hit) / yearly(calm) - 1).min())
+  │         price += [hit["bvib"].min(), hit["bvib"].max()]
+  │     print(f"{name:40} {fall[0]:8.1%} {fall[1]:9.1%}   {min(price):.2f} to {max(price):.2f}")
+  └────
+
+  ┌────
+  │ consumption, worst year in twelve        treadmill   healthy     BVIB
+  │ a tenth less is made for two years          -6.5%     -6.4%   0.99 to 1.01
+  │ outsiders stop lending                      -8.0%      0.0%   0.99 to 1.01
+  │ homes lose a fifth in a year                -0.1%     -0.5%   1.00 to 1.00
+  │ people want 30% more money for a year       -0.1%     -0.5%   0.98 to 1.01
+  └────
+
+
+  /A bad harvest/ hurts everyone about the same.  A tenth less is made
+  for two years, people live off the basket, and they lose 6% at worst.
+  Good habits don't make it rain.
+
+  /Falling homes/ hardly matter.  Nobody can call in a BUCK because a
+  house got cheaper, so nobody is forced to sell.  In 2008 this was the
+  whole story.  (Our owners also don't feel poorer and stop spending.
+  Real ones do.)
+
+  /A rush for money/ hardly matters either.  K rises, owners issue more,
+  and it passes.
+
+  /Lenders who leave/ are another thing.  The healthy economy doesn't
+  notice.  The treadmill loses 8%, and the loss is still growing after
+  twelve years.  The bonds go on being sold, but now they compete with
+  everything that would have been built.
+
+
+14.0.1 What to do about it
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+  Suppose you are on the treadmill the day the lending stops.  You can
+  carry on.  Or you can take a year to change: save 17%, sell half as
+  many bonds and build with them, fill the basket, let firms repay.
+
+  ┌────
+  │ plot.answers("images/levers-answers.png")
+  └────
+
+  <file:images/levers-answers.png>
+
+
+  Changing isn't free.  For twelve years people's living stands still,
+  while those who carried on get a little more each year.  All the
+  growth goes into filling the cupboard.  Then it comes back.  By year
+  fifteen they have caught up.  By year thirty they consume 5% more than
+  if they had carried on, have twice the runway, and live almost as well
+  as if the lending had never stopped, on a third of the debt.
+
+  Nobody had to cut.  They only had to wait, which is what saving is.
+  Twelve years is a long time to ask of voters, though, and that may be
+  why so few places do it before they must.
+
+
+15 Starting from nothing
 ════════════════════════
 
   Everything so far has the whole economy using BUCKs.  It won't start
@@ -465,15 +657,19 @@ Table of Contents
   being paid in them.  K falls to 0.26 and takes 15 years to get back to
   a half.
 
-  /Too few owners/ is a mistake too.  People want BUCKs, not enough are
-  issued, K sits at its limit, and the BUCK is dear for twenty years.
+  /Too few owners/ is the dangerous one.  People want BUCKs, not enough
+  are issued, and K sits at its limit with nothing left to give.  If
+  people expect one basket again, they wait, and the BUCK is 3% or 4%
+  dear for a decade or two.  If nobody waits, it is a third dear, and
+  worse was possible, as we found when we tried it on the contracts
+  themselves.
 
   Five years ahead is survivable.  So the rule for insurers is simple.
   Enrol owners about as fast as people come to be paid in BUCKs, and
   don't be proud of a queue.
 
 
-14 What holds the price still
+16 What holds the price still
 ═════════════════════════════
 
   K is slow.  It never calls a BUCK in, so it can only wait for people
@@ -507,7 +703,7 @@ Table of Contents
   │ expect one basket   BVIB over 30 years
   │      100%           0.98 to 1.01
   │       75%           0.98 to 1.02
-  │       50%           0.84 to 1.77
+  │       50%           0.84 to 1.76
   └────
 
 
@@ -519,7 +715,7 @@ Table of Contents
   tomorrow.  You need the first to earn the second.
 
 
-15 A pension you could retire on
+17 A pension you could retire on
 ════════════════════════════════
 
   If cash is for spending, where do savings go?  In our model, into
@@ -592,7 +788,7 @@ Table of Contents
   not protect you from the company.
 
 
-16 The insurer's trick, and its price
+18 The insurer's trick, and its price
 ═════════════════════════════════════
 
   One kind of company fits this especially well.  Everyone who issues
@@ -654,13 +850,14 @@ Table of Contents
   pension is a claim on people who are still working.
 
 
-17 What this can't tell you
+19 What this can't tell you
 ═══════════════════════════
 
   The model is a map, and a small one.
 
-  • It has no taxes, no insurers' losses, one price for all goods, and
-    no rich or poor.  Its dollars are only the outsiders who buy bonds.
+  • It has no insurers' losses, one price for all goods, and no rich or
+    poor.  Its only taxes repay bonds.  Its dollars are only the
+    outsiders who buy bonds.
   • The numbers are round guesses, near what we could measure.  Trust
     the directions, then the rough sizes, and the second decimal not at
     all.
@@ -682,7 +879,7 @@ Table of Contents
   the room back?  Everything we pulled was one of those.
 
 
-18 Try it
+20 Try it
 ═════════
 
   The model is one file, [growth_economy.py].  Ask it something we

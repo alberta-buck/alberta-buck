@@ -216,6 +216,29 @@ reaches 0.9 within a year. Then BVIB falls all the way to *0.02*: a BUCK at 45 t
 - I stopped the three 60% runs once the cause was clear.
 - [ ] Sweep ar: the same cases with people who wait, nine runs of four years.
 
+** Healthy, degenerate, and shocks
+Perry asked for sets of habits that are stable but bad to live in, and good ones,
+and for an answer to a shock. [[file:../../../alberta_buck/sim/healthy.py][healthy.py]] measures four things after 30 years: hours a
+week for neutral's living without new foreign loans, what people owe (not BUCKs),
+what they own, and months of runway.
+
+| | Hours | Owes | Owns | Runway | K |
+|---|---|---|---|---|---|
+| Treadmill: saves 9%, bonds for consumption | 38 | 1.4 | 2.4 | 21 | 0.39 |
+| Neutral | 36 | 0 | 2.5 | 31 | 0.51 |
+| Healthy: saves 17%, public works, repays, full basket | 35 | 0.2 | 3.0 | 42 | 0.64 |
+
+- All 400 random economies kept BVIB within 10% of 1. Saving decides most of who
+  is healthy. K does not: median 0.63 against 0.54, and both span 0.3 to 0.9.
+- When foreign lending stops the treadmill's living falls 8% and is still falling after
+  twelve years. The healthy economy does not notice. A bad harvest hurts both alike.
+- Taking up healthy habits costs twelve flat years, overtakes by year 15, and
+  is 5% ahead at 30.
+- New in the model: =leaning= (people live off the basket in bad times) and
+  =harvest=. The first version of =leaning= had a bug that let an empty basket be
+  drawn. The books check caught it.
+- Perry, 2026-12-25: if the evidence says K rests near 0.5, go with it. It does.
+
 ** Next
 - [X] 1,000 random economies with every part on. K rests at 0.52 in the middle
   one, 0.44 to 0.60 in the middle half, and above 0.6 in 24%. Matching any one

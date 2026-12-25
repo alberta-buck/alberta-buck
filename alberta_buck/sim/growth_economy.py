@@ -116,6 +116,8 @@ class Economy:
     unsteady_output: float      = 0.            # spread of yearly luck in output, and in money wanted, each lasting about two years
     unsteady_money: float       = 0.
     hours: float                = 1.            # worked, against today's
+    harvest: float              = 1.            # output against what the same work and assets usually make
+    leaning: float              = 1.            # share of a fall in spending that people make good from the basket, while it lasts
     # Projects: BUCK bonds raise the whole cost at launch, the money is spent as work is done, and
     # the finished homes and businesses are sold to citizens. Yields are net of default insurance.
     launch: float               = 0.            # new projects a year, as a share of output
@@ -213,6 +215,7 @@ class World:
         self.bh, self.bf        = zero(AGES), zero(FIRM_AGES)           # assets that BUCKs bought, all insured
         self.basket             = e.basket_months * self.spent
         self.income             = .8 / 12 * self.n
+        self.usual              = self.spent.sum() / self.n.sum()       # what a person has been spending, over about three years
         self.closed             = [0., 0.]      # principal of firms that closed, and its monthly settlement
         self.abroad             = 0.            # what is owned outside, less what outsiders own here
         self.under_way          = []            # projects: [cost, months done, months needed]
@@ -330,7 +333,7 @@ class World:
         self.pledged           += (e.borrowers * covered - self.pledged) / 60
         self.firms_pledged     += (e.firms_borrow * covered - self.firms_pledged) / 60
         self._remember(dt)
-        self.output             = y = dt * self.scale * np.exp(self.luck[0]) * self.tfp * self._public_lift() * (e.hours * workers.sum()) ** (1 - e.capital_share) \
+        self.output             = y = dt * self.scale * e.harvest * np.exp(self.luck[0]) * self.tfp * self._public_lift() * (e.hours * workers.sum()) ** (1 - e.capital_share) \
             * self.kf.sum() ** e.capital_share
         people                  = self.n.sum()
         self.first              = self.first or 12 * y / people
@@ -455,6 +458,14 @@ class World:
         lent                    = launched + dem_b - new_d - new_c + exported
         spent                   = income + new_h + sold - bought - build_h - stored - dm_h - dem_h - burn_h - lent * income / income.sum()
         self.mb, self.dd        = self.mb + dm_b, self.dd - relief_d + new_d
+        # When spending falls below the usual, people stop filling the basket and take goods out, no more than a sixth of it a month.
+        short                   = max(0., self.usual * people - spent.sum())
+        filling, full           = np.maximum(0, stored), np.maximum(0, self.basket)
+        unfilled                = min(e.leaning * short, filling.sum())
+        taken                   = min(e.leaning * short - unfilled, full.sum() / 6)
+        drawn                   = unfilled * filling / max(1e-12, filling.sum()) + taken * full / max(1e-12, full.sum())
+        spent, stored           = spent + drawn, stored - drawn
+        self.usual             += (spent.sum() / people - self.usual) / 36
 
         assert abs(spent.sum() + build_h.sum() + paid_f + stored.sum() + done + exported - y) < 1e-6 * y, "goods do not balance"
         self.home               = self.home * (1 - e.home_wear * dt) + build_h
@@ -493,8 +504,11 @@ class World:
             consumption=12 * float(spent.sum() + (1 - e.creates) * done) / people,         # a person, with what bonds paid for
             wealth=float(self.home.sum() + self.kf.sum() + self.public_built + self.wip) / people,
             owed=float(issued + bonds) / people,
-            abroad=float(self.abroad / (12 * y)), time_price=self.time_price, reach=self.reach if e.trust else e.reach,
+            abroad=float(self.abroad / (12 * y)), lent_in=float(-12 * leaving / people),      # new loans from outsiders, a person
+            time_price=self.time_price, reach=self.reach if e.trust else e.reach,
             housing=float(self.home.sum()) / people,
+            # Months that working people could live on what they own besides a home.
+            runway=float((self.mh + self.basket + holdings)[~RETIRED].sum() / self.spent[~RETIRED].sum()),
             lost=(lost * 12 + shortfall) / issued, retired_over_limit=share(self.n, payoff_h > k * ih, RETIRED),
             closing_over_limit=share(self.firms, payoff_f > k * if_, CLOSING),
             closing_under_water=share(self.firms, payoff_f > if_, CLOSING),

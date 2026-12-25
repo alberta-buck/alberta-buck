@@ -39,6 +39,9 @@ levers one at a time.  Two of them do most of the work: how much money people ho
 replace a loan.  Neither makes anyone richer.  What does make people richer, saving and building, hardly
 moves K.  So K tells you how much room there is.  It does not tell you how well you are doing.
 
+For that we asked a different question.  Which economies hold a steady price for thirty years, and are still bad to
+live in?  Plenty, it turns out: they can have almost any K.  And what do you do when you find you are in one?
+
 Every figure here is drawn by the code printed above it.
 ([[https://perry.kundert.ca/images/alberta-buck-levers.pdf][PDF]], [[https://perry.kundert.ca/images/alberta-buck-levers.txt][Text]])
 #+end_abstract
@@ -142,9 +145,9 @@ print(f"30 years on, untouched: K {k:.2f}, BVIB {bvib:.3f}")
 The Canadian figures are in the notes [fn:canada].  Nobody set K.  It is what came out: about a half, with a bit
 under half of everything insured.
 
-That is a good place for it.  At a half, an owner who owes half of what a house is worth can swap the whole
+That is a natural place for it, and a good one.  At a half, an owner who owes half of what a house is worth can swap the whole
 mortgage for BUCKs that cost no interest.  But most new buyers borrow more than half.  They have to wait, or
-bring a second loan.  So it matters what would lift it to 0.6.
+bring a second loan.  It helps them if K is 0.6.  It isn't something to chase.
 
 #+LATEX: \needspace{9cm}
 * How sure are we?
@@ -177,7 +180,7 @@ for name, some in (("all of them", k), ("like Canada", k[near])):
 
 All but one of the 600 settled with BVIB within 2% of 1, wherever their K was.  That is the point of K: it moves so
 that the price doesn't have to.  Of the ones that match Canada's money, homes, investment and yield, the middle one
-rests at 0.57 and about four in ten rest above 0.6.  Our neutral is on the low side of the pack.
+rests at 0.57 and about four in ten rest above 0.6.  If you must have one number, a bit over a half is a fair one.
 
 * How to read the figures
 :PROPERTIES:
@@ -402,6 +405,166 @@ warns you.  So ask an economy
 two questions, not one.  Is it making more?  And do its owners give the room back when they're done with it?
 
 #+LATEX: \needspace{9cm}
+* Two steady ways to live
+:PROPERTIES:
+:CUSTOM_ID: lives
+:END:
+
+So what is worth asking?  We picked four things.
+
+- /Work./  How many hours a week give people the living they have in our neutral economy, without new loans from
+  abroad?  There it is 36.
+- /What they owe./  Bonds and foreign loans, in years of output.  We leave out BUCKs.  No one can call those in, and someone here holds
+  every one of them.
+- /What they own./  Homes, firms and public works, in years of output.
+- /Runway./  How many months could a working household live on what it owns besides a home?
+
+The last is about power.  A worker who can wait a year for the right job is asked politely.  One who can't wait
+a week is told.  And a firm that can issue BUCKs against its own shop needn't sell itself to an investor to grow.  When both
+sides can walk away, they bargain.
+
+Here are two sets of habits, thirty years on.
+
+#+BEGIN_SRC python
+from alberta_buck.sim import healthy as hl
+
+row = "{:34} {:>10} {:>10}".format
+print(row("", "treadmill", "healthy"))
+for key, name in (("saving", "pay that workers save"), ("cash_months", "months of cash"),
+                  ("basket_months", "months in the basket"), ("launch", "bonds sold a year, of output"),
+                  ("creates", "share of them that build"), ("repaying", "firms that repay")):
+    a, b = (getattr(ge.replace(ge.NEUTRAL, **h), key) for h in (hl.TREADMILL, hl.HEALTHY))
+    print(row(name, *(f"{x:g}" if "months" in key else f"{x:.0%}" for x in (a, b))))
+#+END_SRC
+
+#+RESULTS:
+:                                     treadmill    healthy
+: pay that workers save                      9%        17%
+: months of cash                            2.5        6.4
+: months in the basket                        2         12
+: bonds sold a year, of output               4%         2%
+: share of them that build                   0%       100%
+: firms that repay                           0%       100%
+
+#+BEGIN_SRC python :results value file link
+plot.lives("images/levers-lives.png")
+#+END_SRC
+
+#+RESULTS:
+[[file:images/levers-lives.png]]
+
+
+On the treadmill, bonds pay for consumption, outsiders buy them, and homes outrun the basket by 1% a year.  It works three hours a week more for the same
+living.  It owes 1.4 years of output, and has half the runway.
+
+And its currency is perfect.  BVIB stayed within 4% of 1 for all thirty years.  Nothing is broken.  No alarm rings.
+You can live badly on sound money for as long as you like.
+
+*** Which habits matter?
+
+We drew 400 economies at random, and compared each with the middle one on all four counts.  Call it healthy if it does better on every
+one, and degenerate if it does worse on every one.
+
+#+BEGIN_SRC python :results value file link
+plot.living("images/levers-living.png")
+#+END_SRC
+
+#+RESULTS:
+[[file:images/levers-living.png]]
+
+
+#+BEGIN_SRC python
+rows, score = hl.drawn()
+k = np.array([r["k"] for _, r in rows])
+steady = np.mean([r["low"] > .9 and r["high"] < 1.1 for _, r in rows])
+print(f"{len(rows)} economies.  BVIB within 10% of 1 throughout: {steady:.0%}")
+print("the middle one's habits        degenerate   healthy")
+for key in ("saving", "launch", "creates", "basket_months", "cash_months"):
+    x = np.array([h[key] for h, _ in rows])
+    a, b = np.median(x[score == 0]), np.median(x[score == 4])
+    form = "{:.1f}" if "months" in key else "{:.1%}"
+    print(f"{hl.NAMES[key]:30} {form.format(a):>10} {form.format(b):>9}")
+print(f"{'K':30} {np.median(k[score == 0]):10.2f} {np.median(k[score == 4]):9.2f}")
+#+END_SRC
+
+#+RESULTS:
+: 400 economies.  BVIB within 10% of 1 throughout: 100%
+: the middle one's habits        degenerate   healthy
+: Pay that workers save                9.1%     17.8%
+: Bonds sold, of output                2.0%      1.5%
+: Share of bonds that build           38.6%     58.8%
+: Months in the basket                  4.9       7.2
+: Months of cash                        4.7       5.5
+: K                                    0.54      0.63
+
+Saving decides most of it.  Degenerate economies save 9% of pay, healthy ones 18%.  After that come selling fewer
+bonds, having them build something, and keeping more in the basket.
+
+K hardly separates them.  Healthy economies run from 0.29 to the limit, and degenerate ones from 0.34 to the limit.  If you
+steer by K alone you can steer to either.
+
+These are averages.  The model has no rich and poor, so it can't tell you who has the runway.  An economy where a few own
+everything could score well here and still be a treadmill for the rest.
+
+#+LATEX: \needspace{9cm}
+* When things go wrong
+:PROPERTIES:
+:CUSTOM_ID: shocks
+:END:
+
+Now break something.  Take each economy after its thirty years, hit it, and compare it with itself left alone.
+
+#+BEGIN_SRC python
+print("consumption, worst year in twelve        treadmill   healthy     BVIB")
+for name, shock in hl.SHOCKS.items():
+    fall, price = [], []
+    for life in ("treadmill", "healthy"):
+        calm, hit = hl.after(hl.LIVES[life], shock)
+        yearly = lambda r: r["consumption"].reshape(-1, 12).mean(1)
+        fall.append((yearly(hit) / yearly(calm) - 1).min())
+        price += [hit["bvib"].min(), hit["bvib"].max()]
+    print(f"{name:40} {fall[0]:8.1%} {fall[1]:9.1%}   {min(price):.2f} to {max(price):.2f}")
+#+END_SRC
+
+#+RESULTS:
+: consumption, worst year in twelve        treadmill   healthy     BVIB
+: a tenth less is made for two years          -6.5%     -6.4%   0.99 to 1.01
+: outsiders stop lending                      -8.0%      0.0%   0.99 to 1.01
+: homes lose a fifth in a year                -0.1%     -0.5%   1.00 to 1.00
+: people want 30% more money for a year       -0.1%     -0.5%   0.98 to 1.01
+
+/A bad harvest/ hurts everyone about the same.  A tenth less is made for two years, people live off the basket, and they lose 6% at worst.
+Good habits don't make it rain.
+
+/Falling homes/ hardly matter.  Nobody can call in a BUCK because a house got cheaper, so nobody is forced to sell.  In 2008 this
+was the whole story.  (Our owners also don't feel poorer and stop spending.  Real ones do.)
+
+/A rush for money/ hardly matters either.  K rises, owners issue more, and it passes.
+
+/Lenders who leave/ are another thing.  The healthy economy doesn't notice.  The treadmill loses 8%, and the loss is still growing
+after twelve years.  The bonds go on being sold, but now they compete with everything that would have been built.
+
+*** What to do about it
+
+Suppose you are on the treadmill the day the lending stops.  You can carry on.  Or you can take a year to change: save 17%, sell half
+as many bonds and build with them, fill the basket, let firms repay.
+
+#+BEGIN_SRC python :results value file link
+plot.answers("images/levers-answers.png")
+#+END_SRC
+
+#+RESULTS:
+[[file:images/levers-answers.png]]
+
+
+Changing isn't free.  For twelve years people's living stands still, while those who carried on get a little more each year.  All the growth goes into
+filling the cupboard.  Then it comes back.  By year fifteen they have caught up.  By year thirty they consume 5% more than if they had carried on, have twice the
+runway, and live almost as well as if the lending had never stopped, on a third of the debt.
+
+Nobody had to cut much.  They only had to wait, which is what saving is.  Twelve years is a long time to ask of voters, though, and
+that may be why so few places do it before they must.
+
+#+LATEX: \needspace{9cm}
 * Starting from nothing
 :PROPERTIES:
 :CUSTOM_ID: starting
@@ -425,8 +588,9 @@ finance homes better than an old one.
 /All the owners first/ is the obvious mistake.  Of course they come first: who wouldn't trade a mortgage for BUCKs?  But no one is
 yet being paid in them.  K falls to 0.26 and takes 15 years to get back to a half.
 
-/Too few owners/ is a mistake too.  People want BUCKs, not enough are issued, K sits at its limit, and the BUCK is
-dear for twenty years.
+/Too few owners/ is the dangerous one.  People want BUCKs, not enough are issued, and K sits at its limit with nothing left to
+give.  If people expect one basket again, they wait, and the BUCK is 3% or 4% dear for a decade or two.  If nobody waits, it
+buys half as much again as it should, and worse is possible, as we found when we tried it on the contracts themselves.
 
 Five years ahead is survivable.  So the rule for insurers is simple.  Enrol owners about as fast as people come to be paid in
 BUCKs, and don't be proud of a queue.
@@ -467,7 +631,7 @@ for trust in (1, .75, .5):
 : expect one basket   BVIB over 30 years
 :      100%           0.98 to 1.01
 :       75%           0.98 to 1.02
-:       50%           0.84 to 1.77
+:       50%           0.84 to 1.76
 
 With three quarters who trust it, the price is steady.  With half, it isn't a currency any more.  The exact line
 depends on guesses.  That there is a line does not.
@@ -604,7 +768,7 @@ people who are still working.
 
 The model is a map, and a small one.
 
-- It has no taxes, no insurers' losses, one price for all goods, and no rich or poor.  Its dollars are only the outsiders
+- It has no insurers' losses, one price for all goods, and no rich or poor.  Its only taxes repay bonds.  Its dollars are only the outsiders
   who buy bonds.
 - The numbers are round guesses, near what we could measure.  Trust the directions, then the rough sizes, and the second
   decimal not at all.
