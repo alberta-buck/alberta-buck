@@ -130,6 +130,8 @@ export function operatingSettings(sets, population) {
   if (firmCashDays && !usdcFlows) throw new Error("scenario.operating_firm_cash_days requires scenario.operating_usdc_flows");
   const basketSavingPct = policySetting(sets, "operating_basket_saving_pct", 0, 0, 100);
   if (basketSavingPct && !usdcFlows) throw new Error("scenario.operating_basket_saving_pct requires scenario.operating_usdc_flows");
+  const cushionFromSavings = policySetting(sets, "operating_cushion_from_savings", 0, 0, 1) === 1;
+  if (cushionFromSavings && !usdcFlows) throw new Error("scenario.operating_cushion_from_savings requires scenario.operating_usdc_flows");
   const firmAssetsPct = optionalWhole(sets, "operating_firm_assets_pct", 0, 1000) ?? 0;
   if (firmAssetsPct && !policy) throw new Error("scenario.operating_firm_assets_pct requires scenario.operating_income_usd");
   const firmCreditDays = optionalWhole(sets, "operating_firm_credit_days", 0, 365) ?? 14;
@@ -173,7 +175,7 @@ export function operatingSettings(sets, population) {
     tradeDiagnostics: diagnostics === true || diagnostics === "true", usdcFlows, conversionRoute, payrollBufferDays,
     matureOpening, improvementPct, basketSavingPct,
     wagesFirst: String(wagesFirst) === "true", saveProceeds: String(saveProceeds) === "true",
-    firmCashDays, firmAssetsPct, firmCreditDays, firmRepayPct, firmRepayWearPct, shareSavingPct, shareYieldPct, assetBooks, wagePct, firmSpreadPct, customerSwitchPct, outsideTrade, wagesFollowBasket, sellersSpendPct };
+    firmCashDays, firmAssetsPct, firmCreditDays, firmRepayPct, firmRepayWearPct, shareSavingPct, shareYieldPct, assetBooks, wagePct, firmSpreadPct, customerSwitchPct, outsideTrade, wagesFollowBasket, sellersSpendPct, cushionFromSavings };
   if (policy) settings.incomePolicy = policy;
   const setting = sets["scenario.operating_capital_usd"];
   if (wealthUsd !== null || setting === undefined || setting === "") return settings;
@@ -198,6 +200,7 @@ const MID_TERM_SHARE_BP = 4000n;
 const SPENDING_BP = 9000n;
 const MID_REFILL_BP = 700n;
 const LONG_SAVING_BP = 300n;
+const CUSHION_WEEKS = 13n;            // time citizens take to fill their BUCK cushion from savings
 const MAX_PAY_DAYS = BigInt(Math.max(...BUSINESSES.map((firm) => firm.payDays)));
 
 // Approximate the aggregate reserve target before a roster has been built.
@@ -246,6 +249,8 @@ export class OperatingEconomy {
     // Adopters move this share of retained USDC wages into the basket.
     this.basketSavingPct = BigInt(settings.basketSavingPct ?? 0);
     this.basketSavings = 0n;
+    this.cushionFromSavings = settings.cushionFromSavings ?? false;
+    this.cushionSavings = 0n;             // dollars moved from savings to buy the BUCK cushion
     this.basketSavingBase = 0n;
     this.basketSavingDue = 0n;
     this.priorUsdc = this.usdcFlows?.frame();
@@ -643,7 +648,8 @@ export class OperatingEconomy {
       const floor = this.firmCashFloors.get(wallet.address);
       if (floor !== undefined) funded = max(funded, min(intended, max(0n, cash - floor)));
       this.orderFlow("buy_cash_limited_usdc", intended - funded);
-      cap = quote.reserve_usdc / 400n;
+      // A cushion bought from savings may use the depth property owners do.
+      cap = quote.reserve_usdc / (this.cushionFromSavings && wallet === this.midTerm ? 200n : 400n);
     } else {
       side = "sell";
       intended = (buck - sellTarget) * 9999n / BP;
@@ -795,6 +801,7 @@ export class OperatingEconomy {
       await this.reserve(world, this.citizen, this.shortTarget, { portfolio: true });
       await this.reserve(world, this.midTerm, this.midTarget, { portfolio: true });
     }
+    if (this.cushionFromSavings && elapsed > 0 && elapsed % 7 === 0) await this.fillCushion(world);
     await this.citizenBudget(world, wages + earned);
     if (this.incomePolicy && this.reserveCurrency === "BUCK") await this.firmShares.step(world, this, elapsed);
     if (this.reserveCurrency === "BUCK") {
@@ -857,6 +864,18 @@ export class OperatingEconomy {
       this.flows.savings_transfer_buck += await this.transfer(world, this.citizen, this.savings,
         min(surplus - refill, wages * LONG_SAVING_BP / BP), "long-term-saving");
     }
+  }
+
+  /** Weekly: set aside saved dollars for the BUCKs citizens want to keep and do
+   *  not have. The gap closes over about a quarter, as the market allows. */
+  async fillCushion(world, observe = () => observeNetMarket(world.session, world.buck, world.usdc, world.netMarket.pool, world.netMarket.fee)) {
+    const gap = max(0n, this.midTarget - await this.balance(world, this.midTerm));
+    if (!gap) return;
+    const quote = await observe();
+    const cash = await this.balance(world, this.midTerm, world.usdc);
+    const waiting = cash - this.protectedCash(this.midTerm, cash);
+    const wanted = max(0n, gap * quote.price_num / quote.price_den / CUSHION_WEEKS - waiting);
+    this.cushionSavings += await this.usdcFlows.release(world, this.citizen, this.midTerm, wanted);
   }
 
   retainedWages() {
@@ -1025,6 +1044,7 @@ export class OperatingEconomy {
       pending_savings_buck: String(pending.buck),
       banked_usdc: String(banked),
       ...(this.basketSavingPct ? { basket_saving_usdc: String(this.basketSavings) } : {}),
+      ...(this.cushionFromSavings ? { cushion_saving_usdc: String(this.cushionSavings) } : {}),
       basket_receipts: this.receipts.length,
       business_cohorts: cohorts,
       daily_flows: daily,

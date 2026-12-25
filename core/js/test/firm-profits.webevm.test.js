@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { buyFromEachOther, settleDifferences } from "../src/agents/amounts.js";
 import { FirmProfits } from "../src/agents/firm-profits.js";
+import { OperatingEconomy } from "../src/agents/operating-economy.js";
 import { FirmTurnover } from "../src/agents/firm-turnover.js";
 import { artifactsAvailable, loadAnyArtifact, nodeWebevmSession, repoRoot } from "../src/nodefs.js";
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
@@ -49,6 +50,20 @@ test("firms sell abroad what is left and bring in what is missing", async () => 
   row.unsold = -13_000n;            // a firm keeps its wage money
   await profits.tradeAbroad(world, economy, firm, row, fair, 500n);
   assert.deepEqual([cash, row.unsold, profits.imported], [500n, -12_400n, 600n]);
+});
+
+test("citizens set savings aside weekly until their BUCK cushion is full", async () => {
+  const released = [], economy = Object.assign(Object.create(OperatingEconomy.prototype), { cushionSavings: 0n, citizen: {}, midTerm: { address: "mid" },
+    usdcFlows: { release: async (world, from, to, amount) => { released.push(amount); return amount; } },
+    protectedCash: () => 40n, balance: async (world, wallet, token) => token ? 50n : held });
+  Object.defineProperty(economy, "midTarget", { value: 1_400n });
+  let held = 100n;
+  const quote = async () => ({ price_num: 1n, price_den: 1n });
+  await economy.fillCushion({ usdc: {} }, quote);
+  assert.deepEqual([released, economy.cushionSavings], [[90n], 90n]);     // a 13th of the gap, less cash already waiting
+  held = 1_400n;
+  await economy.fillCushion({ usdc: {} }, quote);
+  assert.equal(released.length, 1);
 });
 
 test("firms earn a profit, renew their assets and pay owners, who spend it", { skip: !artifactsAvailable() }, async () => {

@@ -88,6 +88,7 @@ export const carriedSettings = {
   "scenario.operating_firm_spread_pct": "flows",
   "scenario.operating_customer_switch_pct": "flows",
   "scenario.operating_outside_trade": "flows",
+  "scenario.operating_cushion_from_savings": "flows",
   "scenario.operating_sellers_spend_pct": "flows",
   "scenario.owner_home_renewal_pct": "owners",
   "scenario.liquidity_wage_days": "exit",

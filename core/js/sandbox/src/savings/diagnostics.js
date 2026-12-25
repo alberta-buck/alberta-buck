@@ -43,7 +43,7 @@ const MARKET_FIELDS = [
   "basket_cash", "basket_relief", "sleeve_value",
 ];
 const OPERATING_FLOWS = [
-  "improvements_usdc", "released_usdc", "basket_saving_usdc",
+  "improvements_usdc", "released_usdc", "basket_saving_usdc", "cushion_saving_usdc",
   "payroll_due_usdc", "payroll_usdc", "planned_spending_usdc", "spending_usdc", "saved_usdc", "household_sales_usdc",
   "payroll_misses", "spending_misses", "buy_cash_limited_usdc", "buy_quoted_buck", "sell_quoted_usdc",
   "buy_received_buck", "sell_received_usdc",

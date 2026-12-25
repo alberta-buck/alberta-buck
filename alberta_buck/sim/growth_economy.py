@@ -43,6 +43,7 @@ K_MONTHS                        = 6             # K closes a sixth of its gap a 
 FIRST_AGE, RETIRE_AGE, LAST_AGE = 25, 65, 89
 FIRM_LIFE                       = 40
 PREMIUM                         = .0025         # yearly insurance on what is accepted
+PUBLIC, PUBLIC_WEAR             = .7, .03       # public works there already, in years of output, and yearly wear
 BUILD_YEARS                     = 2             # firms close the gap to the assets they want over this long
 AGES                            = np.arange(FIRST_AGE, LAST_AGE + 1)
 FIRM_AGES                       = np.arange(FIRM_LIFE)
@@ -64,6 +65,9 @@ class Economy:
     closing_renewal: float      = .2
     # Appetite to issue: the share of the limit each stage uses. Closing firms never redraw.
     pledged: float              = .193          # share of assets insured for BUCKs, besides what BUCKs bought. Sets K 0.5
+    reluctance: float           = 0.            # above 0, owners insure when it pays: the yearly gain, as a share of an asset, that wins them all
+    insurance: float            = PREMIUM       # yearly cost, as a share of the asset
+    borrowing: float            = .03           # yearly cost, after inflation, of the loans that BUCKs replace
     young_use: float            = 1.
     middle_use: float           = .5
     retired_use: float          = 0.            # above 0, retired owners draw on their homes to live
@@ -93,6 +97,18 @@ class Economy:
     owner_return: float         = 0.            # what firms' owners need on their own money. Above 0, firms buy what earns it
     repay_rate: float           = .2            # principal a firm that repays retires a year
     pension: float              = .35           # of the average wage, paid by workers
+    hours: float                = 1.            # worked, against today's
+    # Projects: BUCK bonds raise the whole cost at launch, the money is spent as work is done, and
+    # the finished homes and businesses are sold to citizens. Yields are net of default insurance.
+    launch: float               = 0.            # new projects a year, as a share of output
+    launch_timing: float        = 0.            # how much faster they launch for each 1% that the BUCK is cheap
+    build_time: float           = 3.
+    public: float               = .3            # share that builds roads and hospitals, repaid from taxes over `maturity`
+    business: float             = .4            # share that builds businesses. The rest builds homes
+    creates: float              = 1.            # share of the money that builds anything. The rest is consumed, and taxes repay it
+    maturity: float             = 10.
+    crowding: float             = .5            # share of the money that would otherwise have bought firms' shares
+    dealers: float              = 0.            # share of bonds held by owners who issue BUCKs to buy them. Savers hold the rest
 
 
 @dataclass(frozen=True)
@@ -168,7 +184,12 @@ class World:
         self.basket             = e.basket_months * self.spent
         self.income             = .8 / 12 * self.n
         self.closed             = [0., 0.]      # principal of firms that closed, and its monthly settlement
+        self.under_way          = []            # projects: [cost, months done, months needed]
+        self.mb = self.dd       = 0.            # BUCKs raised for work not yet done, and BUCKs issued to buy bonds
+        self.public_owed        = 0.            # bonds that taxes repay
+        self.public_built       = 0.            # beyond the public works there already
         self.k, self.trend      = .5, 0.
+        self.pledged            = e.pledged
         self.stats, self.first  = {}, None
 
     def _firm_size(self):
@@ -190,7 +211,7 @@ class World:
 
     def insured(self):
         """What each group has insured for BUCKs."""
-        (vh, vf), p             = self.value(), self.e.pledged
+        (vh, vf), p             = self.value(), self.pledged
         return p * vh + (1 - p) * np.minimum(vh, self.price * self.bh), p * vf + (1 - p) * np.minimum(vf, self.bf)
 
     def coverage(self):
@@ -211,16 +232,43 @@ class World:
         e                       = self.e
         if not e.owner_return:
             return np.zeros(FIRM_LIFE)
-        issued                  = UTILIZATION * k
-        cost                    = e.firm_wear + (1 - issued) * e.owner_return + issued * PREMIUM
+        issued                  = min(1., UTILIZATION * k)
+        cost                    = e.firm_wear + (1 - issued) * e.owner_return + issued * e.insurance
         earns                   = e.capital_share * 12 * self.output / self.kf.sum()
         gap                     = (earns / cost) ** (1 / (1 - e.capital_share)) - 1
         return np.where(CLOSING, 0, self.kf) * max(gap / BUILD_YEARS, -e.firm_renewal * e.firm_wear) / 12
 
+    def _projects(self, y):
+        """Launch, work and finish. Returns this month's launches, work done and completions, at cost."""
+        e                       = self.e
+        cheap                   = 100 * held_gap(self)
+        launched                = e.launch * y * min(3., max(0., 1 + e.launch_timing * cheap))
+        if launched:
+            self.under_way.append([launched, 0, max(1, round(12 * e.build_time))])
+        done                    = finished = 0.
+        for project in self.under_way:
+            project[1]         += 1
+            done               += project[0] / project[2]
+            finished           += project[0] * (project[1] == project[2])
+        self.under_way          = [p for p in self.under_way if p[1] < p[2]]
+        return launched, done, finished
+
+    @property
+    def wip(self):
+        return sum(cost * done / months for cost, done, months in self.under_way)
+
+    def _public_lift(self):
+        """Output against what the public works already there allow. Bom & Ligthart (2014) average 0.106."""
+        there                   = PUBLIC * self.living * self.n.sum()
+        return (1 + self.public_built / there) ** .1
+
     def step(self):
         e, dt                   = self.e, 1 / 12
         workers                 = self.n * ~RETIRED
-        self.output             = y = dt * self.scale * self.tfp * workers.sum() ** (1 - e.capital_share) \
+        # Owners take up to five years to act on what insuring their assets pays.
+        gain                    = UTILIZATION * self.k * (e.borrowing + RELIEF) - e.insurance
+        self.pledged            = e.pledged if not e.reluctance else self.pledged + (min(1., max(0., gain / e.reluctance)) - self.pledged) / 60
+        self.output             = y = dt * self.scale * self.tfp * self._public_lift() * (e.hours * workers.sum()) ** (1 - e.capital_share) \
             * self.kf.sum() ** e.capital_share
         people                  = self.n.sum()
         self.first              = self.first or 12 * y / people
@@ -267,11 +315,25 @@ class World:
         self.trend              = min(.05, max(-.05, self.trend + .01 * gap))
         dm_h                    = (want_h - self.mh) / 3 + self.trend * want_h
         dm_f                    = (want_f - self.mf) / 3 + self.trend * want_f
-        need                    = dm_h.sum() + dm_f.sum() + dem_h.sum() + dem_f.sum() + burn_f + burn_h.sum()
+        # Projects. Buyers of what is finished issue what K allows against it, and pay the rest from savings.
+        launched, done, finished = self._projects(y)
+        built                   = e.creates * finished
+        built_p, built_f        = e.public * built, e.business * built
+        built_h                 = built - built_p - built_f
+        sold_c                  = built_h + built_f
+        dm_b                    = launched - done
+        dem_b                   = self.mb * RELIEF * dt
+        # Dealers keep what they issued equal to their bonds. Relief on it is their income, and they issue it again.
+        relief_d                = min(self.fund, cover * self.dd * RELIEF * dt)
+        self.fund              += dem_b - relief_d
+        self.public_owed       += finished - sold_c - self.public_owed * dt / e.maturity
+        bonds                   = self.wip + self.mb + dm_b + self.public_owed
+        new_d                   = e.dealers * bonds - (self.dd - relief_d)
+        need                    = dm_h.sum() + dm_f.sum() + dem_h.sum() + dem_f.sum() + burn_f + burn_h.sum() + dm_b + dem_b - new_d
         low, high               = 0., 4.
         for _ in range(24):
             mid                 = (low + high) / 2
-            offered             = sum(x.sum() for x in self._issue(mid)) + UTILIZATION * mid * np.maximum(0, self._worthwhile(mid)).sum()
+            offered             = sum(x.sum() for x in self._issue(mid)) + UTILIZATION * mid * (np.maximum(0, self._worthwhile(mid)).sum() + sold_c)
             low, high           = (mid, high) if offered < need else (low, mid)
         wanted_k                = high
         self.k = k              = min(K_MAX, max(K_MIN, self.k + (high - self.k) / K_MONTHS))
@@ -279,7 +341,8 @@ class World:
         worthwhile              = self._worthwhile(k)
         lent                    = UTILIZATION * k * np.maximum(0, worthwhile)       # BUCKs that buy those assets
         usual, new_f            = new_f, new_f + lent
-        extra                   = new_h.sum() + new_f.sum() - need      # nonzero while K lags or sits at a rail
+        new_c                   = UTILIZATION * k * sold_c      # issued against finished projects
+        extra                   = new_h.sum() + new_f.sum() + new_c - need      # nonzero while K lags or sits at a rail
         dm_h, dm_f              = dm_h + extra * want_h / total, dm_f + extra * want_f / total
 
         # Firms renew, grow and buy second-hand first. Owners of the firms receive or put in the rest.
@@ -296,6 +359,8 @@ class World:
         left                    = np.maximum(1, LAST_AGE + 1 - AGES)
         sold                    = np.where(RETIRED, self.shares * book * dt / left, 0)
         bought                  = e.saving * np.maximum(self.income, 0) * young_h + put_in
+        crowded                 = min(e.crowding * launched, bought.sum())
+        bought                  = bought * (1 - crowded / max(1e-12, bought.sum()))
         fresh                   = bought.sum() - sold.sum()
         build_f                 = rate * e.firm_wear * dt * self.kf + e.to_firms * usual + worthwhile
         build_f                += np.where(GROWING, np.maximum(0, full - self.kf) / 24, 0)
@@ -315,9 +380,12 @@ class World:
         build_h                 = np.minimum(build_h, .4 * np.maximum(income, 0))
         build_h                += e.to_homes * new_h * young_h
         stored                  = (e.basket_months * self.spent - self.basket) / 12
-        spent                   = income + new_h + sold - bought - build_h - stored - dm_h - dem_h - burn_h
+        # Savers fund the rest of the bonds, and everyone pays projects' demurrage in their prices.
+        lent                    = launched + dem_b - new_d - new_c
+        spent                   = income + new_h + sold - bought - build_h - stored - dm_h - dem_h - burn_h - lent * income / income.sum()
+        self.mb, self.dd        = self.mb + dm_b, self.dd - relief_d + new_d
 
-        assert abs(spent.sum() + build_h.sum() + paid_f + stored.sum() - y) < 1e-6 * y, "goods do not balance"
+        assert abs(spent.sum() + build_h.sum() + paid_f + stored.sum() + done - y) < 1e-6 * y, "goods do not balance"
         self.home               = self.home * (1 - e.home_wear * dt) + build_h
         self.kf                 = self.kf * (1 - e.firm_wear * dt) + build_f
         self.basket            += stored
@@ -329,12 +397,19 @@ class World:
         self.shares             = holdings / holdings.sum()
         self.spent              = .9 * self.spent + .1 * np.maximum(spent, 0)
         self.dh, self.df        = self.dh + new_h, self.df + new_f
+        buyers                  = self.n * ~RETIRED / workers.sum()
+        firms                   = np.where(CLOSING, 0, self.kf) / (self.kf * ~CLOSING).sum()
+        self.home, self.bh      = self.home + built_h * buyers / self.price, self.bh + built_h * buyers / self.price
+        self.kf, self.bf        = self.kf + built_f * firms, self.bf + built_f * firms
+        self.dh, self.df        = self.dh + UTILIZATION * k * built_h * buyers, self.df + UTILIZATION * k * built_f * firms
+        self.public_built      += built_p - self.public_built * PUBLIC_WEAR * dt
         self.mh, self.mf        = self.mh + dm_h, self.mf + dm_f
         self.tfp               *= (1 + e.technology) ** dt
         self.price             *= (1 + e.home_price_drift) ** dt
         self.month             += 1
         shortfall               = self._year_end(cover) if self.month % 12 == 0 else 0.
-        held, issued            = self.mh.sum() + self.mf.sum() + self.fund, self.dh.sum() + self.df.sum() + self.closed[0]
+        held                    = self.mh.sum() + self.mf.sum() + self.mb + self.fund
+        issued                  = self.dh.sum() + self.df.sum() + self.closed[0] + self.dd
         assert abs(held - issued) < 1e-6 * issued, "BUCKs held do not equal BUCKs issued"
 
         (vh, vf), (ih, if_)      = self.value(), self.insured()
@@ -344,6 +419,10 @@ class World:
             k=k, wanted_k=wanted_k, bvib=1 + held_gap(self), profit=float(12 * e.capital_share * y / self.kf.sum() - e.firm_wear), output=12 * y, per_person=12 * y / people,
             issued=issued / (12 * y), homes=vh.sum() / (12 * y), capital=vf.sum() / (12 * y),
             invested=(build_h.sum() + paid_f) / y, consumed=spent.sum() / y, insured=float((ih.sum() + if_.sum()) / (vh.sum() + vf.sum())), coverage=cover, least_spent=float((spent / self.n).min() / (y / people)),
+            bonds=bonds / (12 * y), unspent=self.mb / (12 * y), dealt=self.dd / (12 * y),
+            consumption=12 * float(spent.sum() + (1 - e.creates) * done) / people,         # a person, with what bonds paid for
+            wealth=float(self.home.sum() + self.kf.sum() + self.public_built + self.wip) / people,
+            owed=float(issued + bonds) / people,
             lost=(lost * 12 + shortfall) / issued, retired_over_limit=share(self.n, payoff_h > k * ih, RETIRED),
             closing_over_limit=share(self.firms, payoff_f > k * if_, CLOSING),
             closing_under_water=share(self.firms, payoff_f > if_, CLOSING),

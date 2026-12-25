@@ -72,3 +72,11 @@ def test_consols():
     assert consols.income(1821, 1821) == 1 and consols.price_level(1913, 1821) == pytest.approx(.984, abs=.001)
     assert consols.real_return(1821, 1913) == pytest.approx(.031, abs=.0005)
     assert consols.real_return(1914, 1975) < 0
+
+
+def test_projects_hold_money_and_leave_wealth():
+    base, built = run(30), run(30, launch=.04)
+    assert end(built, "unspent") == pytest.approx(.04 * 3 / 2, rel=.15)     # half the cost of three years' launches
+    assert end(built, "wealth") > end(base, "wealth")
+    assert end(run(30, launch=.04, creates=0.), "wealth") < end(base, "wealth")     # consumed, and paid for with firms' shares
+    assert end(run(30, launch=.04, dealers=1.)) < end(built) - .1           # owners who hold bonds use up room

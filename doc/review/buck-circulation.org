@@ -24,6 +24,7 @@ Compare both openings before interpreting equilibrium K.
 - [ ] [[file:buck-circulation/task-013.org][013 · Local lending that returns repaid principal]]
 - [ ] [[file:buck-circulation/task-014.org][014 · K in growing, steady and retiring economies]]
 - [ ] [[file:buck-circulation/task-015.org][015 · Profitable firms that raise their own capital]]
+- [ ] [[file:buck-circulation/task-016.org][016 · Projects, BUCK bonds and who holds them]]
 
 Start with [[file:buck-circulation/task-012.org][012]] for current findings, decisions and next steps. Open an
 older task only when 012 to 014 refer to it.
