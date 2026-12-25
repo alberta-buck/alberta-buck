@@ -26,8 +26,9 @@ hardly moves K.  So K tells you how much room there is.  It does not
 tell you how well you are doing.
 
 For that we asked a different question.  Which economies hold a steady
-price for thirty years, and are still bad to live in?  About a quarter
-of them, it turns out.  And what do you do when you find you are in one?
+price for thirty years, and are still bad to live in?  Plenty, it turns
+out: they can have almost any K.  And what do you do when you find you
+are in one?
 
 Every figure here is drawn by the code printed above it.  ([PDF],
 [Text])
@@ -51,10 +52,11 @@ Table of Contents
 14. When things go wrong
 15. Starting from nothing
 16. What holds the price still
-17. A pension you could retire on
-18. The insurer's trick, and its price
-19. What this can't tell you
-20. Try it
+17. Does it work on the real thing?
+18. A pension you could retire on
+19. The insurer's trick, and its price
+20. What this can't tell you
+21. Try it
 
 
 [PDF] <https://perry.kundert.ca/images/alberta-buck-levers.pdf>
@@ -148,7 +150,8 @@ Table of Contents
   │ print(f"homes and their land            {rest['homes']:.2f}   2.60")
   │ print(f"built and renewed each year     {rest['invested']:.2f}   0.19 to 0.23")
   │ print(f"the yield                       {rest['time_price']:.1%}   1% to 5%")
-  │ print(f"\nK {rest['k']:.2f}, BVIB {rest['bvib']:.3f}, assets insured {rest['insured']:.0%}")
+  │ print(f"\nK {rest['k']:.2f}, BVIB {rest['bvib']:.3f},", end=" ")
+  │ print(f"assets insured {rest['insured']:.0%}")
   │ later = ge.run(30)
   │ k, bvib = ge.end(later), ge.end(later, "bvib")
   │ print(f"30 years on, untouched: K {k:.2f}, BVIB {bvib:.3f}")
@@ -194,8 +197,9 @@ Table of Contents
   │ k, near = plot.drawn()
   │ for name, some in (("all of them", k), ("like Canada", k[near])):
   │     low, mid, high = np.quantile(some, (.25, .5, .75))
-  │     print(f"{name}: {len(some):3}, middle one {mid:.2f}, half of them {low:.2f} to {high:.2f},",
-  │           f"above 0.6: {(some > .6).mean():.0%}")
+  │     print(f"{name}: {len(some):3}, middle one {mid:.2f},", end=" ")
+  │     print(f"half of them {low:.2f} to {high:.2f},", end=" ")
+  │     print(f"above 0.6: {(some > .6).mean():.0%}")
   └────
 
   ┌────
@@ -473,11 +477,10 @@ Table of Contents
   │ 
   │ row = "{:34} {:>10} {:>10}".format
   │ print(row("", "treadmill", "healthy"))
-  │ for key, name in (("saving", "pay that workers save"), ("cash_months", "months of cash"),
-  │                   ("basket_months", "months in the basket"), ("launch", "bonds sold a year, of output"),
-  │                   ("creates", "share of them that build"), ("repaying", "firms that repay")):
-  │     a, b = (getattr(ge.replace(ge.NEUTRAL, **h), key) for h in (hl.TREADMILL, hl.HEALTHY))
-  │     print(row(name, *(f"{x:g}" if "months" in key else f"{x:.0%}" for x in (a, b))))
+  │ for key, name in hl.CHOSEN.items():
+  │     form = "{:g}" if "months" in key else "{:.0%}"
+  │     print(row(name, form.format(hl.TREADMILL.get(key, 0)),
+  │               form.format(hl.HEALTHY[key])))
   └────
 
   ┌────
@@ -508,8 +511,8 @@ Table of Contents
   on sound money for as long as you like.
 
 
-13.0.1 Which habits matter?
-╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+13.1 Which habits matter?
+─────────────────────────
 
   We drew 400 economies at random, and compared each with the middle one
   on all four counts.  Call it healthy if it does better on every one,
@@ -526,18 +529,19 @@ Table of Contents
   │ rows, score = hl.drawn()
   │ k = np.array([r["k"] for _, r in rows])
   │ steady = np.mean([r["low"] > .9 and r["high"] < 1.1 for _, r in rows])
-  │ print(f"{len(rows)} economies.  BVIB within 10% of 1 throughout: {steady:.0%}")
+  │ print(f"{len(rows)} economies.  BVIB within 10% of 1: {steady:.0%}")
   │ print("the middle one's habits        degenerate   healthy")
   │ for key in ("saving", "launch", "creates", "basket_months", "cash_months"):
   │     x = np.array([h[key] for h, _ in rows])
   │     a, b = np.median(x[score == 0]), np.median(x[score == 4])
   │     form = "{:.1f}" if "months" in key else "{:.1%}"
   │     print(f"{hl.NAMES[key]:30} {form.format(a):>10} {form.format(b):>9}")
-  │ print(f"{'K':30} {np.median(k[score == 0]):10.2f} {np.median(k[score == 4]):9.2f}")
+  │ bad, good = np.median(k[score == 0]), np.median(k[score == 4])
+  │ print(f"{'K':30} {bad:10.2f} {good:9.2f}")
   └────
 
   ┌────
-  │ 400 economies.  BVIB within 10% of 1 throughout: 100%
+  │ 400 economies.  BVIB within 10% of 1: 100%
   │ the middle one's habits        degenerate   healthy
   │ Pay that workers save                9.1%     17.8%
   │ Bonds sold, of output                2.0%      1.5%
@@ -576,12 +580,14 @@ Table of Contents
   │         yearly = lambda r: r["consumption"].reshape(-1, 12).mean(1)
   │         fall.append((yearly(hit) / yearly(calm) - 1).min())
   │         price += [hit["bvib"].min(), hit["bvib"].max()]
-  │     print(f"{name:40} {fall[0]:8.1%} {fall[1]:9.1%}   {min(price):.2f} to {max(price):.2f}")
+  │     prices = f"{min(price):.2f} to {max(price):.2f}"
+  │     print(f"{name:40} {fall[0]:8.1%} {fall[1]:9.1%}   {prices}")
   └────
 
   ┌────
   │ consumption, worst year in twelve        treadmill   healthy     BVIB
   │ a tenth less is made for two years          -6.5%     -6.4%   0.99 to 1.01
+  │ ... and half lose faith in the BUCK         -6.3%     -6.4%   0.85 to 1.65
   │ outsiders stop lending                      -8.0%      0.0%   0.99 to 1.01
   │ homes lose a fifth in a year                -0.1%     -0.5%   1.00 to 1.00
   │ people want 30% more money for a year       -0.1%     -0.5%   0.98 to 1.01
@@ -591,6 +597,14 @@ Table of Contents
   /A bad harvest/ hurts everyone about the same.  A tenth less is made
   for two years, people live off the basket, and they lose 6% at worst.
   Good habits don't make it rain.
+
+  /Lost faith/ is the one to fear.  Same harvest, but for its two years
+  half the people stop expecting one basket and bet on the trend
+  instead.  BVIB swings from 0.85 to 1.65.  Good habits are no
+  protection.  The healthy economy holds more money, so it has more to
+  throw around.  It settles once the faith returns.  (The table says it
+  costs nothing in bread.  Don't believe that.  Our people's plans don't
+  depend on the price, and yours do.)
 
   /Falling homes/ hardly matter.  Nobody can call in a BUCK because a
   house got cheaper, so nobody is forced to sell.  In 2008 this was the
@@ -606,8 +620,8 @@ Table of Contents
   everything that would have been built.
 
 
-14.0.1 What to do about it
-╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+14.1 What to do about it
+────────────────────────
 
   Suppose you are on the treadmill the day the lending stops.  You can
   carry on.  Or you can take a year to change: save 17%, sell half as
@@ -627,9 +641,13 @@ Table of Contents
   if they had carried on, have twice the runway, and live almost as well
   as if the lending had never stopped, on a third of the debt.
 
-  Nobody had to cut.  They only had to wait, which is what saving is.
-  Twelve years is a long time to ask of voters, though, and that may be
-  why so few places do it before they must.
+  We changed our guesses thirteen ways, about risk, wages, how fast the
+  yield moves and how people respond to it.  Changing always won, and
+  drew level somewhere between year eight and year seventeen.
+
+  Nobody had to cut much.  They only had to wait, which is what saving
+  is.  Twelve years is a long time to ask of voters, though, and that
+  may be why so few places do it before they must.
 
 
 15 Starting from nothing
@@ -660,9 +678,9 @@ Table of Contents
   /Too few owners/ is the dangerous one.  People want BUCKs, not enough
   are issued, and K sits at its limit with nothing left to give.  If
   people expect one basket again, they wait, and the BUCK is 3% or 4%
-  dear for a decade or two.  If nobody waits, it is a third dear, and
-  worse was possible, as we found when we tried it on the contracts
-  themselves.
+  dear for a decade or two.  If nobody waits, it buys half as much again
+  as it should, and worse is possible, as we found when we tried it on
+  the contracts themselves.
 
   Five years ahead is survivable.  So the rule for insurers is simple.
   Enrol owners about as fast as people come to be paid in BUCKs, and
@@ -715,7 +733,70 @@ Table of Contents
   tomorrow.  You need the first to earn the second.
 
 
-17 A pension you could retire on
+17 Does it work on the real thing?
+══════════════════════════════════
+
+  A model agrees with whoever wrote it.  So we tried the same levers on
+  the BUCK's own contracts, running on a simulated chain, with trading
+  pools, arbitrage, the real controller, and firms, citizens and owners
+  who have to pay each other.  Each run is four years.  They take hours,
+  so this figure is drawn from results we kept.
+
+  ┌────
+  │ plot.contracts("images/levers-contracts.png")
+  └────
+
+  <file:images/levers-contracts.png>
+
+
+  ┌────
+  │ kept = plot.sandbox()
+  │ last = lambda name, key: np.mean(kept[name][key][-52:])
+  │ print("year four                         K    BVIB")
+  │ for name, run in plot.YEAR_FOUR.items():
+  │     print(f"{name:31} {last(run, 'k'):.2f}   {last(run, 'bvib'):.2f}")
+  └────
+
+  ┌────
+  │ year four                         K    BVIB
+  │ $10M of owners' loans           0.87   1.00
+  │ $20M                            0.78   1.01
+  │ $40M                            0.59   1.00
+  │ $80M                            0.29   1.00
+  │ $40M, 40% of payments           0.90   0.96
+  │ $40M, 60% of payments           0.90   0.94
+  │ ... and owners sell dear BUCKs  0.90   0.95
+  └────
+
+
+  /More owners, lower K./ Left.  With a fifth of payments in BUCKs, four
+  times the loans takes K from about 0.8 to 0.3.  The levers push the
+  way the model said.
+
+  /More payments, higher K./ Middle.  Here payments jump and no owners
+  are added.  K goes to its limit and stays.
+
+  /Someone has to wait./ Right.  This one we didn't see coming.  In our
+  first try, people filled their cash balances at any price.  Once K hit
+  its limit nothing stopped them, and in two years a BUCK cost as much
+  as 45 baskets.
+
+  It was our people who were broken, not the contracts.  Nobody pays 45
+  times what a thing is worth if they expect to pay once next year.
+  When we let them hold less while the BUCK is dear, the same shortage
+  left it about 10% dear at worst and 7% by the end.  When we also let
+  owners issue and sell into the high price, which is easy money, it was
+  about 5%.  Owners selling by themselves only slowed the slide.
+
+  But don't put it all down to a bug.  It is what an economy does when
+  it has run out of owners and out of faith at the same time.
+
+  Two warnings.  With few owners K swings, between 0.45 and 0.9 over two
+  or three years, more than our small model shows.  And four years is
+  not long.  Several of these were still moving when we stopped.
+
+
+18 A pension you could retire on
 ════════════════════════════════
 
   If cash is for spending, where do savings go?  In our model, into
@@ -788,7 +869,7 @@ Table of Contents
   not protect you from the company.
 
 
-18 The insurer's trick, and its price
+19 The insurer's trick, and its price
 ═════════════════════════════════════
 
   One kind of company fits this especially well.  Everyone who issues
@@ -814,7 +895,8 @@ Table of Contents
   │     print(f"  {bond:.1%}        {k:.2f}          {half:5.1%}       {more:5.1%}")
   │ k = ins.k_needed(.04, need=.12)
   │ shares = ins.share_yield(k, .04)
-  │ print(f"With 4% bonds the pool earns 12% at K {k:.2f}, and the shares {shares:.0%}.")
+  │ print(f"With 4% bonds the pool earns 12% at K {k:.2f},", end=" ")
+  │ print(f"and the shares {shares:.0%}.")
   └────
 
   ┌────
@@ -850,7 +932,7 @@ Table of Contents
   pension is a claim on people who are still working.
 
 
-19 What this can't tell you
+20 What this can't tell you
 ═══════════════════════════
 
   The model is a map, and a small one.
@@ -879,7 +961,7 @@ Table of Contents
   the room back?  Everything we pulled was one of those.
 
 
-20 Try it
+21 Try it
 ═════════
 
   The model is one file, [growth_economy.py].  Ask it something we

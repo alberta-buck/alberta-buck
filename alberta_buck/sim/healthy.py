@@ -34,7 +34,7 @@ WEEK, YEARS                     = 36., 30       # hours worked in the neutral ec
 MEASURES                        = ("work", "owes", "owns", "runway")
 # Two stable economies, a generation apart in habits.
 TREADMILL                       = dict(saving=.09, cash_months=2.5, basket_months=2., launch=.04, creates=0., outside=2., home_price_drift=.01)
-HEALTHY                         = dict(saving=.17, cash_months=6.4, basket_months=12., launch=.02, public=1., business=0., repaying=1.)
+HEALTHY                         = dict(creates=1., saving=.17, cash_months=6.4, basket_months=12., launch=.02, public=1., business=0., repaying=1.)
 LIVES                           = {"treadmill": TREADMILL, "like Canada": {}, "healthy": HEALTHY}
 HABITS                          = dict(
     saving=(.07, .20), cash_months=(1.5, 8.), basket_months=(1., 12.), repaying=(0., 1.), launch=(0., .04),
@@ -42,12 +42,16 @@ HABITS                          = dict(
 # What can go wrong. Each gives the settings it moves, by years since it began.
 SHOCKS                          = {
     "a tenth less is made for two years": lambda year: dict(harvest=.9) if year < 2 else {},
+    "... and half lose faith in the BUCK": lambda year: dict(harvest=.9, anchored=.5) if year < 2 else {},
     "outsiders stop lending": lambda year: dict(outside=0.),
     "homes lose a fifth in a year": lambda year: dict(home_price_drift=-.2) if year < 1 else {},
     "people want 30% more money for a year": lambda year: dict(cash_months=lambda months: 1.3 * months) if year < 1 else {},
 }
 # What the treadmill can do once outsiders stop lending. New habits take a year.
 ANSWERS                         = {"carry on": {}, "take up healthy habits": HEALTHY}
+CHOSEN                          = dict(
+    saving="pay that workers save", cash_months="months of cash", basket_months="months in the basket", launch="bonds sold a year, of output",
+    creates="share of them that build", repaying="firms that repay")
 NAMES                           = dict(
     saving="Pay that workers save", cash_months="Months of cash", basket_months="Months in the basket", repaying="Firms that repay",
     launch="Bonds sold, of output", creates="Share of bonds that build", public="Public works among them", outside="Outsiders' eagerness to lend",

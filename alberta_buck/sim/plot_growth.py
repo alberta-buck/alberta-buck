@@ -322,6 +322,11 @@ SWEEPS                          = {
 }
 
 
+YEAR_FOUR                       = {
+    "$10M of owners' loans": "ar/wait-loans-10m", "$20M": "ar/wait-loans-20m", "$40M": "ar/wait", "$80M": "ar/wait-loans-80m",
+    "$40M, 40% of payments": "ar/wait-40", "$40M, 60% of payments": "ar/wait-60", "... and owners sell dear BUCKs": "as/both-60"}
+
+
 def keep_sandbox(folder):
     """Keep a little of each long sandbox run. They come from core/js/bin/savings-circulation.mjs and take hours."""
     kept                        = {}

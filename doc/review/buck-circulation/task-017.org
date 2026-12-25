@@ -210,11 +210,14 @@ reaches 0.9 within a year. Then BVIB falls all the way to *0.02*: a BUCK at 45 t
   loan. =--owner-tempted-pct 67= lets them, from 3% dear, against homes with and
   without a mortgage. They keep the dollars and buy back when the price returns.
   Off by default. Sandbox only.
-- [ ] Sweep as: owners who sell dear, with and without people who wait, five runs.
+- [X] Sweep as: owners who sell dear, five runs, all exit 0. At 60% they only slow the
+  slide by themselves, to 0.73 after four years. With people who wait BVIB stays above 0.93.
 - The paper's model shows the same danger once nobody waits: owners at half the pace of
   payments take BVIB to 0.64, against 0.96 when people expect one basket.
 - I stopped the three 60% runs once the cause was clear.
-- [ ] Sweep ar: the same cases with people who wait, nine runs of four years.
+- [X] Sweep ar: people who wait, nine runs, all exit 0. BVIB never falls below 0.90. K in
+  year four is 0.87, 0.78, 0.59 and 0.29 with 10M, 20M, 40M and 80M of loans, and 0.90 at
+  40% or 60% of payments.
 
 ** Healthy, degenerate, and shocks
 Perry asked for sets of habits that are stable but bad to live in, and good ones,
@@ -239,7 +242,17 @@ what they own, and months of runway.
   drawn. The books check caught it.
 - Perry, 2026-12-25: if the evidence says K rests near 0.5, go with it. It does.
 
+** The paper
+[[file:../../../alberta-buck-levers.org][What Moves K]], v2, is finished: the measured economy, the yield, 600 random economies, six
+levers, healthy and degenerate, shocks, spreading, trust, and the contracts. Its
+contract figure draws from sandbox-k.json, kept by =plot_growth.keep_sandbox=.
+
 ** Next
+- [ ] Sandbox: make the savings market, =expecting 9= and =owner-tempted-pct 67= the page's
+  defaults, move single households' loans to owner cohorts, then delete the duplicates.
+- [ ] Sandbox: with few owners K swings from 0.45 to 0.9 over two or three years. Why, and
+  does the paper's model miss it?
+- [ ] Half the people losing faith swings BVIB from 0.85 to 1.65. What would steady that?
 - [X] 1,000 random economies with every part on. K rests at 0.52 in the middle
   one, 0.44 to 0.60 in the middle half, and above 0.6 in 24%. Matching any one
   measurement changes this little (22% to 36% above 0.6). Only 14 match all
