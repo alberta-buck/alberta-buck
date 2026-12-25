@@ -183,10 +183,28 @@ Sweep an, twelve runs of four years, all exit 0. Mean K by year:
 - Firms paid for every new asset in BUCKs while 20% of other pay was in BUCKs.
   With the savings market they issue only what replaces a loan, 5% to 19% of an
   asset at K 0.3 to 0.6, and pay the rest in dollars.
-- [ ] Sweep ao: the savings market, six runs of four years.
+- [X] Sweep ao, the savings market, six runs of four years, all exit 0. The bust
+  is gone. K dips to 0.36 around day 480 and then climbs without a break to 0.59, with BVIB
+  0.98 to 1.03. Four months' cash ends at 0.63, projects at 1% at 0.66, slow
+  growth at 0.50.
 - With the savings market K drifts down without a boom, to 0.41 after a year and
   0.32 in slow growth. The paper's model expects 0.21 at 20% of payments when
   every owner joins at once. Firms buying in BUCKs had been holding K up.
+
+** Sandbox: at K's limit, nothing held the price
+Payments jump from 20% to 60% in sweep ap, with no more owners than before. K
+reaches 0.9 within a year. Then BVIB falls all the way to *0.02*: a BUCK at 45 times its worth. At
+40% it falls to 0.87.
+
+- Citizens and firms were filling fixed BUCK reserves at any price. The paper's
+  model has people who expect one basket and wait. There the same shortage moves
+  BVIB by 3% or 4%.
+- =--operating-expecting 9= adds them: reserves shrink 9% for each 1% the BUCK is
+  dear, and grow when it is cheap. Off by default.
+- Owners without a loan would also issue BUCKs that sell for far more than a
+  basket. Neither model has them yet.
+- I stopped the three 60% runs once the cause was clear.
+- [ ] Sweep ar: the same cases with people who wait, nine runs of four years.
 
 ** Next
 - [X] 1,000 random economies with every part on. K rests at 0.52 in the middle
@@ -199,6 +217,11 @@ Sweep an, twelve runs of four years, all exit 0. Mean K by year:
   *Do not quote the saving.* It sits at the limit I set, pushes the yield to its
   -2% floor and inflates land and money. Fixed since: people save less below a yield
   of 0 and nothing at -2%. Run the planner again.
+- [X] The planner again, on the corrected model. All four starts still say work 10%
+  to 15% more for ten years and then 4% to 5% less, save 27% to 35%, and build
+  mostly public works. The rest differs from start to start: projects now run
+  from none to 6% of output, and K at 30 years from 0.16 to 0.86. Saving still
+  presses its limit. The gains are real only in direction. Not in the paper.
 - [X] Sandbox: a yield, and firms that borrow only what they need.
 - [X] Sandbox: adoption that follows trust. =--operating-trust-pct=.
 - Firms may earn more than Canada's do. Perry: a BUCK economy lets good firms

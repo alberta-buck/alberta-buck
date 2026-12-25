@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { assetsWorthTheYield, lentShare } from "../src/agents/asset-books.js";
-import { trustedBp } from "../src/agents/operating-economy.js";
+import { heldPpm, trustedBp } from "../src/agents/operating-economy.js";
 import { SavingsMarket, USUAL_YIELD, appetite } from "../src/agents/savings-market.js";
 import { artifactsAvailable, loadAnyArtifact, nodeWebevmSession, repoRoot } from "../src/nodefs.js";
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
@@ -23,6 +23,13 @@ test("payments in BUCKs spread while the price is steady, and shrink faster when
   assert.ok(year(1) > 2_600 && year(1) < 3_000);
   assert.ok(Math.abs(year(1.03) - 2_000) < 1);
   assert.ok(2_000 - year(1.2) > year(1) - 2_000);
+});
+
+test("people wait while the BUCK is dear and stock up while it is cheap", () => {
+  assert.equal(heldPpm(.5, 0), 1_000_000n);
+  assert.equal(heldPpm(1, 9), 1_000_000n);
+  assert.ok(heldPpm(.95, 9) < 650_000n && heldPpm(1.05, 9) > 1_500_000n);
+  assert.ok(heldPpm(.02, 9) < 1_000n && heldPpm(5, 9) < 5_000_000n);
 });
 
 test("the yield rises when more is wanted than saved", async () => {

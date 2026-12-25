@@ -61,6 +61,7 @@ function incomePolicy(sets) {
     endBp: policySetting(sets, "operating_adoption_end_pct", 10, 0, 100, 100),
     adoptionDays: policySetting(sets, "operating_adoption_days", 0, 0, 36_500),
     trustPct: policySetting(sets, "operating_trust_pct", 0, 0, 500),
+    expecting: policySetting(sets, "operating_expecting", 0, 0, 30),
     shortDays: policySetting(sets, "operating_short_days", 14, 1, 365),
     midDays: policySetting(sets, "operating_mid_days", 7, 0, 365),
     businessDays: policySetting(sets, "operating_business_days", 27, 1, 365),
@@ -75,6 +76,15 @@ function incomePolicy(sets) {
 export function trustedBp(bp, bvib, yearlyPct) {
   const share = bp / 10_000, steady = Math.max(-3, 1 - Math.abs(bvib - 1) / .03);
   return Math.min(10_000, Math.max(200, bp + 10_000 * yearlyPct / 100 * share * (1.02 - share) * steady * 7 / 365));
+}
+
+const PPM = 1_000_000n;
+
+/** What people and firms hold beside their bills, in ppm of what they would at one
+ *  basket. They expect the BUCK back there, so they wait while it is dear and
+ *  stock up while it is cheap. `expecting` is the % they shed for each 1%. */
+export function heldPpm(bvib, expecting) {
+  return BigInt(Math.round(1e6 * Math.exp(Math.min(1.5, expecting * (bvib - 1)))));
 }
 
 export function adoptionBp(policy, elapsed) {
@@ -267,6 +277,7 @@ export class OperatingEconomy {
     // Dollar wages keep their buying power when this is on. BUCK wages always do.
     this.wagesFollowBasket = settings.wagesFollowBasket ?? false;
     this.fair = { num: 1n, den: 1n };
+    this.held = PPM;
     // Adopters move this share of retained USDC wages into the basket.
     this.basketSavingPct = BigInt(settings.basketSavingPct ?? 0);
     this.basketSavings = 0n;
@@ -354,7 +365,7 @@ export class OperatingEconomy {
   /** Daily spending on usual pay. Reserves follow it, not one busy week. */
   get usualSpending() { return this.usualPay == null ? this.dailySpending : this.spendingFrom(this.usualPay); }
   get shortTarget() { return BigInt(this.incomePolicy?.shortDays ?? 14) * this.usualSpending; }
-  get midTarget() { return BigInt(this.incomePolicy?.midDays ?? 45) * this.usualSpending; }
+  get midTarget() { return BigInt(this.incomePolicy?.midDays ?? 45) * this.usualSpending * this.held / PPM; }
 
   dailyWage(firm) {
     if (this.incomePolicy) return this.annualPayroll * firm.capitalBp / (BUSINESS_BP * 365n);
@@ -368,7 +379,7 @@ export class OperatingEconomy {
   }
 
   businessTarget(firm, wage, invoice) {
-    return (wage + invoice) * BigInt(firm.reserveDays);
+    return (wage + invoice) * BigInt(firm.reserveDays) * this.held / PPM;
   }
 
   dailyUsdcPayroll() {
@@ -757,6 +768,12 @@ export class OperatingEconomy {
         this.trusted = trustedBp(this.trusted ?? this.adoptionBp, Number(await world.bvib()) / 1e18, trustPct);
         this.adoptionBp = Math.round(this.trusted);
       }
+    }
+    if (this.incomePolicy?.expecting && day !== this.pricedDay) {
+      this.pricedDay = day;
+      const bvib = Number(await world.bvib()) / 1e18;
+      this.seenBvib = (this.seenBvib ?? bvib) * .8 + bvib * .2;       // about a week's prices
+      this.held = heldPpm(this.seenBvib, this.incomePolicy.expecting);
     }
     await this.admit(world, elapsed);
     if (this.customers) {
