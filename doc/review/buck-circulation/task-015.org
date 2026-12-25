@@ -1,0 +1,48 @@
+#+title: 015 · Profitable firms that raise their own capital
+[[file:../buck-circulation.org][Circulation index]] · Follows [[file:task-014.org][014]]
+
+* ACTIVE Give firms profit, then let the profitable ones grow
+Firms in the sandbox paid out all they made and got 90% back. They had no
+profit to renew assets, repay BUCKs or expand. Under BUCK a firm that makes
+assets pay should fund the next one from its own insured assets, at today's
+K, without applying to a bank.
+
+** What a firm does with its income
+1. Pays wages and suppliers.
+2. Renews what wears out, as far as its profit allows.
+3. Repays the BUCKs that bought its assets, at least as fast as they wear.
+4. Buys assets that pay at today's K. Owners fund the part K leaves them and
+   new BUCKs fund the rest.
+5. Pays owners what is left. They spend it as they spend wages.
+
+** Built, off by default
+- [X] Firms buy from each other in proportion to size and pay the difference.
+  Before, renewal went round a ring and small firms ran short. This changes
+  every run with asset books. A firm behind on wages renews nothing.
+- [X] [[file:../../../core/js/src/agents/firm-profits.js][Profit accounts]]: sales less wages, wear and insurance, each week.
+  =--operating-wage-share-pct=, below 100. 70% matches the 30% of output that
+  assets earn. Dividends follow a quarter's average profit.
+- [X] Return-seeking investment and repayment at wear, from 014.
+- In a 42-day test firms kept 13M of 67M in sales as profit, renewed all wear
+  and put 9M into new assets beside 8M of new BUCKs.
+
+** Runs
+- [ ] Sweep ag, before the ring was fixed: investment by return, no profit.
+- [ ] Sweep ah: the ring alone, then profit at wage shares 70% and 80%, owners'
+  returns of 20% and 30%, and slow growth with 20% and 30% BUCK pay.
+- Look for K that settles below about 0.75 without a cap, BVIB near 1.0,
+  steady assets a person, and no overdue wages.
+
+** Next
+- [ ] Firms differ in productivity. Those that cannot cover wages and wear
+  close. Their customers, staff and usable assets go to profitable firms, and
+  their insured assets settle the BUCKs they still owe.
+- [ ] Young firms with good prospects and few assets. What can they insure?
+- [ ] Compare a firm funded by BUCKs with one that needs a bank loan: what it
+  pays, how long it waits, and how many projects go ahead.
+- [ ] Property owners who borrow to buy or build when it pays.
+- [ ] Evidence for the return owners need (30% is chosen to fit K 0.5), assets
+  over output and the share insured.
+- [ ] Company tax. Repaying at the rate of wear is sheltered where tax and
+  book depreciation match. Faster repayment comes from taxed profit.
+- [ ] A switch for asset books and profit on the page, then new defaults.

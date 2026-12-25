@@ -29,7 +29,8 @@ export class FirmShares {
 
   async step(world, economy, elapsed) {
     if (elapsed % BUY_DAYS) return;
-    if (this.capital.size) await this.pay(world, economy);
+    // Firms with profit accounts pay their owners from profit instead.
+    if (this.capital.size && !economy.profits) await this.pay(world, economy);
     if (this.pct) await this.buy(world, economy);
   }
 

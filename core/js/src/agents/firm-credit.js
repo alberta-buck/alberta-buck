@@ -1,7 +1,8 @@
 // Firms issue BUCK against their own insured assets: buildings, vehicles,
 // equipment and stock. A firm draws only what its coming BUCK bills need
 // beyond the BUCKs it holds, and repays before it builds BUCK savings. It can
-// also repay a share of what it owes each year, from sales.
+// also repay a share of what it owes each year, from sales. BUCKs issued to
+// buy assets can be repaid as those assets wear, and no sooner.
 import { PREMIUM_RATE_BP, executeDraw, issueRoom, planDraw } from "./issue-principal.js";
 import { retirePrincipal } from "./retire-principal.js";
 
@@ -14,22 +15,24 @@ const excess = (a, b) => a > b ? a - b : 0n;
 export class FirmCredit {
   /** `assetsPct` is each firm's pledged assets as a share of its yearly BUCK
    *  wages, so they grow with the business. `days` is how far ahead credit
-   *  may cover BUCK bills. `repayPct` is the share repaid a year. */
-  constructor({ assetsPct, days, repayPct = 0 }) {
-    Object.assign(this, { assetsPct, days, repayPct, lines: new Map() });
+   *  may cover BUCK bills. `repayPct` is the share repaid a year.
+   *  `wearPct` repays what bought assets at this percentage of their wear. */
+  constructor({ assetsPct, days, repayPct = 0, wearPct = 0, wearRate = 0 }) {
+    Object.assign(this, { assetsPct, days, repayPct, wearPct, wearBp: BigInt(Math.round(wearRate * 10_000)), lines: new Map() });
   }
 
   async open(world, firm, yearlyWages) {
     const face = yearlyWages * FACE_YEARS;
     await world.pledgeInsured(firm.wallet.key, [face], PREMIUM_RATE_BP, { tag: "firm:assets" });
     const [id] = world._credits.get(firm.wallet.key.address);
-    const line = { id, face, status: "ready", issued: 0n, premium: 0n, retired: 0n, due: 0n, refusals: 0 };
+    const line = { id, face, status: "ready", issued: 0n, premium: 0n, retired: 0n, due: 0n, term: 0n, refusals: 0 };
     this.lines.set(firm.wallet.address, line);
     return this.refresh(world, line);
   }
 
   async refresh(world, line) {
     const f = await world.netCreditOps.facility(line.id);
+    line.term = min(line.term, f.issued);
     return Object.assign(line, { principal: f.issued, activated: f.activated, spendable: f.spendable });
   }
 
@@ -49,14 +52,18 @@ export class FirmCredit {
     line.enrolled = min(line.face, insured ?? wages * BigInt(this.assetsPct) / 100n);
     const owner = { address: firm.wallet.address };
     // Scheduled repayments come from BUCKs beyond the bills credit would cover.
-    line.due = min(line.principal, line.due + line.principal * BigInt(this.repayPct) / 36_500n);
+    const term = this.wearPct ? line.term : 0n;      // repaid only as the assets it bought wear
+    line.due = min(line.principal, line.due + (line.principal - term) * BigInt(this.repayPct) / 36_500n
+      + term * this.wearBp * BigInt(this.wearPct) / (100n * BP * 365n));
     const scheduled = line.due < MIN_LOT ? 0n
       : min(line.due, excess(line.spendable, bills + daily * BigInt(this.days) + 1n));
     const spare = excess(line.spendable, target + 1n);
-    const amount = min(line.principal, spare > scheduled ? spare : scheduled);
+    const early = min(spare, line.principal - term);
+    const amount = min(line.principal, early > scheduled ? early : scheduled);
     if (line.principal && amount >= min(MIN_LOT, line.principal)) {
       const done = await retirePrincipal(world, owner, line.id, amount);
       line.retired += done.retired;
+      if (amount === scheduled) line.term = excess(line.term, done.retired);
       line.due = excess(line.due, done.retired);
       line.status = done.retired ? "repaid" : done.status;
       await this.refresh(world, line);
@@ -96,6 +103,7 @@ export class FirmCredit {
         || !await executeDraw(world, { address: firm.wallet.address }, line.id, plan)) return 0n;
     line.issued += plan.amount;
     line.premium += plan.quote.premium;
+    line.term += plan.amount + plan.quote.premium;
     line.status = "invested";
     await this.refresh(world, line);
     return plan.amount;
@@ -108,6 +116,7 @@ export class FirmCredit {
       if (line.principal !== line.issued + line.premium - line.retired) throw new Error("A firm's BUCK debt does not reconcile");
     }
     return { firm_pledged_buck: sum("enrolled"), firm_debt_buck: sum("principal"), firm_issued_buck: sum("issued"),
-      firm_premium_buck: sum("premium"), firm_repaid_buck: sum("retired"), firm_credit_status: lines.map((line) => line.status) };
+      firm_premium_buck: sum("premium"), firm_repaid_buck: sum("retired"),
+      ...(this.wearPct ? { firm_term_buck: sum("term"), firm_due_buck: sum("due") } : {}), firm_credit_status: lines.map((line) => line.status) };
   }
 }

@@ -35,11 +35,14 @@ export class OperatingUsdcFlows {
 
   /** Wages and sale proceeds kept so far, before improvements and releases. */
   #retained() {
-    const payroll = total(this.#firms, "payroll");
+    const payroll = this.#earned();
     return payroll - spendingShare(payroll) + this.#proceeds;
   }
 
-  get reservedCash() { return total(this.#firms, "payroll") + this.#proceeds - total(this.#firms, "spending") - this.#improvements - this.#released; }
+  /** Wages and dividends paid to citizens. */
+  #earned() { return total(this.#firms, "payroll") + total(this.#firms, "dividends"); }
+
+  get reservedCash() { return this.#earned() + this.#proceeds - total(this.#firms, "spending") - this.#improvements - this.#released; }
 
   /** Count USDC citizens receive for surplus BUCK wages as savings. */
   creditProceeds(amount) {
@@ -61,6 +64,17 @@ export class OperatingUsdcFlows {
     return paid;
   }
 
+  /** Pay firms' owners, before the day's wages. They spend it as wages. Returns what each firm paid. */
+  async distribute(world, firms, citizen, amounts) {
+    if (this.#active || !this.#firms.length || this.#day?.phase !== "complete") throw new Error("Dividends need a settled day");
+    const paid = [];
+    for (const [i, amount] of amounts.entries()) {
+      paid.push(amount > 0n ? await this.#pay(world, firms[i], citizen, amount) : 0n);
+      this.#firms[i].dividends += paid[i];
+    }
+    return paid;
+  }
+
   async act(world, firms, citizen, shares, payrollDue, elapsed) {
     if (this.#active) throw new Error("USDC settlement is already active");
     if (!Number.isSafeInteger(elapsed) || elapsed < 0 || typeof payrollDue !== "bigint" || payrollDue < 0n
@@ -74,7 +88,7 @@ export class OperatingUsdcFlows {
     if (!this.#terms) {
       this.#terms = terms;
       this.#firms = firms.map(() => ({
-        due: 0n, payroll: 0n, spendingDue: 0n, spending: 0n, payrollMisses: 0, spendingMisses: 0, improvements: 0n,
+        due: 0n, payroll: 0n, dividends: 0n, spendingDue: 0n, spending: 0n, payrollMisses: 0, spendingMisses: 0, improvements: 0n,
       }));
     }
     if (this.#day && (elapsed < this.#day.elapsed || (elapsed === this.#day.elapsed && payrollDue !== this.#day.payrollDue)
@@ -100,7 +114,7 @@ export class OperatingUsdcFlows {
           firm.payroll += paid;
           if (paid < due) firm.payrollMisses++;
         }
-        const earned = spendingShare(total(this.#firms, "payroll")) - total(this.#firms, "spendingDue");
+        const earned = spendingShare(this.#earned()) - total(this.#firms, "spendingDue");
         allocate(earned, shares).forEach((amount, i) => { this.#firms[i].spendingDue += amount; });
         day.phase = "spending";
         day.nextFirm = 0;
@@ -170,12 +184,14 @@ export class OperatingUsdcFlows {
 
   frame() {
     const payrollDue = total(this.#firms, "due"), payroll = total(this.#firms, "payroll");
-    const planned = spendingShare(payrollDue), spending = total(this.#firms, "spending");
+    const dividends = total(this.#firms, "dividends");
+    const planned = spendingShare(payrollDue + dividends), spending = total(this.#firms, "spending");
     return {
       payroll_due_usdc: String(payrollDue), payroll_usdc: String(payroll), payroll_arrears_usdc: String(payrollDue - payroll),
       payroll_misses: count(this.#firms, "payrollMisses"), planned_spending_usdc: String(planned), spending_usdc: String(spending),
       spending_arrears_usdc: String(total(this.#firms, "spendingDue") - spending), spending_gap_usdc: String(planned - spending),
       spending_misses: count(this.#firms, "spendingMisses"), saved_usdc: String(this.#retained() - this.#improvements - this.#released),
+      ...(dividends ? { dividends_usdc: String(dividends) } : {}),
       ...(this.#proceeds ? { sale_proceeds_usdc: String(this.#proceeds) } : {}),
       ...(this.#released ? { released_usdc: String(this.#released) } : {}),
       ...(this.#improvementPct ? { improvements_usdc: String(this.#improvements) } : {}),

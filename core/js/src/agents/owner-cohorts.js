@@ -157,8 +157,9 @@ export class OwnerCohorts {
     const local = interest * BigInt(this.settings.interest_local_pct) / 100n;
     c.interestDue -= interest;
     if (local) {
-      const firms = this.operating.businesses;
-      await world.netSettlementOps.payExact(c.address, firms[(this.day + c.index) % firms.length].wallet.address, local);
+      const firms = this.operating.businesses, firm = firms[(this.day + c.index) % firms.length].wallet.address;
+      await world.netSettlementOps.payExact(c.address, firm, local);
+      this.operating.recordSale(firm, local);
       c.book.interest_local_usdc += local;
     }
     if (amount > local) {
@@ -217,9 +218,9 @@ export class OwnerCohorts {
     const usdc = (buckAmount) => buckAmount * fair.num / fair.den;
     const limit = min(buildingLoan({ debt: c.loan + usdc(c.principal), collateral: usdc(c.enrolled),
       ltvPct: BigInt(this.settings.ltv_pct) }), usdc(excess(c.face, c.enrolled)));
-    const firms = this.operating.businesses;
-    const amount = await this.lender.build(world, firms[(this.day + c.index) % firms.length].wallet.address,
-      limit, days, BigInt(this.settings.cohorts));
+    const firms = this.operating.businesses, firm = firms[(this.day + c.index) % firms.length].wallet.address;
+    const amount = await this.lender.build(world, firm, limit, days, BigInt(this.settings.cohorts));
+    this.operating.recordSale(firm, amount);
     c.loan += amount;
     c.enrolled += amount * fair.den / fair.num;
     c.book.built_usdc += amount;

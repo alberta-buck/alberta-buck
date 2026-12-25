@@ -207,6 +207,28 @@ a run repeats sweep z exactly.
   mortgages for newcomers hold K lower, but it is still rising.
 - Assets a person still fall 13% to 17%.
 
+*** Who takes cheap money
+- In neutral, K sat at 0.90 while owners left 71M of room unused and firms owed
+  nothing. Owners issue only to refinance a mortgage, and firms never invest.
+  Nobody compared what an asset earns with what BUCKs cost.
+- [X] Firms now buy the assets that pay at today's K, closing the gap over two
+  years. Owners need a return on the part they fund themselves.
+  =--operating-firm-return-pct=. At 30% firms want 1.0 times their opening
+  assets at K 0.5, 1.7 times at 0.75 and 2.6 times at 0.90.
+- [X] BUCKs that bought an asset are repaid as it wears.
+  =--operating-firm-repay-wear-pct=. New shares can still retire them sooner.
+- With both off, the first 61 days of a sweep af run repeat exactly.
+- [ ] Sweep ag: return 20/30/40%, repayment at twice wear, no shares, slow
+  growth with 20% and 30% BUCK pay.
+- [ ] Owners who borrow to buy or build when it pays, not only to refinance.
+
+*** Firms' profit
+- Firms have no profit. They pay full wages and get 90% back as citizens'
+  spending. Sweep af firms renewed 25% to 48% of wear.
+- Renewal is also paid round a ring. Small firms pay 53% of it and receive 13%,
+  so they run short though firms together lose nothing by it.
+- Continued in [[file:task-015.org][015]].
+
 The model decides what is insured. The BuckCredits themselves are issued
 without a depreciation schedule, so the contract's own is not yet tested.
 
