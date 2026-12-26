@@ -211,8 +211,8 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(await demand.inputValue(), "income");
   assert.equal(await field("Opening community").inputValue(), "mature");
   assert.equal(await field("Opening citizens per investor or debtor").inputValue(), "1000");
-  for (const [label, value] of [["New citizens per year", "8000"], ["New debtors / year", "2"], ["New savers / year", "2"],
-    ["New investors / year", "6"], ["Starting K", "0.5"], ["Refinancing owner groups (0 = off)", "4"]]) {
+  for (const [label, value] of [["New citizens per year", "8000"], ["New debtors / year", "0"], ["New savers / year", "0"],
+    ["New investors / year", "0"], ["Starting K", "0.5"], ["Refinancing owner groups (0 = off)", "4"]]) {
     assert.equal(await field(label).inputValue(), value, label);
   }
   assert.equal(await balanceSheet.isChecked(), true);
@@ -226,7 +226,7 @@ test("fresh local worlds use the established opening and conversion controls cle
   const initialSettlement = fresh.mature_opening;
   assert.equal(initialSettlement.reserve_shortfall_buck, "0");
   assert.equal(initialSettlement.portfolio_shortfall_buck, "0");
-  assert.equal(initialSettlement.received_buck, "17764383561464");
+  assert.equal(initialSettlement.received_buck, "19598904109372");
   assert.equal(initialSettlement.paid_usdc, initialSettlement.received_buck);
   const supply = page.getByRole("region", { name: "BUCK supply", exact: true });
   await supply.getByText("Opening owner", { exact: true }).waitFor();
@@ -252,7 +252,6 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(await supply.getByRole("button", { name: "Day" }).getAttribute("aria-pressed"), "true");
   assert.equal(fresh.daily_flows.opening_usdc, "0");
   assert.equal(fresh.property_owner, undefined);
-  assert.equal(await field("Saved wages for home improvements (%)").inputValue(), "100");
   assert.equal(await field("Opening proceeds for debt retirement (%)").inputValue(), "0");
   assert.ok(BigInt(fresh.bought_usdc) < BigInt(initialSettlement.paid_usdc));
   await demand.selectOption("legacy");
@@ -285,7 +284,6 @@ test("fresh local worlds use the established opening and conversion controls cle
   await field("Refinancing owner groups (0 = off)").fill("0");
   await field("Withdraw opening funders over days (0 = never)").fill("0");
   await field("Opening commercial borrowers").fill("3");
-  await field("Saved wages for home improvements (%)").fill("25");
   await field("Opening proceeds for debt retirement (%)").fill("10");
   await field("Opening citizens override").fill("40");
   await field("Stop portfolio conversion after day").fill("2");
@@ -306,7 +304,7 @@ test("fresh local worlds use the established opening and conversion controls cle
     sets: globalThis.savings.sets,
   }));
   const expected = {
-    "scenario.operating_improvement_pct": 25, "scenario.operating_owner_reserve_pct": 10,
+    "scenario.operating_yield_homes_pct": 3, "scenario.operating_owner_reserve_pct": 10,
     "scenario.operating_payroll_buffer_days": 1, "scenario.operating_wealth_usd": 5000, "scenario.operating_convert_pct": 50,
     "scenario.operating_portfolio_pct": 10, "scenario.operating_portfolio_days": 30,
     "scenario.operating_usdc_flows": true, "scenario.senior_liens": true, "scenario.operating_trade_diagnostics": true,
@@ -325,7 +323,6 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.ok(BigInt(opening.received_buck) > 0n);
   assert.equal(opening.paid_usdc, opening.received_buck);
   assert.equal(frame.property_owner.initial_reserve_usdc, String(BigInt(opening.paid_usdc) / 10n));
-  assert.equal(frame.improvements_usdc, "0");
   const operating = page.getByRole("region", { name: "Citizen and business economy" });
   const openingSettlement = operating.getByRole("region", { name: "Mature opening settlement" });
   assert.ok(await operating.getByText("Established opening.", { exact: true }).isVisible());
@@ -353,7 +350,6 @@ test("fresh local worlds use the established opening and conversion controls cle
   assert.equal(report.daily[1].basketOwnership.receipts.deployer, 5);
   assert.equal(report.daily[1].supplyBreakdown.issuers.opening_property, frame.property_owner.principal_buck);
   assert.equal(report.daily[1].supplyBreakdown.holders.businesses, frame.business_buck);
-  assert.equal(report.daily[1].operating.improvements_usdc, "0");
 
   await demand.selectOption("legacy");
   assert.equal(await balanceSheet.isVisible(), false);

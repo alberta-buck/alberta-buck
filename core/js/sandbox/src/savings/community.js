@@ -31,7 +31,9 @@ export const establishedOperatingSettings = {
 
 /** The default opening: a growing economy that active property owners, firms
  *  and savers take over from its opening funders within six months. BUCK's
- *  share of pay doubles in the first 60 days. */
+ *  share of pay doubles in the first 60 days. Savers and borrowers meet at one
+ *  yield, and people expect a BUCK to be worth one basket. This is the economy
+ *  measured in alberta-buck-levers.org. */
 export const growthSettings = {
   ...establishedOperatingSettings,
   "deploy.k0": 0.5,
@@ -46,11 +48,21 @@ export const growthSettings = {
   "scenario.liquidity_wage_days": 30,
   "scenario.basket_opening_buck": 5_000_000,
   "scenario.citizen_arrival_rate": 8000,
-  "agents.HouseholdPopulationAgent.debtor_rate": 2,
-  "agents.HouseholdPopulationAgent.saver_rate": 2,
-  "agents.HouseholdPopulationAgent.investor_rate": 6,
-  "scenario.operating_improvement_pct": 100,
+  "scenario.operating_mid_days": 53,
   "scenario.operating_basket_saving_pct": 50,
+  "scenario.operating_share_saving_pct": 100,
+  "scenario.operating_asset_books": 1,
+  "scenario.operating_technology_pct": 1,
+  "scenario.operating_wages_follow_basket": 1,
+  "scenario.operating_wage_share_pct": 70,
+  "scenario.operating_firm_spread_pct": 25,
+  "scenario.operating_firm_repay_wear_pct": 100,
+  "scenario.operating_sellers_spend_pct": 100,
+  "scenario.operating_outside_trade": 1,
+  "scenario.operating_cushion_from_savings": 1,
+  "scenario.operating_usual_pay_days": 365,
+  "scenario.operating_yield_homes_pct": 3,
+  "scenario.operating_expecting": 9,
   "scenario.operating_wages_first": true,
   "scenario.operating_save_buck_proceeds": true,
   "scenario.operating_firm_cash_days": 7,
@@ -59,6 +71,8 @@ export const growthSettings = {
   "scenario.owner_accept_discount_bp": 300,
   "scenario.owner_interest_local_pct": 100,
   "scenario.owner_local_lending": 1,
+  "scenario.owner_lender_returns": 1,
+  "scenario.owner_tempted_pct": 67,
   "scenario.bootstrap_exit_days": 180,
   "scenario.bootstrap_exit_start": 5,
   "scenario.bootstrap_floor_pct": 10,
@@ -80,8 +94,6 @@ export const carriedSettings = {
   "scenario.operating_asset_books": "flows",
   "scenario.operating_asset_insured_pct": "flows",
   "scenario.operating_firm_renewal_pct": "flows",
-  "scenario.operating_firm_invest_pct": "flows",
-  "scenario.operating_firm_return_pct": "flows",
   "scenario.operating_technology_pct": "flows",
   "scenario.operating_wages_follow_basket": "flows",
   "scenario.operating_wage_share_pct": "flows",

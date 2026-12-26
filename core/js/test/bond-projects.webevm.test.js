@@ -22,7 +22,7 @@ test("projects raise dollars, buy BUCKs, pay for the work and sell the homes", {
     artifacts: loadAnyArtifact, prices: json("core/js/artifacts/savings-prices.json"),
     urArtifact: json("alberta_buck/sim/artifacts/UniversalRouter.json"),
     sets: communitySettings({ ...growthSettings, "scenario.borrower": "", "scenario.operating_asset_books": 1,
-      "scenario.operating_wage_share_pct": 70, "scenario.operating_firm_return_pct": 30, "scenario.operating_wages_follow_basket": 1,
+      "scenario.operating_wage_share_pct": 70, "scenario.operating_wages_follow_basket": 1,
       "scenario.operating_project_pct": 1, "scenario.operating_project_weeks": 4 }) });
   await sim.boot();
   let row;

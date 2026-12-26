@@ -48,9 +48,7 @@ test("firms, projects and homes share citizens' savings at one yield", { skip: !
   const sim = new SavingsWorld({ session, identity: (await import("../src/identity.js")).default,
     artifacts: loadAnyArtifact, prices: json("core/js/artifacts/savings-prices.json"),
     urArtifact: json("alberta_buck/sim/artifacts/UniversalRouter.json"),
-    sets: communitySettings({ ...growthSettings, "scenario.borrower": "", "scenario.operating_asset_books": 1, "scenario.operating_improvement_pct": 0,
-      "scenario.operating_yield_homes_pct": 3, "scenario.operating_wage_share_pct": 70, "scenario.operating_outside_trade": 1,
-      "scenario.operating_wages_follow_basket": 1, "scenario.operating_project_pct": 1, "scenario.operating_project_weeks": 8 }) });
+    sets: communitySettings({ ...growthSettings, "scenario.borrower": "", "scenario.operating_project_pct": 1, "scenario.operating_project_weeks": 8 }) });
   await sim.boot();
   let row;
   while (sim.day <= 63) row = await sim.step();

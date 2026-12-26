@@ -1,6 +1,6 @@
 // What firms own. Buildings, equipment and stock wear out and are renewed
 // from sales, paid to the firms that make them. A share is insured for
-// BUCKs, and so is everything bought with new BUCKs. Output a person follows
+// BUCKs. New ones are bought when they earn the yield. Output a person follows
 // firms' assets a person and progress in methods. See growth_economy.py,
 // which uses the same proportions.
 import { buyFromEachOther, excess, min, settleDifferences } from "./amounts.js";
@@ -24,15 +24,6 @@ export const WAGE_SHARE_PCT = 65n;                   // of a new asset's price t
 /** Output a person against the opening, in ppm. */
 export const outputPpm = (assetsPerPerson, methods = 1) => ppm(assetsPerPerson ** CAPITAL_SHARE * methods);
 
-/** Assets a person, against the opening, at which the last asset bought earns its
- *  wear, the insurance on the BUCKs that fund it, and `returnPct` on the part
- *  owners fund themselves. A higher K leaves less for owners to fund. */
-export function wantedAssets({ k, returnPct, methods = 1 }) {
-  const issued = k * Number(UTILIZATION_BP) / 10_000;
-  const cost = FIRM_WEAR + issued * Number(PREMIUM_RATE_BP) / 10_000 + (1 - issued) * returnPct / 100;
-  return (CAPITAL_SHARE * methods / (ASSET_YEARS * cost)) ** (1 / (1 - CAPITAL_SHARE));
-}
-
 /** The part of a firm's new assets that new BUCKs pay for: only loans K covers
  *  whole. Loans run evenly up to 80% of an asset. Shares pay for the rest. */
 export function lentShare(k) {
@@ -40,25 +31,24 @@ export function lentShare(k) {
   return BORROW * Math.min(1, limit / MOST_OWED) * Math.min(limit, MOST_OWED) / 2;
 }
 
-/** The same as `wantedAssets`, when a project must earn the yield and 9% for its
- *  risk. BUCKs save the yield on what they fund, and earn 2% relief. */
+/** Assets a person, against the opening, at which the last one bought earns its
+ *  wear, the yield and 9% for its risk. BUCKs save the yield on what they fund,
+ *  and earn 2% relief. */
 export function assetsWorthTheYield({ k, rate, methods = 1 }) {
   const cost = FIRM_WEAR + Math.max(.02, rate + RISK - lentShare(k) * (rate + .02 - Number(PREMIUM_RATE_BP) / 10_000));
   return (CAPITAL_SHARE * methods / (ASSET_YEARS * cost)) ** (1 / (1 - CAPITAL_SHARE));
 }
 
 export class AssetBooks {
-  /** Whole percentages. `insuredPct` of ordinary assets, `renewalPct` of wear
-   *  made good, `investPct` of the book bought with new BUCKs a year, and
-   *  `technologyPct` progress a year. With `returnPct`, what owners need to
-   *  earn on their own money, firms instead buy the assets that pay at today's K. */
-  constructor({ insuredPct, renewalPct, investPct, technologyPct, returnPct = 0 }) {
-    Object.assign(this, { insuredPct, renewalPct, investPct, technologyPct, returnPct, rows: null, methods: 1, output: PPM });
+  /** Whole percentages. `insuredPct` of assets, `renewalPct` of wear made good,
+   *  and `technologyPct` progress a year. */
+  constructor({ insuredPct, renewalPct, technologyPct }) {
+    Object.assign(this, { insuredPct, renewalPct, technologyPct, rows: null, methods: 1, output: PPM });
     this.book = { asset_worn_buck: 0n, asset_renewed_buck: 0n, asset_bought_buck: 0n, asset_wages_buck: 0n, asset_own_buck: 0n, asset_arrived_buck: 0n };
   }
 
   open(economy) {
-    this.rows = new Map(economy.businesses.map((firm) => [firm, { value: this.fair(economy, firm), funded: 0n, worn: 0n, sold: 0n, ownThisWeek: 0n }]));
+    this.rows = new Map(economy.businesses.map((firm) => [firm, { value: this.fair(economy, firm), worn: 0n, sold: 0n, ownThisWeek: 0n }]));
     this.citizens = economy.citizens;
     this.perPersonPpm = PPM;
   }
@@ -66,10 +56,7 @@ export class AssetBooks {
   /** What a firm of its size owns when assets a person are at their opening level. */
   fair(economy, firm) { return economy.openingYearlyWages(firm) * ppm(ASSET_YEARS) / PPM; }
 
-  insured(firm) {
-    const { value, funded } = this.rows.get(firm);
-    return funded + (value - funded) * BigInt(this.insuredPct) / 100n;
-  }
+  insured(firm) { return this.rows.get(firm).value * BigInt(this.insuredPct) / 100n; }
 
   /** Progress and assets a person set what a citizen earns from today on. */
   mark(economy) {
@@ -95,7 +82,6 @@ export class AssetBooks {
    *  other firms can use stays on the books, and the rest is scrapped. */
   close(firm, share) {
     const row = this.rows.get(firm), assets = row.value * ppm(share) / PPM, scrapped = assets - assets * ppm(RECOVERY) / PPM;
-    row.funded -= row.value > 0n ? row.funded * scrapped / row.value : 0n;
     row.value -= scrapped;
     return { assets, scrapped };
   }
@@ -107,10 +93,10 @@ export class AssetBooks {
   async step(world, economy, elapsed, fair) {
     if (!elapsed || elapsed % STEP_DAYS) return;
     const settlements = economy.dailySettlements(), firms = economy.businesses, sizes = firms.map((firm) => firm.capitalBp);
-    const chooses = this.returnPct || economy.market;
-    this.k = chooses ? Number(await world.session.call(world.kctrl, "currentBuckK")) / 1e18 : null;
-    this.wanted = economy.market ? assetsWorthTheYield({ methods: this.skill, rate: economy.market.rate, k: this.k })
-      : this.returnPct ? wantedAssets({ methods: this.skill, returnPct: this.returnPct, k: this.k }) : null;
+    if (economy.market) {
+      this.k = Number(await world.session.call(world.kctrl, "currentBuckK")) / 1e18;
+      this.wanted = assetsWorthTheYield({ methods: this.skill, rate: economy.market.rate, k: this.k });
+    }
     this.wagesPaid = 0n;
     const worn = firms.map((firm) => this.rows.get(firm).value * ppm(FIRM_WEAR * STEP_DAYS / YEAR) / PPM);
     const dollarWages = economy.usdcFlows?.frame().firms ?? [];
@@ -137,19 +123,14 @@ export class AssetBooks {
     for (const [i, firm] of firms.entries()) {
       const row = this.rows.get(firm);
       const renewed = min(wanted[i], buck.paid[i] + usdc.paid[i] * fair.den / fair.num + (dollars[i] === usdc.paid[i] ? 1n : 0n));
-      // Renewal keeps BUCK-funded assets insured. What is left to wear takes a share of both.
-      const lost = worn[i] - renewed;
-      row.funded -= row.value > 0n ? row.funded * lost / row.value : 0n;
-      row.value -= lost;
+      row.value -= worn[i] - renewed;
       row.worn += worn[i];
       row.sold += buck.sold[i] + usdc.sold[i] * fair.den / fair.num;
       row.ownThisWeek = 0n;
       this.book.asset_worn_buck += worn[i];
       this.book.asset_renewed_buck += renewed;
     }
-    if (this.investPct || chooses) {
-      for (const [i, firm] of firms.entries()) await this.invest(world, economy, firm, settlements[i]);
-    }
+    if (economy.market) for (const firm of firms) await this.invest(world, economy, firm);
   }
 
   /** BUCKs a firm holds beyond a week of bills. */
@@ -158,42 +139,13 @@ export class AssetBooks {
     return excess(await economy.balance(world, firm.wallet), bills);
   }
 
-  async invest(world, economy, firm, settlement) {
-    const row = this.rows.get(firm), firms = economy.businesses;
-    const wanted = this.wanted !== null
-      ? excess(this.fair(economy, firm) * ppm(this.wanted) / PPM, row.value) * BigInt(STEP_DAYS) / BigInt(BUILD_YEARS * YEAR)
-      : row.value * BigInt(this.investPct * STEP_DAYS) / BigInt(100 * YEAR);
-    if (wanted < MIN_LOT) return;
-    // Owners put in the part K leaves them, as far as profit allows.
-    const share = this.k === null ? 0n : excess(PPM, ppm(this.k * Number(UTILIZATION_BP) / 10_000));
-    if (economy.market) return this.investAtYield(world, economy, firm, wanted);
-    const own = economy.profits ? min(wanted * share / PPM, economy.profits.own(firm), await this.spare(world, economy, firm, settlement)) : 0n;
-    const drawn = await economy.firmCredit.draw(world, firm, this.insured(firm) + wanted - own, wanted - own);
-    // Without the BUCKs a firm buys what its own money covers.
-    const spend = drawn + own;
-    if (spend < MIN_LOT) return;
-    const wages = await economy.transfer(world, firm.wallet, economy.citizen, spend * WAGE_SHARE_PCT / 100n, "asset-wages");
-    const materials = spend - spend * WAGE_SHARE_PCT / 100n, total = firms.reduce((sum, f) => sum + f.capitalBp, 0n);
-    let bought = 0n;
-    for (const maker of firms) {
-      const part = materials * maker.capitalBp / total;
-      const sent = maker === firm ? part : await economy.transfer(world, firm.wallet, maker.wallet, part, "asset-materials");
-      this.rows.get(maker).sold += sent;
-      bought += sent;
-    }
-    row.value += wages + bought;
-    row.funded += excess(wages + bought, own);
-    row.ownThisWeek = own;
-    this.wagesPaid += wages;
-    this.book.asset_wages_buck += wages;
-    this.book.asset_bought_buck += wages + bought;
-    this.book.asset_own_buck += own;
-  }
-
   /** New BUCKs replace the loans a firm would need. Its dollar profit and then
    *  savers, who buy its shares, pay for the rest in dollars. */
-  async investAtYield(world, economy, firm, wanted) {
-    const row = this.rows.get(firm), firms = economy.businesses, fair = economy.fair, total = firms.reduce((sum, f) => sum + f.capitalBp, 0n);
+  async invest(world, economy, firm) {
+    const row = this.rows.get(firm);
+    const wanted = excess(this.fair(economy, firm) * ppm(this.wanted) / PPM, row.value) * BigInt(STEP_DAYS) / BigInt(BUILD_YEARS * YEAR);
+    if (wanted < MIN_LOT) return;
+    const firms = economy.businesses, fair = economy.fair, total = firms.reduce((sum, f) => sum + f.capitalBp, 0n);
     const drawn = await economy.firmCredit.draw(world, firm, this.insured(firm) + wanted, wanted * ppm(lentShare(this.k)) / PPM);
     const dollars = (wanted - drawn) * fair.num / fair.den, cash = await economy.balance(world, firm.wallet, world.usdc);
     const own = min(dollars, excess(cash, economy.protectedCash(firm.wallet, cash)), (economy.profits?.own(firm) ?? 0n) * fair.num / fair.den);
@@ -220,7 +172,7 @@ export class AssetBooks {
 
   frame() {
     const rows = [...this.rows.values()], sum = (key) => rows.reduce((total, row) => total + row[key], 0n);
-    return { firm_assets_buck: String(sum("value")), firm_assets_funded_buck: String(sum("funded")),
+    return { firm_assets_buck: String(sum("value")),
       ...(this.wanted ? { assets_wanted_ppm: Number(ppm(this.wanted)) } : {}),
       ...(this.skill !== undefined ? { firm_skill_ppm: Number(ppm(this.skill)) } : {}),
       assets_a_person_ppm: Number(this.perPersonPpm), output_a_person_ppm: Number(this.output),

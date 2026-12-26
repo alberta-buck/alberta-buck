@@ -1,16 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { OperatingUsdcFlows } from "../src/agents/operating-usdc.js";
-import { LocalLender, buildingLoan } from "../src/agents/local-lender.js";
-
-test("building loans restore the original loan to value and no more", () => {
-  assert.equal(buildingLoan({ debt: 600n, collateral: 1_000n, ltvPct: 60n }), 0n);
-  assert.equal(buildingLoan({ debt: 700n, collateral: 1_000n, ltvPct: 60n }), 0n);
-  const loan = buildingLoan({ debt: 500n, collateral: 1_000n, ltvPct: 60n });
-  assert.equal(loan, 250n);
-  assert.equal((500n + loan) * 100n, (1_000n + loan) * 60n);
-  assert.equal(buildingLoan({ debt: 0n, collateral: 1_000n, ltvPct: 100n }), 0n);
-});
+import { LocalLender } from "../src/agents/local-lender.js";
 
 test("the lender only lends money it was repaid", async () => {
   const held = new Map([["owner", 1_000n], ["lender", 0n], ["buyer", 0n], ["firm", 0n]]);
@@ -26,20 +17,19 @@ test("the lender only lends money it was repaid", async () => {
   assert.equal(await lender.buyer(world, "buyer", 50n), 0n);
   await lender.receive(world, "owner", 600n);
   assert.equal(await lender.buyer(world, "buyer", 300n), 300n);
-  assert.equal(await lender.build(world, "firm", 1_000n, 30n, 1n), 300n);
-  assert.equal(await lender.build(world, "firm", 1_000n, 30n, 1n), 0n);
+  assert.equal(await lender.buyer(world, "buyer", 1_000n), 300n);
+  assert.equal(await lender.buyer(world, "buyer", 1_000n), 0n);
   assert.equal((await lender.frame(world)).cash_usdc, "0");
   held.set("lender", 1n);
   await assert.rejects(lender.frame(world), /reconcile/);
 });
 
-test("money nobody wants to borrow goes back to savers over a quarter", async () => {
+test("money nobody borrows goes back to savers over a quarter", async () => {
   const lender = new LocalLender(), paid = [];
   lender.wallet = { address: "lender" };
   const world = { netSettlementOps: { payExact: async (from, to, amount) => { paid.push([to, amount]); } } };
   lender.deposited(1_300n);
-  assert.equal(await lender.giveBack(world, "savers", 1_300n), 0n);
-  assert.equal(await lender.giveBack(world, "savers", 0n), 100n);
+  assert.equal(await lender.giveBack(world, "savers"), 100n);
   assert.deepEqual(paid, [["savers", 100n]]);
   assert.equal(lender.cash, 1_200n);
 });

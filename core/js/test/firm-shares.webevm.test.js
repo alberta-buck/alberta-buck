@@ -23,7 +23,10 @@ test("citizens buy shares with spare BUCKs, and firms retire what they issued an
       urArtifact: json("alberta_buck/sim/artifacts/UniversalRouter.json"),
       sets: communitySettings({ ...growthSettings, "scenario.borrower": "", "scenario.operating_firm_credit_days": 60,
         // Citizens open with their reserves full, so what they save is spare.
-        "scenario.operating_adoption_start_pct": 20, "scenario.operating_portfolio_pct": 0, "scenario.operating_mid_days": 0, ...sets }) });
+        "scenario.operating_adoption_start_pct": 20, "scenario.operating_portfolio_pct": 0, "scenario.operating_mid_days": 0,
+        // Without asset books, firms issue only to cover bills.
+        ...Object.fromEntries(["asset_books", "yield_homes_pct", "outside_trade", "firm_spread_pct", "share_saving_pct", "expecting"].map((key) => [`scenario.operating_${key}`, 0])),
+        "scenario.operating_wage_share_pct": 100, ...sets }) });
     await sim.boot();
     const rows = [];
     while (sim.day <= days) {

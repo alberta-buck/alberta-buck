@@ -169,17 +169,16 @@ export function operatingSettings(sets, population) {
   const assetBooks = policySetting(sets, "operating_asset_books", 0, 0, 1) ? {
     insuredPct: policySetting(sets, "operating_asset_insured_pct", 20, 0, 100),
     renewalPct: policySetting(sets, "operating_firm_renewal_pct", 100, 0, 200),
-    investPct: policySetting(sets, "operating_firm_invest_pct", 0, 0, 50),
-    returnPct: policySetting(sets, "operating_firm_return_pct", 0, 0, 100),
     technologyPct: policySetting(sets, "operating_technology_pct", 0, 0, 10) } : null;
   if (assetBooks && (!policy || !usdcFlows)) throw new Error("scenario.operating_asset_books requires income and USDC flows");
   const wagePct = policySetting(sets, "operating_wage_share_pct", 100, 40, 100);
   if (wagePct < 100 && !assetBooks) throw new Error("scenario.operating_wage_share_pct requires scenario.operating_asset_books");
   const firmSpreadPct = policySetting(sets, "operating_firm_spread_pct", 0, 0, 60);
   const customerSwitchPct = policySetting(sets, "operating_customer_switch_pct", 50, 0, 300);
-  // Above 0, saved dollars go to whoever pays the yield, and this share of pay is spent on homes at the usual one.
+  // With asset books, saved dollars go to whoever pays the yield. This share of pay is spent on homes at the usual one.
   const homesPct = policySetting(sets, "operating_yield_homes_pct", 0, 0, 20);
-  if (homesPct && (!assetBooks || improvementPct)) throw new Error("scenario.operating_yield_homes_pct requires asset books and replaces scenario.operating_improvement_pct");
+  if (homesPct && !assetBooks) throw new Error("scenario.operating_yield_homes_pct requires scenario.operating_asset_books");
+  if (improvementPct && assetBooks) throw new Error("scenario.operating_yield_homes_pct replaces scenario.operating_improvement_pct with asset books");
   const outsideTrade = policySetting(sets, "operating_outside_trade", 0, 0, 1) === 1;
   if (outsideTrade && wagePct === 100) throw new Error("scenario.operating_outside_trade requires scenario.operating_wage_share_pct below 100");
   if (firmSpreadPct && wagePct === 100) throw new Error("scenario.operating_firm_spread_pct requires scenario.operating_wage_share_pct below 100");
@@ -270,7 +269,7 @@ export class OperatingEconomy {
     // Below 100% firms keep the rest as profit. At 100% they have none, as before.
     this.profits = (settings.wagePct ?? 100) < 100 ? new FirmProfits({ wagePct: settings.wagePct,
       spreadPct: settings.firmSpreadPct ?? 0, switchPct: settings.customerSwitchPct ?? 0, trade: settings.outsideTrade ?? false }) : null;
-    this.market = settings.homesPct ? new SavingsMarket({ homesPct: settings.homesPct }) : null;
+    this.market = settings.assetBooks ? new SavingsMarket({ homesPct: settings.homesPct ?? 0 }) : null;
     this.projects = settings.projects ? new BondProjects(settings.projects) : null;
     this.otherSales = new Map();
     this.sellers = new CommoditySellers(settings.sellersSpendPct ?? 0);
@@ -752,6 +751,12 @@ export class OperatingEconomy {
     this.orderFlow(`${side}_filled_${unit}`, filled);
     this.orderFlow(`${side}_unfilled_${unit}`, amount - filled);
     this.orderFlow(`${side}_received_${outputUnit}`, result.received);
+  }
+
+  /** People fill their reserves at any price again. */
+  stopWaiting() {
+    this.held = PPM;
+    this.seenBvib = undefined;
   }
 
   async act(world, day, tick) {

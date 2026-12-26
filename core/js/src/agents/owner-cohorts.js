@@ -6,7 +6,7 @@ import { buyBuck, openTrading, sellBuck } from "../market.js";
 import { netPurchaseExpected, netSaleExpected, observeNetMarket } from "../net-market-quote.js";
 import { TransactionReverted } from "../session.js";
 import { PREMIUM_RATE_BP, UTILIZATION_BP, coverageFor, executeDraw, issueRoom, planDraw } from "./issue-principal.js";
-import { LocalLender, buildingLoan } from "./local-lender.js";
+import { LocalLender } from "./local-lender.js";
 import { retirePrincipal } from "./retire-principal.js";
 import { fairUsdc } from "./net-household.js";
 
@@ -85,7 +85,7 @@ export class OwnerCohorts {
         proceeds_usdc: 0n, income_usdc: 0n, prepay_usdc: 0n, bought_usdc: 0n, bought_buck: 0n, sold_buck: 0n,
         sold_usdc: 0n, issued_buck: 0n, premium_buck: 0n, retired_buck: 0n, refund_buck: 0n, sales_buck: 0n,
         netted_usdc: 0n, interest_local_usdc: 0n,
-        lent_local_usdc: 0n, built_usdc: 0n, refusals: 0n },
+        lent_local_usdc: 0n, refusals: 0n },
     }));
   }
 
@@ -104,7 +104,7 @@ export class OwnerCohorts {
       c.enrolled = c.loan * 100n / ltv;
       c.book.opening_loans_usdc = c.loan;
       c.citizens = operating.citizens;
-      // Building adds collateral later. The unactivated face costs nothing.
+      // Finished homes and homes without a loan may be insured later. The unactivated face costs nothing.
       const newcomers = operating.annualMicros / RAW * FACE_YEARS * this.newcomerLoan(100) / n;
       const face = c.enrolled * (this.lender ? 2n : 1n) + (c.arrivals * FACE_YEARS + newcomers) * 100n / ltv;
       const proxy = await world.proxyFor(c.key);
@@ -232,22 +232,6 @@ export class OwnerCohorts {
       c.book.lent_usdc += cost;
       c.book.sales_buck += sold;
     }
-    // With a savings market, projects and renovation do the building.
-    if (this.lender && !c.legacy && !this.operating.market) await this.build(world, c, days, fair);
-  }
-
-  /** Borrow to have a local firm build. The cost becomes accepted collateral. */
-  async build(world, c, days, fair) {
-    const usdc = (buckAmount) => buckAmount * fair.num / fair.den;
-    const limit = min(buildingLoan({ debt: c.loan + usdc(c.principal), collateral: usdc(c.enrolled),
-      ltvPct: BigInt(this.settings.ltv_pct) }), usdc(excess(c.face, c.enrolled)));
-    c.wantsLoan = limit;
-    const firms = this.operating.businesses, firm = firms[(this.day + c.index) % firms.length].wallet.address;
-    const amount = await this.lender.build(world, firm, limit, days, BigInt(this.settings.cohorts));
-    this.operating.recordSale(firm, amount);
-    c.loan += amount;
-    c.enrolled += amount * fair.den / fair.num;
-    c.book.built_usdc += amount;
   }
 
   async buy(world, c, market, budget) {
@@ -325,12 +309,13 @@ export class OwnerCohorts {
     const room = c.id === null ? 0n : issueRoom({ enrolled: c.enrolled, k, principal: c.principal });
     const refinance = min(room, c.loan * q.price_den / q.price_num);
     let offer = refinance;
+    c.insurable = c.enrolled;
     if (this.settings.tempted_pct && c.id !== null) {
       // Homes without a loan, as a share of those with one, can be insured too.
       const all = min(c.face, c.enrolled * BigInt(100 + this.settings.tempted_pct) / 100n);
       const spare = excess(issueRoom({ enrolled: all, k, principal: c.principal }), refinance);
       offer += spare * temptation(premium) / PPM;
-      c.insurable = offer > refinance ? all : c.enrolled;
+      if (offer > refinance) c.insurable = all;
     }
     const speed = issueSpeed(premium, c.threshold);
     if (speed && c.closing) {
@@ -377,9 +362,8 @@ export class OwnerCohorts {
       if (await this.trade(world, c, market)) market = await this.observe(world);
     }
     if (this.settings.lender_returns && this.lender && day > 0 && day % PAY_DAYS === 0) {
-      const wanted = this.cohorts.reduce((sum, c) => sum + (c.wantsLoan ?? 0n), 0n);
       const { citizen, usdcFlows } = this.operating;
-      const returned = await this.lender.giveBack(world, citizen.address, wanted);
+      const returned = await this.lender.giveBack(world, citizen.address);
       if (returned) usdcFlows.creditProceeds(returned);      // savings, spent or saved like any others
     }
     this.market = market;
@@ -392,7 +376,7 @@ export class OwnerCohorts {
     for (const c of this.cohorts) {
       await this.refresh(world, c);
       const b = c.book, room = c.id === null ? 0n : issueRoom({ enrolled: c.enrolled, k, principal: c.principal });
-      if (c.loan !== b.opening_loans_usdc + b.arrived_loans_usdc + b.interest_usdc + b.lent_usdc + b.built_usdc - b.repaid_usdc) {
+      if (c.loan !== b.opening_loans_usdc + b.arrived_loans_usdc + b.interest_usdc + b.lent_usdc - b.repaid_usdc) {
         throw new Error(`Owner cohort ${c.index} loan does not reconcile`);
       }
       if (c.cash !== b.proceeds_usdc + b.income_usdc + b.prepay_usdc + b.lent_usdc + b.sold_usdc

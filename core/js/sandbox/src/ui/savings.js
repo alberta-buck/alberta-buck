@@ -283,7 +283,6 @@ export function mountSavings(ctx) {
     balanceSetting("agents.HouseholdPopulationAgent.arrival_days", "Stop detailed household arrivals after day", 0, 36500, 1),
   ];
   const businessBorrowers = balanceSetting("scenario.business_borrowers", "Opening commercial borrowers", 0, 10000, 1, 0);
-  const improvements = balanceSetting("scenario.operating_improvement_pct", "Saved wages for home improvements (%)", 0, 100, 1, 0);
   const ownerReserve = balanceSetting("scenario.operating_owner_reserve_pct", "Opening proceeds for debt retirement (%)", 0, 100, 1, 0);
   const basketSaving = balanceSetting("scenario.operating_basket_saving_pct", "Adopters' saved wages put in the basket (%)", 0, 100, 1, 0);
   const ownerCohorts = balanceSetting("scenario.owner_cohorts", "Refinancing owner groups (0 = off)", 0, 8, 1, 0);
@@ -300,7 +299,7 @@ export function mountSavings(ctx) {
     balanceSetting("scenario.bootstrap_floor_pct", "Seed deposit and commodity depth kept (%)", 0, 100, 1, 10),
   ];
   const handoverFields = [basketSaving, ownerCohorts, ...ownerFields, exitDays, ...exitFields];
-  const balanceFields = [...capitalSettings, ...portfolioSettings, ...arrivalSettings, businessBorrowers, improvements, ownerReserve, ...handoverFields];
+  const balanceFields = [...capitalSettings, ...portfolioSettings, ...arrivalSettings, businessBorrowers, ownerReserve, ...handoverFields];
   function drawHandover() {
     for (const { field } of ownerFields) field.hidden = !(ownerCohorts.input.valueAsNumber > 0);
     for (const { field } of exitFields) field.hidden = !(exitDays.input.valueAsNumber > 0);
@@ -333,8 +332,6 @@ export function mountSavings(ctx) {
     h("div", { class: "row" }, capitalSettings.map(({ field }) => field)),
     h("p", { class: "hint" }, "The portfolio target sets intended BUCK holdings independently of the share of bills paid in BUCK. Blank cutoffs allow conversion and arrivals to continue. Zero stops them at opening."),
     h("div", { class: "row" }, portfolioSettings.map(({ field }) => field), priceField("Conversion route", conversionRoute)),
-    h("div", { class: "row" }, improvements.field, h("p", { class: "hint" },
-      "Every 30 days citizens can pay local firms for home improvements from the 10% of USDC wages they set aside. Zero leaves those savings in cash.")),
     h("label", { class: "inline" }, matureOpeningIn, "Fund mature operating balances at opening"),
     h("p", { class: "hint" }, "Opening citizens and firms buy BUCK at 1:1 with available USDC to fund their reserves and full portfolio targets. They buy directly from separate insured asset owners who take on BUCK debt before day zero. Later arrivals convert through the selected market route."),
     ownerOptions, handoverOptions, h("div", { class: "row" }, arrivalSettings.map(({ field }) => field)), businessBorrowerOptions);
@@ -1661,7 +1658,7 @@ export function mountSavings(ctx) {
       ["USDC payroll shortfalls", "payroll_misses", "firm-days", count],
       ["Operating citizen purchases", "spending_usdc", "USDC"],
       ["Unmet USDC spending target", "spending_gap_usdc", "USDC"],
-      ["Home improvements paid to firms", "improvements_usdc", "USDC"],
+      ["Home renovation paid to firms", "market_homes_usdc", "USDC"],
       ["Citizen wages still saved", "saved_usdc", "USDC"],
       ["Detailed household purchases", "household_sales_usdc", "USDC"],
     ].filter(([, key]) => economy[key] != null)));

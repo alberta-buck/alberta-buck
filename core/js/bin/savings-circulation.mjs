@@ -6,14 +6,14 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { toFunctionSelector } from "viem";
-import { circulationDefaults, communitySettings } from "../sandbox/src/savings/community.js";
+import { circulationDefaults, communitySettings, growthSettings } from "../sandbox/src/savings/community.js";
 import { loadAnyArtifact, nodeWebevmSession, repoRoot } from "../src/nodefs.js";
 import { DEFAULT_BASKET_OPENING_BUCK } from "../src/scenarios/savings-presets.js";
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
 
 // Whole-number scenario settings passed through unchanged when present.
 const passThrough = ["owner-cohorts", "owner-loans-usd", "owner-loans-per-year-usd", "owner-ltv-pct", "owner-apr-bp", "owner-service-pct", "owner-turnover-pct", "owner-prepay-x", "owner-interest-local-pct", "owner-accept-discount-bp", "owner-local-lending", "owner-lender-returns", "owner-tempted-pct", "bootstrap-exit-days", "bootstrap-exit-start", "bootstrap-floor-pct", "bootstrap-deposit-surplus", "liquidity-buck",
-  "operating-basket-saving-pct", "operating-firm-assets-pct", "operating-firm-credit-days", "operating-firm-repay-pct", "operating-firm-repay-wear-pct", "operating-share-saving-pct", "operating-share-yield-pct", "operating-mid-days", "operating-asset-books", "operating-asset-insured-pct", "operating-firm-renewal-pct", "operating-firm-invest-pct", "operating-firm-return-pct", "operating-technology-pct", "operating-wages-follow-basket", "operating-wage-share-pct", "operating-firm-spread-pct", "operating-customer-switch-pct", "operating-outside-trade", "operating-cushion-from-savings", "operating-usual-pay-days", "operating-yield-homes-pct", "operating-trust-pct", "operating-expecting", "operating-project-pct", "operating-project-timing-pct", "operating-project-weeks", "operating-sellers-spend-pct", "owner-home-renewal-pct", "owner-newcomer-loan-pct", "liquidity-wage-days"];
+  "operating-basket-saving-pct", "operating-firm-assets-pct", "operating-firm-credit-days", "operating-firm-repay-pct", "operating-firm-repay-wear-pct", "operating-share-saving-pct", "operating-share-yield-pct", "operating-mid-days", "operating-asset-books", "operating-asset-insured-pct", "operating-firm-renewal-pct", "operating-technology-pct", "operating-wages-follow-basket", "operating-wage-share-pct", "operating-firm-spread-pct", "operating-customer-switch-pct", "operating-outside-trade", "operating-cushion-from-savings", "operating-usual-pay-days", "operating-yield-homes-pct", "operating-trust-pct", "operating-expecting", "operating-project-pct", "operating-project-timing-pct", "operating-project-weeks", "operating-sellers-spend-pct", "owner-home-renewal-pct", "owner-newcomer-loan-pct", "liquidity-wage-days"];
 const arms = {
   "fixed-2": { start: 2, end: 2, adoptionDays: 0 },
   "fixed-5": { start: 5, end: 5, adoptionDays: 0 },
@@ -25,7 +25,25 @@ const arms = {
   launch: { start: 0, end: 10, adoptionDays: 90 },
   rapid: { start: 2, end: 10, adoptionDays: 90 },
   decline: { start: 10, end: 2, adoptionDays: 90 },
+  page: { start: growthSettings["scenario.operating_adoption_start_pct"], end: growthSettings["scenario.operating_adoption_end_pct"],
+    adoptionDays: growthSettings["scenario.operating_adoption_days"] },
 };
+// The page's settings whose options are not simply their names.
+const pageOptions = { "operating-usdc-flows": "usdc-flows", "operating-mature-opening": "mature-opening", "senior-liens": "senior-liens",
+  "operating-wages-first": "wages-first", "operating-save-buck-proceeds": "save-buck-proceeds", "operating-firm-cash-days": "firm-cash-days",
+  "basket-opening-buck": "basket-opening-buck", "operating-improvement-pct": "improvement-pct", "operating-portfolio-pct": "portfolio-pct",
+  "operating-portfolio-days": "portfolio-days", "operating-payroll-buffer-days": "payroll-buffer-days", "operating-wealth-usd": "wealth-usd",
+  "operating-convert-pct": "convert-pct", "ticks-per-day": "ticks-per-day", "citizens-per-household": "citizens-per-household",
+  "citizen-arrival-rate": "citizens-per-year" };
+/** Start from the savings page's own default economy. Options still win. */
+function fillFromPage(args) {
+  for (const [key, value] of Object.entries(growthSettings)) {
+    const name = key.replace(/^scenario\./, "").replaceAll("_", "-");
+    const option = passThrough.includes(name) ? name : pageOptions[name];
+    if (option) args[option] ??= typeof value === "boolean" ? value : String(value);
+  }
+  args["maintenance-only"] ??= true;
+}
 const usage = `node core/js/bin/savings-circulation.mjs --arm ${Object.keys(arms).join("|")} [options]`;
 const { values: args } = parseArgs({
   options: {
@@ -59,6 +77,7 @@ const { values: args } = parseArgs({
 });
 if (args.help) {
   console.log(usage);
+  console.log("--arm page starts from the savings page's default economy. Any option below changes it.");
   console.log("--near-payoff retains only the nearly-paid cohort of opening borrowers. Requires --citizens.");
   console.log("--no-featured omits the sandbox custom borrower to match the Python mature roster.");
   console.log("--mature-opening settles opening reserves and portfolio before day 0. Requires --usdc-flows.");
@@ -105,6 +124,7 @@ function integerOption(name, defaultValue, max = Number.MAX_SAFE_INTEGER, min = 
 
 async function run() {
   if (!Object.hasOwn(arms, args.arm)) throw new Error(usage);
+  if (args.arm === "page") fillFromPage(args);
   const { start, end } = arms[args.arm];
   const adoptionDays = integerOption("adoption-days", arms[args.arm].adoptionDays, 36500, 0);
   const ticks = integerOption("ticks-per-day", 1, 48);
@@ -350,7 +370,7 @@ async function run() {
         BigInt(opening.received_buck) + BigInt(opening.reserve_shortfall_buck) + BigInt(opening.portfolio_shortfall_buck));
     }
     assert.equal(BigInt(op.opening_usdc) + BigInt(op.entrant_usdc) + BigInt(op.sold_usdc) + sales + vendors
-      + BigInt(frame.owner_cohorts?.interest_local_usdc ?? 0) + BigInt(frame.owner_cohorts?.built_usdc ?? 0)
+      + BigInt(frame.owner_cohorts?.interest_local_usdc ?? 0)
       + BigInt(op.sellers_spent_usdc ?? 0) + BigInt(frame.owner_cohorts?.lender?.returned_usdc ?? 0) + BigInt(op.exports_usdc ?? 0) - BigInt(op.imports_usdc ?? 0),
       BigInt(op.banked_usdc) + BigInt(op.bought_usdc) + BigInt(op.buy_partial_usdc ?? 0) + BigInt(opening?.paid_usdc ?? 0)
         + BigInt(op.released_usdc ?? 0) - BigInt(op.basket_saving_usdc ?? 0) - BigInt(op.cushion_saving_usdc ?? 0)

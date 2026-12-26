@@ -72,7 +72,7 @@ test("firms earn a profit, renew their assets and pay owners, who spend it", { s
     artifacts: loadAnyArtifact, prices: json("core/js/artifacts/savings-prices.json"),
     urArtifact: json("alberta_buck/sim/artifacts/UniversalRouter.json"),
     sets: communitySettings({ ...growthSettings, "scenario.borrower": "", "scenario.operating_asset_books": 1,
-      "scenario.operating_wage_share_pct": 70, "scenario.operating_firm_spread_pct": 25, "scenario.operating_outside_trade": 1, "scenario.operating_firm_return_pct": 20, "scenario.operating_firm_repay_wear_pct": 100,
+      "scenario.operating_wage_share_pct": 70, "scenario.operating_firm_spread_pct": 25, "scenario.operating_outside_trade": 1, "scenario.operating_firm_repay_wear_pct": 100,
       "scenario.operating_sellers_spend_pct": 100, "scenario.operating_wages_follow_basket": 1 }) });
   await sim.boot();
   let row;
