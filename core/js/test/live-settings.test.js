@@ -79,8 +79,9 @@ test("owners' price limits follow the discount they accept", () => {
 test("people stop waiting for one basket when that trust is turned off", () => {
   const w = world(), e = w.operatingEconomy;
   applyLiveSettings(w, { "scenario.operating_expecting": 9 });
-  Object.assign(e, { held: 500_000n, seenBvib: .92 });
+  Object.assign(e, { held: 500_000n, firmsIssue: .2, seenBvib: .92 });
   applyLiveSettings(w, { "scenario.operating_expecting": 0 });
   assert.equal(e.held, 1_000_000n);
+  assert.equal(e.firmsIssue, 1);
   assert.equal(e.seenBvib, undefined);
 });

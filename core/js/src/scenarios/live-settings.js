@@ -39,7 +39,7 @@ export const LIVE_SETTINGS = [
     (e, value) => { e.incomePolicy = { ...e.incomePolicy, midDays: value }; },
     { target: (world) => world.operatingEconomy?.incomePolicy ? world.operatingEconomy : null }),
   economy("operating_expecting", "Trust that a BUCK is worth one basket",
-    "How much people and firms cut their BUCK reserves for each 1% the BUCK is dear, and add when it is cheap. At zero they fill them at any price.",
+    "How much people and firms cut their BUCK reserves for each 1% the BUCK is dear, and add when it is cheap. Firms also issue less while it is cheap, and nothing at 3%. At zero, price changes neither.",
     { group: "demand", unit: "%", min: 0, max: 30, step: 1 },
     (e) => e.incomePolicy.expecting,
     (e, value) => {

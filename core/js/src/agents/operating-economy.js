@@ -87,6 +87,12 @@ export function heldPpm(bvib, expecting) {
   return BigInt(Math.round(1e6 * Math.exp(Math.min(1.5, expecting * (bvib - 1)))));
 }
 
+/** How much of their usual issuing firms do at this price, when they expect the
+ *  BUCK back at one basket: less as it gets cheap, and nothing at 3%. */
+export function firmsIssuing(bvib) {
+  return Math.min(1, Math.max(0, 1 - (bvib - 1) / .03));
+}
+
 export function adoptionBp(policy, elapsed) {
   const { startBp, endBp, adoptionDays } = policy;
   const days = Math.max(0, elapsed - (policy.rampFrom ?? 0));
@@ -277,6 +283,7 @@ export class OperatingEconomy {
     this.wagesFollowBasket = settings.wagesFollowBasket ?? false;
     this.fair = { num: 1n, den: 1n };
     this.held = PPM;
+    this.firmsIssue = 1;
     // Adopters move this share of retained USDC wages into the basket.
     this.basketSavingPct = BigInt(settings.basketSavingPct ?? 0);
     this.basketSavings = 0n;
@@ -753,9 +760,10 @@ export class OperatingEconomy {
     this.orderFlow(`${side}_received_${outputUnit}`, result.received);
   }
 
-  /** People fill their reserves at any price again. */
+  /** People fill their reserves, and firms issue, at any price again. */
   stopWaiting() {
     this.held = PPM;
+    this.firmsIssue = 1;
     this.seenBvib = undefined;
   }
 
@@ -779,6 +787,7 @@ export class OperatingEconomy {
       const bvib = Number(await world.bvib()) / 1e18;
       this.seenBvib = (this.seenBvib ?? bvib) * .8 + bvib * .2;       // about a week's prices
       this.held = heldPpm(this.seenBvib, this.incomePolicy.expecting);
+      this.firmsIssue = firmsIssuing(this.seenBvib);
     }
     await this.admit(world, elapsed);
     if (this.customers) {

@@ -146,7 +146,7 @@ export class AssetBooks {
     const wanted = excess(this.fair(economy, firm) * ppm(this.wanted) / PPM, row.value) * BigInt(STEP_DAYS) / BigInt(BUILD_YEARS * YEAR);
     if (wanted < MIN_LOT) return;
     const firms = economy.businesses, fair = economy.fair, total = firms.reduce((sum, f) => sum + f.capitalBp, 0n);
-    const drawn = await economy.firmCredit.draw(world, firm, this.insured(firm) + wanted, wanted * ppm(lentShare(this.k)) / PPM);
+    const drawn = await economy.firmCredit.draw(world, firm, this.insured(firm) + wanted, wanted * ppm(lentShare(this.k) * (economy.firmsIssue ?? 1)) / PPM);
     const dollars = (wanted - drawn) * fair.num / fair.den, cash = await economy.balance(world, firm.wallet, world.usdc);
     const own = min(dollars, excess(cash, economy.protectedCash(firm.wallet, cash)), (economy.profits?.own(firm) ?? 0n) * fair.num / fair.den);
     const usdc = own + await economy.market.raise(world, economy, firm, dollars - own);
