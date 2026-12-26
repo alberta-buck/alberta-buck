@@ -247,11 +247,40 @@ what they own, and months of runway.
 levers, healthy and degenerate, shocks, spreading, trust, and the contracts. Its
 contract figure draws from sandbox-k.json, kept by =plot_growth.keep_sandbox=.
 
+** Sandbox: why K swings with few owners
+Firms issued by K alone and ignored the price. With few owners they issue most of the
+BUCKs and repay over about 13 years. So K follows the price error, the stock of BUCKs
+follows K, and nothing damps it. Owners do watch the price, so with
+many of them K is steady. The paper's model solves for K each month and has no controller, so
+it cannot show this.
+
+The cure is part of =expecting=: firms issue less as the BUCK gets cheap, and nothing at
+3%. Sweeps at and au, four years on the page's settings, all exit 0. The BVIB error is RMS after year one,
+and the low is where K turned up again:
+
+| Owners' loans | Error before | Error after | K low before | K low after |
+|---|---|---|---|---|
+| 10M, newcomers 12% (both rules) | 2.0% | 1.1% | 0.46 | 0.66 |
+| 10M, newcomers 50% | 1.7% | 1.1% | 0.48 | 0.64 |
+| 20M (both rules) | 1.3% | 1.0% | 0.49 | 0.54 |
+| 40M, the page | 0.6% | 0.6% | 0.40 | 0.42 |
+
+- "Both rules" also changed how fast firms repay. That added almost nothing (1.08%
+  against 1.02% at 10M), so it is not kept.
+- K still peaks near 0.9 with 10M or 20M of loans. The swing is about half, not gone.
+- The page keeps BVIB within 0.98 to 1.03 for four years. K dips to 0.42 and is at 0.57
+  and still rising at the end. Reverting prices end at 0.76.
+- At 60% of payments K sits at 0.90 and the BUCK is over 3% dear for 1,083 days of 1,460,
+  6% at worst. Firms that watch the price do not help: they are short of BUCKs, not
+  issuing too many.
+
 ** Next
-- [ ] Sandbox: make the savings market, =expecting 9= and =owner-tempted-pct 67= the page's
-  defaults, move single households' loans to owner cohorts, then delete the duplicates.
-- [ ] Sandbox: with few owners K swings from 0.45 to 0.9 over two or three years. Why, and
-  does the paper's model miss it?
+- [X] Sandbox: the savings market, =expecting 9= and =owner-tempted-pct 67= are the page's
+  defaults. Single households no longer arrive, and the duplicate builders are deleted. Their
+  loans were under 4% of what newcomers bring through owner cohorts, so the cohorts' settings
+  did not change.
+- [X] Sandbox: with few owners K swings from 0.45 to 0.9 over two or three years. See above.
+- [ ] Sandbox: at 60% of payments K sits at its limit and the BUCK stays 3% to 6% dear.
 - [ ] Half the people losing faith swings BVIB from 0.85 to 1.65. What would steady that?
 - [X] 1,000 random economies with every part on. K rests at 0.52 in the middle
   one, 0.44 to 0.60 in the middle half, and above 0.6 in 24%. Matching any one

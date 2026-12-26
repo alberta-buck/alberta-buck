@@ -701,8 +701,9 @@ into the high price, which is easy money, it was about 5%.  Owners selling by th
 
 But don't put it all down to a bug.  It is what an economy does when it has run out of owners and out of faith at the same time.
 
-Two warnings.  With few owners K swings, between 0.45 and 0.9 over two or three years, more than our small model shows.  And four years is
-not long.  Several of these were still moving when we stopped.
+Two warnings.  With few owners K swings, between 0.45 and 0.9 over two or three years, more than our small model shows.  Our firms were
+part of the cause: they issued BUCKs by K and never looked at the price.  When they issue less while the BUCK is cheap, the swing is about half
+as big.  And four years is not long.  Several of these were still moving when we stopped.
 
 * A pension you could retire on
 :PROPERTIES:
