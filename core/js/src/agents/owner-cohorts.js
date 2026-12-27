@@ -31,7 +31,7 @@ const FIELDS = {
   owner_prepay_x: [2, 0, 100], owner_interest_local_pct: [0, 0, 100],
   owner_accept_discount_bp: [0, 0, 2_000], owner_local_lending: [0, 0, 1],
   owner_newcomer_loan_pct: [0, 0, 300], owner_home_renewal_pct: [100, 0, 100], owner_lender_returns: [0, 0, 1],
-  owner_wealthy_pct: [0, 0, 100], owner_wealthy_asks_bp: [70, 0, 1_000],
+  owner_wealthy_pct: [0, 0, 100], owner_wealthy_asks_bp: [70, 0, 1_000], owner_wealthy_look_years: [3, 1, 50],
 };
 
 export function ownerCohortSettings(sets) {
@@ -83,7 +83,7 @@ export class OwnerCohorts {
     }));
     if (settings.wealthy_pct) {           // everyone whose home needs no loan
       const c = structuredClone(this.cohorts[0]);
-      this.wealthy = Object.assign(c, { index: this.cohorts.length, threshold: 0n, wealthy: true, willing: 0, leaving: 0n });
+      this.wealthy = Object.assign(c, { index: this.cohorts.length, threshold: 0n, wealthy: true, willing: 0, due: 0n, leaving: 0n });
     }
   }
 

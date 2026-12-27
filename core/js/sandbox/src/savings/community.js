@@ -120,6 +120,7 @@ export const carriedSettings = {
   "scenario.owner_lender_returns": "owners",
   "scenario.owner_wealthy_pct": "owners",
   "scenario.owner_wealthy_asks_bp": "owners",
+  "scenario.owner_wealthy_look_years": "owners",
   "scenario.bootstrap_deposit_surplus": "lentExit",
 };
 
