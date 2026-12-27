@@ -42,6 +42,9 @@ RANGES                          = dict(
     population=(0., .015),
     launch=(0., .04),                           # projects paid for with bonds
     public=(0., 1.),
+    wealthy=(.1, .9),                           # owners without loans. Nobody has measured what they would do, so these are wide
+    wealth_hurdle=(.003, .015),
+    look_years=(1., 8.),
 )
 MEASURED                        = dict(
     issued=(.33, .54),                          # Canada: broad money 1880-1913, M1+ in 2025

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from alberta_buck.sim import consols, insurer_shares, plausible
-from alberta_buck.sim.growth_economy import BUILDING, K_MAX, K_MIN, LEVERS, MIXES, NEUTRAL, dose_for, end, neutral, run
+from alberta_buck.sim.growth_economy import BUILDING, K_MAX, K_MIN, LEVERS, MIXES, NEUTRAL, dose_for, end, neutral, run, spread, spreading
 
 
 @pytest.mark.parametrize("changes", [
@@ -45,12 +45,12 @@ def test_each_lever_moves_k_one_way(field, rises):
 
 def test_the_papers_main_claims():
     base, half                  = run(30), run(30, joined=.5)
-    assert end(half) > end(base) + .15 and abs(end(half, "growth") - end(base, "growth")) < .01     # room to issue moves, output does not
+    assert end(half) > end(base) + .05 and abs(end(half, "growth") - end(base, "growth")) < .01     # room to issue moves, output does not
     building                    = run(30, **BUILDING)
-    assert end(building) > end(base) + .05 and end(building, "growth") > 1.05 * end(base, "growth")
-    assert end(run(30, **MIXES["... with a little more cash"])) > .6
+    assert end(building) > end(base) + .1 and end(building, "growth") > 1.05 * end(base, "growth")
+    assert end(run(30, **MIXES["... with a little more cash"])) > end(building)
     retiring                    = run(30, **MIXES["retiring"])
-    assert end(retiring) >= end(base) and end(retiring, "growth") < .95 * end(base, "growth")       # K is not a grade
+    assert end(retiring) > end(base) - .05 and end(retiring, "growth") < .95 * end(base, "growth")  # K is a hint, not a grade
     assert 7 < dose_for("cash_months", 5., 12., target=.6) < 10
 
 
@@ -115,6 +115,28 @@ def test_nobody_saves_at_a_loss_for_long():
 
 
 def test_k_follows_owners_against_payments_not_how_far_either_has_spread():
-    rest = lambda paid, owners: neutral(replace(NEUTRAL, reach=paid, joined=owners)).stats["k"]     # noqa: E731
-    assert rest(.2, .2) == pytest.approx(neutral().stats["k"], abs=.01)
+    rest = lambda paid, owners: neutral(replace(NEUTRAL, reach=paid, joined=owners, wealthy=0.)).stats["k"]     # noqa: E731
+    assert rest(.2, .2) == pytest.approx(rest(1., 1.), abs=.01)
     assert rest(.2, .1) > .6 and rest(.2, .4) < .4
+
+
+def test_owners_without_loans_keep_k_off_its_limit():
+    few = dict(joined=.25)
+    alone, with_them = run(30, start=replace(NEUTRAL, wealthy=0.), **few), run(30, **few)
+    assert end(alone) > .89 and with_them["k"].max() < .75
+    half = lambda month: .5 * spreading(month)                              # noqa: E731
+    assert (spread(half, start=replace(NEUTRAL, wealthy=0.))["k"] > .89).sum() > 12 * 30
+    r = spread(half)
+    assert r["k"].max() < K_MAX - .03 and (r["k"] > .75).sum() < 12 * 10 and r["k"][-1] < .55
+    assert abs(r["bvib"] - 1).max() < .03
+
+
+def test_owners_without_loans_come_for_the_yield_and_leave_when_the_buck_is_cheap():
+    w = copy.deepcopy(neutral())
+    now = w._invest(w.k)
+    w.time_price += .02
+    assert w._invest(w.k) > now
+    w.time_price -= .02
+    w.mh = w.mh * 1.5                                                       # more BUCKs than anyone wants
+    assert w._invest(w.k) < -w.dw * NEUTRAL.moving / 12
+    assert end(run(30, saving=.09)) < end(run(30)) - .05                    # short of savings, so K sinks

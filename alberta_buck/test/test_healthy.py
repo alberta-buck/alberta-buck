@@ -32,8 +32,9 @@ def test_a_shock_that_does_not_apply_changes_nothing():
     assert np.allclose(before["consumption"], after["consumption"])
 
 
-def test_k_does_not_tell_the_kept_economies_apart():
+def test_k_hints_at_which_economies_are_healthy_but_does_not_decide_it():
     rows, score = healthy.drawn()
     k = np.array([r["k"] for _, r in rows])
-    assert len(rows) == 400 and (score == 4).sum() > 50 and (score == 0).sum() > 50
-    assert np.median(k[score == 0]) == pytest.approx(np.median(k[score == 4]), abs=.15)
+    good, bad = k[score == 4], k[score == 0]
+    assert len(rows) == 400 and len(good) > 50 and len(bad) > 50
+    assert np.median(good) > np.median(bad) + .15 and bad.max() > good.min() + .2

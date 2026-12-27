@@ -77,6 +77,13 @@ class Economy:
     repaying: float             = 0.            # share of mature firms that repay `repay_rate` a year and never redraw
     middle_repay: float         = .03           # principal middle-aged households repay a year
     bargain: float              = 5.            # extra yearly repayment for each 100% that the BUCK is cheap
+    # Owners who need no loan look at what the home could do for them every few years. If a year's gain
+    # is worth the trouble they insure it, issue all K allows and invest that. See wealthy-owners.js.
+    wealthy: float              = .5            # share of the homes nobody else has insured whose owners would ever do it
+    wealth_hurdle: float        = .007          # yearly gain the first of them asks for, as a share of the home
+    wealth_spread: float        = .008          # and how much more the last one does
+    look_years: float           = 3.            # between one look and the next
+    moving: float               = .06           # of them sell the home in a year, and redeem
     # Demand for BUCKs.
     reach: float                = 1.            # share of payments made in BUCKs
     cash_months: float          = 5.            # months of spending households keep in BUCKs
@@ -220,6 +227,7 @@ class World:
         self.abroad             = 0.            # what is owned outside, less what outsiders own here
         self.under_way          = []            # projects: [cost, months done, months needed]
         self.mb = self.dd       = 0.            # BUCKs raised for work not yet done, and BUCKs issued to buy bonds
+        self.dw                 = 0.            # BUCKs issued by owners without loans
         self.public_owed        = 0.            # bonds that taxes repay
         self.public_built       = 0.            # beyond the public works there already
         self.k, self.trend      = .5, 0.
@@ -255,6 +263,24 @@ class World:
     def coverage(self):
         claims                  = self.ch.sum() + self.cf.sum()
         return min(1., self.fund / claims) if claims > 0 else 1.
+
+    def _gain(self, k):
+        """What an owner without a loan gains in a year by insuring a home and issuing all K allows, as a
+        share of the home: relief, any extra yield and any fall expected in the BUCK, less insurance."""
+        return UTILIZATION * k * (RELIEF + self.time_price - USUAL_YIELD - held_gap(self)) - self.e.insurance
+
+    def _invest(self, k):
+        """BUCKs that owners without loans issue this month to invest, less what they redeem. Of those who
+        look, some find it worth starting. Others redeem, if the BUCK is so cheap that it beats keeping the relief."""
+        e                       = self.e
+        if not e.wealthy and not self.dw:
+            return 0.
+        unit, looking           = lambda x: min(1., max(0., x)), 1 / (12 * e.look_years)        # noqa: E731
+        homes                   = max(0., self.value()[0].sum() - self.insured()[0].sum())
+        room                    = max(0., e.wealthy * UTILIZATION * k * homes - self.dw)
+        starting                = unit((self._gain(k) - e.wealth_hurdle) / e.wealth_spread)
+        redeeming               = unit((held_gap(self) - (self.time_price - USUAL_YIELD)) / RELIEF)
+        return starting * looking * room - (redeeming * looking + e.moving / 12) * self.dw
 
     def _issue(self, k):
         e                       = self.e
@@ -391,7 +417,9 @@ class World:
         dem_b                   = self.mb * RELIEF * dt
         # Dealers keep what they issued equal to their bonds. Relief on it is their income, and they issue it again.
         relief_d                = min(self.fund, cover * self.dd * RELIEF * dt)
-        self.fund              += dem_b - relief_d
+        relief_w                = min(self.fund, cover * self.dw * RELIEF * dt)
+        self.dw                -= relief_w
+        self.fund              += dem_b - relief_d - relief_w
         self.public_owed       += finished - sold_c - self.public_owed * dt / e.maturity
         bonds                   = self.wip + self.mb + dm_b + self.public_owed
         new_d                   = e.dealers * bonds - (self.dd - relief_d)
@@ -399,7 +427,8 @@ class World:
         low, high               = 0., 4.
         for _ in range(24):
             mid                 = (low + high) / 2
-            offered             = sum(x.sum() for x in self._issue(mid)) + self._lent_share(mid) * np.maximum(0, self._worthwhile(mid)).sum() + UTILIZATION * mid * sold_c
+            offered             = sum(x.sum() for x in self._issue(mid)) + self._lent_share(mid) * np.maximum(0, self._worthwhile(mid)).sum() + UTILIZATION * mid * sold_c \
+                + self._invest(mid)
             low, high           = (mid, high) if offered < need else (low, mid)
         wanted_k                = high
         self.k = k              = min(K_MAX, max(K_MIN, self.k + (high - self.k) / K_MONTHS))
@@ -408,7 +437,8 @@ class World:
         lent                    = self._lent_share(k) * np.maximum(0, worthwhile)       # BUCKs that buy those assets
         new_f                   = new_f + lent
         new_c                   = UTILIZATION * k * sold_c      # issued against finished projects
-        extra                   = new_h.sum() + new_f.sum() + new_c - need      # nonzero while K lags or sits at a rail
+        new_w                   = self._invest(k)
+        extra                   = new_h.sum() + new_f.sum() + new_c + new_w - need      # nonzero while K lags or sits at a rail
         dm_h, dm_f              = dm_h + extra * want_h / total, dm_f + extra * want_f / total
 
         # Firms renew, grow and buy second-hand first. Owners of the firms receive or put in the rest.
@@ -427,8 +457,11 @@ class World:
         saving                 *= min(1., 1 + self.time_price / RELIEF)         # below 0 people save less, and at -2% they keep BUCKs instead
         bought                  = saving * np.maximum(self.income, 0) * young_h
         offered                 = bought.sum() - sold.sum()
+        # Owners without loans invest what they issue, and sell shares to buy BUCKs back.
+        bought                  = bought + new_w * bought / max(1e-12, bought.sum())
+        offered                += new_w
         # Bonds draw on the same savings as shares.
-        crowded                 = min(launched, bought.sum())
+        crowded                 = min(launched, max(0., bought.sum()))
         bought                  = bought * (1 - crowded / max(1e-12, bought.sum()))
         fresh                   = bought.sum() - sold.sum()
         build_f                 = rate * e.firm_wear * dt * self.kf + worthwhile
@@ -455,9 +488,10 @@ class World:
         # Savers fund the rest of the bonds, and everyone pays projects' demurrage in their prices.
         exported                = leaving - self.abroad * USUAL_YIELD * dt
         self.abroad            += leaving
-        lent                    = launched + dem_b - new_d - new_c + exported
+        lent                    = launched + dem_b - new_d - new_c - new_w + exported
         spent                   = income + new_h + sold - bought - build_h - stored - dm_h - dem_h - burn_h - lent * income / income.sum()
         self.mb, self.dd        = self.mb + dm_b, self.dd - relief_d + new_d
+        self.dw                += new_w
         # When spending falls below the usual, people stop filling the basket and take goods out, no more than a sixth of it a month.
         short                   = max(0., self.usual * people - spent.sum())
         filling, full           = np.maximum(0, stored), np.maximum(0, self.basket)
@@ -490,7 +524,7 @@ class World:
         self.month             += 1
         shortfall               = self._year_end(cover) if self.month % 12 == 0 else 0.
         held                    = self.mh.sum() + self.mf.sum() + self.mb + self.fund
-        issued                  = self.dh.sum() + self.df.sum() + self.closed[0] + self.dd
+        issued                  = self.dh.sum() + self.df.sum() + self.closed[0] + self.dd + self.dw
         assert abs(held - issued) < 1e-6 * issued, "BUCKs held do not equal BUCKs issued"
 
         (vh, vf), (ih, if_)      = self.value(), self.insured()
@@ -500,7 +534,7 @@ class World:
             k=k, wanted_k=wanted_k, bvib=1 + held_gap(self), profit=float(12 * e.capital_share * y / self.kf.sum() - e.firm_wear), output=12 * y, per_person=12 * y / people,
             issued=issued / (12 * y), homes=vh.sum() / (12 * y), capital=vf.sum() / (12 * y),
             invested=(build_h.sum() + paid_f) / y, consumed=spent.sum() / y, insured=float((ih.sum() + if_.sum()) / (vh.sum() + vf.sum())), coverage=cover, least_spent=float((spent / self.n).min() / (y / people)),
-            bonds=bonds / (12 * y), unspent=self.mb / (12 * y), dealt=self.dd / (12 * y),
+            invested_by_owners=self.dw / (12 * y), bonds=bonds / (12 * y), unspent=self.mb / (12 * y), dealt=self.dd / (12 * y),
             consumption=12 * float(spent.sum() + (1 - e.creates) * done) / people,         # a person, with what bonds paid for
             wealth=float(self.home.sum() + self.kf.sum() + self.public_built + self.wip) / people,
             owed=float(issued + bonds) / people,
