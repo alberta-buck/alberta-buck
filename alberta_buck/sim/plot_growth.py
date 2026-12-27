@@ -160,7 +160,7 @@ def lives(path):
 
 
 def living(path):
-    """Where random economies end up, and that K does not tell them apart."""
+    """Where random economies end up, and that K hints at which is which."""
     rows, score                 = hl.drawn()
     get                         = lambda key: np.array([r[key] for _, r in rows])       # noqa: E731
     groups                      = (("in between", (score > 0) & (score < 4), "#c9ced6"), ("degenerate", score == 0, SERIES[1]), ("healthy", score == 4, SERIES[0]))
@@ -173,7 +173,7 @@ def living(path):
         rng                     = np.random.default_rng(0)
         for y, (name, who, color) in enumerate(groups):
             k.scatter(get("k")[who], y + .3 * (rng.random(who.sum()) - .5), color=color, s=14, edgecolors="white", linewidths=.5)
-        k.set(title="K does not tell them apart", xlabel="K", yticks=range(3), yticklabels=[name for name, *_ in groups], xlim=(.2, .95))
+        k.set(title="K hints at which is which", xlabel="K", yticks=range(3), yticklabels=[name for name, *_ in groups], xlim=(.1, .95))
         k.grid(axis="y", visible=False)
         return _save(fig, path)
 
@@ -209,18 +209,18 @@ PACES                           = {
 def spread(path):
     """K while BUCKs spread through the economy, by how fast owners join beside it."""
     runs                        = {name: ge.spread(owners) for name, owners in PACES.items()}
-    nobody                      = ge.spread(PACES["owners at half the pace"], start=replace(ge.NEUTRAL, expecting=0.))
+    alone                       = ge.spread(PACES["owners at half the pace"], start=replace(ge.NEUTRAL, wealthy=0.))
     with plt.rc_context(STYLE):
         fig, (k, bvib)          = plt.subplots(1, 2, figsize=(7.2, 3.1), layout="constrained")
         for color, (name, r) in zip((RAMP[0], RAMP[2], RAMP[4], SERIES[1]), runs.items(), strict=True):
             t                   = (np.arange(len(r["k"])) + 1) / 12
             k.plot(t, r["k"], color=color, label=name)
             bvib.plot(t, r["bvib"], color=color)
-        bvib.plot(t, nobody["bvib"], color=SERIES[1], linestyle="--", label="half the pace, and nobody waits")
+        k.plot(t, alone["k"], color=SERIES[1], linestyle="--", label="half the pace, only owners with loans")
+        bvib.plot(t, alone["bvib"], color=SERIES[1], linestyle="--")
         k.set(title="K", ylim=(0, 1), xlabel="years")
-        bvib.set(title="BVIB: what the basket costs in BUCKs", ylim=(.5, 1.1), xlabel="years")
-        handles, labels         = (a + b for a, b in zip(k.get_legend_handles_labels(), bvib.get_legend_handles_labels(), strict=True))
-        fig.legend(handles, labels, loc="outside upper center", ncols=2)
+        bvib.set(title="BVIB: what the basket costs in BUCKs", ylim=(.9, 1.1), xlabel="years")
+        fig.legend(*k.get_legend_handles_labels(), loc="outside upper center", ncols=2)
         return _save(fig, path)
 
 
@@ -316,15 +316,15 @@ def consols(path, start=1821, end=1975, off_gold=1914):
 
 SANDBOX                         = Path(__file__).with_name("sandbox-k.json")       # weekly K and BVIB from the runs named below
 SWEEPS                          = {
-    "K, by owners' loans": ("k", {"$10M": "ar/wait-loans-10m", "$20M": "ar/wait-loans-20m", "$40M": "ar/wait", "$80M": "ar/wait-loans-80m"}),
-    "K, by payments in BUCKs": ("k", {"20%": "ar/wait", "40%": "ar/wait-40", "60%": "ar/wait-60"}),
-    "BVIB, at 60%": ("bvib", {"nobody waits": "ap/slim-60", "people wait": "ar/wait-60", "and owners sell": "as/both-60"}),
+    "K, by owners' loans": ("k", {"$10M": "ax/scarce", "$20M": "ay/loans-20m", "$40M": "ax/page", "$80M": "ay/loans-80m"}),
+    "K, by payments in BUCKs": ("k", {"20%": "ax/page", "40%": "ax/forty", "60%": "ax/sixty"}),
+    "BVIB, at 60%": ("bvib", {"nobody waits": "ap/slim-60", "people wait": "av/sixty-none", "and all owners issue": "ax/sixty"}),
 }
 
 
 YEAR_FOUR                       = {
-    "$10M of owners' loans": "ar/wait-loans-10m", "$20M": "ar/wait-loans-20m", "$40M": "ar/wait", "$80M": "ar/wait-loans-80m",
-    "$40M, 40% of payments": "ar/wait-40", "$40M, 60% of payments": "ar/wait-60", "... and owners sell dear BUCKs": "as/both-60"}
+    "$10M of owners' loans": "ax/scarce", "$20M": "ay/loans-20m", "$40M": "ax/page", "$80M": "ay/loans-80m",
+    "$40M, 40% of payments": "ax/forty", "$40M, 60% of payments": "ax/sixty", "... if only owners with loans": "av/sixty-none"}
 
 
 def keep_sandbox(folder):

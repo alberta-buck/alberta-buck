@@ -280,8 +280,20 @@ and the low is where K turned up again:
   loans were under 4% of what newcomers bring through owner cohorts, so the cohorts' settings
   did not change.
 - [X] Sandbox: with few owners K swings from 0.45 to 0.9 over two or three years. See above.
-- [ ] Sandbox: at 60% of payments K sits at its limit and the BUCK stays 3% to 6% dear.
-- [ ] Half the people losing faith swings BVIB from 0.85 to 1.65. What would steady that?
+- [X] Sandbox: at 60% of payments K sat at its limit and the BUCK stayed 3% to 6% dear. Homes
+  that need no loan were left out. Perry: citizens with wealth will always issue for 2% relief.
+  Their owners now look about every three years, issue all K allows if a year's gain is worth the
+  trouble (0.7% to 1.5% of the home), invest it, and redeem later (=wealthy-owners.js=). Nine
+  4-year runs that reach 60%: K peaks at 0.50 to 0.56 and ends at 0.28 to 0.44.
+  Perry's test: K off its limit, and time spent high does not persist.
+- [X] The same owners in =growth_economy.py= and the paper. Neutral K 0.42 (was 0.51), the middle
+  one like Canada 0.51 (was 0.57). K now falls when savings are short, so it hints at health.
+- [ ] Sandbox: those owners arrive in a crowd, and the BUCK gets 4% to 5% cheap for some weeks. Let
+  them judge by a longer memory of prices.
+- [ ] Sandbox: record when one owner's issue pays for another's redemption. It is netted, not counted.
+- [ ] The browser test on the Python economy (=savings.browser.test.js=) fails: a redemption is refused
+  because "the pools cannot cover the burn right now". Not checked against an older commit.
+- [ ] Half the people losing faith swings BVIB from 0.85 to 2.50 (1.65 before owners without loans). What would steady that?
 - [X] 1,000 random economies with every part on. K rests at 0.52 in the middle
   one, 0.44 to 0.60 in the middle half, and above 0.6 in 24%. Matching any one
   measurement changes this little (22% to 36% above 0.6). Only 14 match all

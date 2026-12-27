@@ -18,17 +18,17 @@ controller moves it until one BUCK buys one basket of commodities.
 
 So where does it settle?  We built an economy small enough to
 understand, gave it Canada's homes, loans, savings and investment, and
-let it come to rest.  K came to rest at about a half.  Then we pulled
-its levers one at a time.  Two of them do most of the work: how much
-money people hold, and how many owners want to replace a loan.  Neither
-makes anyone richer.  What does make people richer, saving and building,
-hardly moves K.  So K tells you how much room there is.  It does not
-tell you how well you are doing.
+let it come to rest.  K came to rest a little under a half.  Then we
+pulled its levers one at a time.  Three of them do most of the work: how
+much money people hold, how much they save, and how many owners want to
+issue.  K has a lid, too.  An owner with no loan can still insure a
+house, collect the relief, and invest the money.  The higher K goes, the
+better that pays, and the more of them do it.
 
-For that we asked a different question.  Which economies hold a steady
-price for thirty years, and are still bad to live in?  Plenty, it turns
-out: they can have almost any K.  And what do you do when you find you
-are in one?
+Then we asked a different question.  Which economies hold a steady price
+for thirty years, and are still bad to live in?  Plenty, it turns out.
+Most of them have a low K, though not all.  And what do you do when you
+find you are in one?
 
 Every figure here is drawn by the code printed above it.  ([PDF],
 [Text])
@@ -47,7 +47,7 @@ Table of Contents
 9. Lever 5: What the bonds are for
 10. Lever 6: Homes that outrun the basket
 11. All of them at once
-12. K is not a grade
+12. K is a hint, not a grade
 13. Two steady ways to live
 14. When things go wrong
 15. Starting from nothing
@@ -119,11 +119,22 @@ Table of Contents
   the next generation with the lien attached, shrinking by Jubilee
   relief until it is gone after 50 years.
 
-  Its owners do one thing that matters more than all the rest.  They
-  issue BUCKs to replace a loan.  Nobody insures a house for the
-  pleasure of being allowed to owe more.  So an owner with a mortgage
+  Its owners matter more than all the rest, and they come in two kinds.
+
+  /Owners with a loan/ issue BUCKs to replace it.  One with a mortgage
   waits until K covers all of it, insures, issues that much, and stops.
-  An owner with no mortgage does nothing.
+
+  /Owners without a loan/ issue BUCKs to invest.  Relief pays 2% a year
+  on what they issue, and insurance costs them a quarter of a percent of
+  the house.  At K = 0.5 that leaves 0.7% of the house a year, for some
+  paperwork.  At 0.75 it leaves 1.2%.  A dear BUCK or a good yield adds
+  to it.  Nobody checks the value of their house every day, so ours look
+  about once in three years, and only half would ever bother.  The first
+  ask 0.7% a year for their trouble, the last 1.5%.  When they sell the
+  house, or the BUCK gets cheap, they sell the investments and redeem.
+
+  In an earlier draft the second kind did nothing.  That was a mistake,
+  and it changed the answers.  Most homes' value has no loan against it.
 
   The rest we took from Canada, as near as we could.
 
@@ -159,24 +170,26 @@ Table of Contents
 
   ┌────
   │ in years of output             model   Canada
-  │ money held                      0.40   0.33 to 0.54
-  │ homes and their land            2.43   2.60
-  │ built and renewed each year     0.20   0.19 to 0.23
-  │ the yield                       3.8%   1% to 5%
+  │ money held                      0.41   0.33 to 0.54
+  │ homes and their land            2.48   2.60
+  │ built and renewed each year     0.21   0.19 to 0.23
+  │ the yield                       3.5%   1% to 5%
   │ 
-  │ K 0.51, BVIB 0.998, assets insured 44%
-  │ 30 years on, untouched: K 0.51, BVIB 1.000
+  │ K 0.42, BVIB 0.998, assets insured 36%
+  │ 30 years on, untouched: K 0.42, BVIB 1.000
   └────
 
 
   The Canadian figures are in the notes [4].  Nobody set K.  It is what
-  came out: about a half, with a bit under half of everything insured.
+  came out: a little over 0.4, with about a third of everything insured.
+  Owners without loans issued three in ten of the BUCKs.  Leave them out
+  and K rests at 0.51.
 
-  That is a natural place for it, and a good one.  At a half, an owner
-  who owes half of what a house is worth can swap the whole mortgage for
-  BUCKs that cost no interest.  But most new buyers borrow more than
-  half.  They have to wait, or bring a second loan.  It helps them if K
-  is 0.6.  It isn't something to chase.
+  At 0.4, an owner who owes two fifths of what a house is worth can swap
+  the whole mortgage for BUCKs that cost no interest.  But most new
+  buyers borrow far more than that.  They have to wait, or bring a
+  second loan.  It helps them if K is higher.  It isn't something to
+  chase.
 
 
 3 How sure are we?
@@ -203,17 +216,23 @@ Table of Contents
   └────
 
   ┌────
-  │ all of them: 599, middle one 0.55, half of them 0.46 to 0.62, above 0.6: 33%
-  │ like Canada:  53, middle one 0.57, half of them 0.51 to 0.66, above 0.6: 42%
+  │ all of them: 600, middle one 0.47, half of them 0.39 to 0.56, above 0.6: 16%
+  │ like Canada:  71, middle one 0.51, half of them 0.46 to 0.56, above 0.6: 13%
   └────
 
 
-  All but one of the 600 settled with BVIB within 2% of 1, wherever
-  their K was.  That is the point of K: it moves so that the price
-  doesn't have to.  Of the ones that match Canada's money, homes,
-  investment and yield, the middle one rests at 0.57 and about four in
-  ten rest above 0.6.  If you must have one number, a bit over a half is
-  a fair one.
+  All 600 settled with BVIB within 2% of 1, wherever their K was.  That
+  is the point of K: it moves so that the price doesn't have to.  Of the
+  ones that match Canada's money, homes, investment and yield, the
+  middle one rests at 0.51, and one in eight rests above 0.6.  Our
+  neutral is on the low side of them, mostly because its people save a
+  little less.  If you must have one number, a half is a fair one.
+
+  The guess we like least is the owners without loans.  Nobody has
+  measured what people would do with an offer nobody has made.  So the
+  draw lets as few as a tenth of them ever bother, or as many as nine
+  tenths, lets the first ask for anything from 0.3% to 1.5% a year, and
+  lets them look every year or every eight.
 
 
 4 How to read the figures
@@ -240,8 +259,8 @@ Table of Contents
 
 
   This is the top of the fraction, and it does what the top of a
-  fraction does.  Two months' money gives K = 0.37, five months 0.51,
-  seven and a half 0.60.
+  fraction does.  Two months' money gives K = 0.32, five months 0.42,
+  seven and a half 0.52.
 
   Canadians held 0.54 of a year's output in cash and chequing accounts
   at the end of 2025.  A century ago it was closer to a third, savings
@@ -264,26 +283,36 @@ Table of Contents
 
 
   Now the bottom.  If half as many owners want to replace a loan, K is
-  0.72.
+  0.50.  If only a quarter do, 0.56.
 
-  Output doesn't move at all.  Neither does the number of BUCKs in use.
-  Fewer owners sharing the same money just means each may issue more.
+  Output hardly moves.  Neither does the number of BUCKs in use.  Fewer
+  owners sharing the same money just means each may issue more.
 
   This is the lever people get wrong.  It feels as though more
   collateral should mean more money.  It doesn't.  Money is what people
   want to hold.  Collateral only decides who gets to issue it.
 
   It works as a thermostat too.  When K rises it covers bigger loans, so
-  more owners come in, and that pushes it back.  But there is an end to
-  it.  Once K covers every loan, raising it brings nobody new.  That is
-  the lightest line: with only a quarter of owners, K runs to its limit
-  of 0.9, the BUCK stays a little dear, and the controller has nothing
-  left to push with.
+  more owners with loans come in.  And it pays better, so more owners
+  without loans come in as well.  Both push it back.
 
-  It also puts a size on a hope.  The BUCKs in use come to 0.40 of a
+  The second push is the one that keeps K off its limit.  Loans run out:
+  once K covers every one of them, raising it brings nobody new.
+  Without the other owners, the lightest line would run to 0.9 and stay
+  there, with the BUCK a little dear and the controller out of things to
+  try.  With them it peaks below 0.7 and settles at 0.56.  There is
+  always somebody with a paid-up house.
+
+  It matters that it stops.  You can issue BUCKs, buy something, insure
+  that, and issue again.  At K = 0.5 each dollar of your own ends up
+  holding about two dollars of things.  At 0.75, about four.  At 0.9,
+  ten.  Short visits up there are merely attractive.  Nobody should want
+  to live there.
+
+  It also puts a size on a hope.  The BUCKs in use come to 0.41 of a
   year's output.  Canadians owe over $2.4 trillion on their homes [5],
-  about three quarters of a year's output.  Even if firms issued
-  nothing, money alone could refinance a little over half of that.
+  about three quarters of a year's output.  Even if nobody else issued
+  any, money alone could refinance a little over half of that.
 
 
 7 Lever 3: Whether firms repay
@@ -301,13 +330,14 @@ Table of Contents
   the truck wears.  Or it can leave them out and issue again whenever
   there is room.
 
-  If every mature firm repays, K goes from 0.51 to 0.57.  Output is the
+  If every mature firm repays, K goes from 0.42 to 0.45.  Output is the
   same.  The same money is in use.  The room those firms gave up has
-  gone to someone else, probably someone with a mortgage.
+  gone to someone else.  Some of it goes to people with a mortgage, and
+  some to people without one.
 
-  That is about as close to a free lunch as economics serves.  It is
-  also a choice nobody can be made to take, since no one can call the
-  BUCKs in.  It has to be the sensible thing to do.
+  It helps, a little.  It is also a choice nobody can be made to take,
+  since no one can call the BUCKs in.  It has to be the sensible thing
+  to do.
 
 
 8 Lever 4: How much people save
@@ -321,18 +351,25 @@ Table of Contents
 
 
   This one shows the yield instead of BVIB, because the yield is what
-  moves.
+  moves first.
 
-  Look at K.  It barely stirs.  Now look at output.  If workers save 17%
-  of their pay rather than 13%, the yield falls from 4% to 1%, more
-  things are worth building, and in 30 years output is 5% higher.  If
-  they save 9%, the yield passes 8% and output is 6% lower.
+  If workers save 17% of their pay rather than 13%, the yield falls from
+  4% to 1%, more things are worth building, and in 30 years output is 5%
+  higher.  If they save 9%, the yield passes 7% and output is 6% lower.
 
-  So saving is what makes people richer, and K doesn't notice.
+  Now look at K.  Thrift takes it to 0.53, and spending takes it down to
+  0.33.  That is the owners without loans again.  When savings are short
+  they pay well, so it pays to insure the house and lend out the BUCKs.
+  Enough people do that to push K down.  When savings are plentiful
+  there is nothing to gain, and they leave the room to people with
+  mortgages.
+
+  So saving makes people richer, and it leaves young buyers more room to
+  issue.  The first is in every textbook.
 
   There is a floor.  An idle BUCK loses 2% a year.  If waiting pays
   worse than that, people may as well keep BUCKs, and well before then
-  they stop bothering to save.  Past about 20% more thrift buys very
+  they stop bothering to save.  Past about 20%, more thrift buys very
   little.
 
 
@@ -354,18 +391,21 @@ Table of Contents
   All of them push the yield up, because all of them draw on the same
   savings.  What differs is what you have afterwards.
 
-  • /Consumption./ Nothing.  Output is 3% lower, since the savings would
+  • /Consumption./ Nothing.  Output is 4% lower, since the savings would
     have built something.
   • /Homes./ A fifth more homes, and less of everything else.  K falls
-    to 0.40, because a finished home is something new to issue against.
+    furthest, to 0.29, because a finished home is something new to issue
+    against.
   • /Businesses./ About what you would have had.  Firms were already
     building what paid.
-  • /Public works./ Output is higher by 1.5%, even after what they crowd
-    out.  Nobody owns a bridge, so nobody issues against it, and K
-    doesn't fall.  The gain rests on one average from 68 studies [6],
-    and a bridge to nowhere earns nothing.
+  • /Public works./ Output is higher by 1.6%, even after what they crowd
+    out.  The gain rests on one average from 68 studies [6], and a
+    bridge to nowhere earns nothing.
 
-  That is the difference between a bond that creates and one that
+  All of them lower K, too.  When the yield is up, owners without loans
+  issue BUCKs to earn it.
+
+  There is still a difference between a bond that creates and one that
   consumes.  Both pay the saver the same.  Only one of them leaves the
   next generation something to pay with.
 
@@ -384,7 +424,7 @@ Table of Contents
   measured in dollars.  What matters is whether homes rise faster than
   the basket.
 
-  If they do, by 2% a year, K slides from 0.51 to 0.43 in 30 years.  No
+  If they do, by 2% a year, K slides from 0.42 to 0.37 in 30 years.  No
   one built anything.  The same houses simply count for more, their
   buyers owe more, and all of that is the bottom of the fraction.
 
@@ -412,12 +452,13 @@ Table of Contents
 
   The order depends on how hard we pulled each lever, so don't read it
   as a league table.  Read it for direction, and for scale.  The big
-  levers are how many BUCKs people use and how many owners want them.
-  The levers that make people richer are at the bottom.
+  levers are how much of life is paid for in BUCKs, how many BUCKs
+  people keep, and how much they save.  Whether firms repay hardly
+  shows.
 
 
-12 K is not a grade
-═══════════════════
+12 K is a hint, not a grade
+═══════════════════════════
 
   Real economies pull several levers at once.  Here are four, 30 years
   on.  Output and consumption are against the economy we started with.
@@ -431,24 +472,26 @@ Table of Contents
 
 
   The /retiring/ economy lets things wear out, shrinks 1% a year and
-  draws on its homes to live.  Its K is no worse than neutral.  It makes
-  9% less.
+  draws on its homes to live.  Its K is a little under neutral.  It
+  makes 10% less.
 
   The /borrowing/ economy sells bonds to pay for consumption, and
   outsiders buy them.  This is the one to look at twice.  Its people
-  consume /more/, for a whole generation.  Its K is up.  Everything
-  looks fine, except that it makes a little less each year and owes
-  foreigners two thirds of a year's output.  Without the outsiders the
-  yield would have told everyone to stop.
+  consume /more/, for a whole generation.  Its K is hardly touched.
+  Everything looks fine, except that it makes a little less each year
+  and owes foreigners over half a year's output.  Without the outsiders
+  the yield would have told everyone to stop.
 
   The /building/ economy saves 17%, spends 2% of output a year on public
-  works, and its firms repay.  It makes 7% more and gets K = 0.59.  If
-  its people also hold as much money as Canadians do now, K is 0.64.
+  works, and its firms repay.  It makes 7% more and gets K = 0.54.  If
+  its people also hold as much money as Canadians do now, K is 0.59.
 
-  The best economy does have the highest K.  But the other two have no
-  worse a K than where we started, and nothing in it warns you.  So ask
-  an economy two questions, not one.  Is it making more?  And do its
-  owners give the room back when they're done with it?
+  So the best economy has the highest K, and by a good margin.  But look
+  at the other two.  One makes a tenth less and the other lives on
+  credit, and their K is within 0.04 of where we started.  K tells you
+  about savings and money.  It is slow to mention the rest.  So ask an
+  economy two more questions.  Is it making more?  And do its owners
+  give the room back when they're done with it?
 
 
 13 Two steady ways to live
@@ -503,7 +546,7 @@ Table of Contents
 
   On the treadmill, bonds pay for consumption, outsiders buy them, and
   homes outrun the basket by 1% a year.  It works three hours a week
-  more for the same living.  It owes 1.4 years of output, and has half
+  more for the same living.  It owes 1.3 years of output, and has half
   the runway.
 
   And its currency is perfect.  BVIB stayed within 4% of 1 for all
@@ -543,22 +586,47 @@ Table of Contents
   ┌────
   │ 400 economies.  BVIB within 10% of 1: 100%
   │ the middle one's habits        degenerate   healthy
-  │ Pay that workers save                9.1%     17.8%
-  │ Bonds sold, of output                2.0%      1.5%
-  │ Share of bonds that build           38.6%     58.8%
-  │ Months in the basket                  4.9       7.2
-  │ Months of cash                        4.7       5.5
-  │ K                                    0.54      0.63
+  │ Pay that workers save                9.0%     17.7%
+  │ Bonds sold, of output                2.1%      1.4%
+  │ Share of bonds that build           36.3%     62.5%
+  │ Months in the basket                  5.1       8.0
+  │ Months of cash                        4.0       5.6
+  │ K                                    0.31      0.58
   └────
 
 
   Saving decides most of it.  Degenerate economies save 9% of pay,
   healthy ones 18%.  After that come selling fewer bonds, having them
-  build something, and keeping more in the basket.
+  build something, and keeping more in the basket and in cash.
 
-  K hardly separates them.  Healthy economies run from 0.29 to the
-  limit, and degenerate ones from 0.34 to the limit.  If you steer by K
-  alone you can steer to either.
+  And K gives them away, more often than not.  The middle degenerate
+  economy has a K of 0.31, and the middle healthy one 0.58.
+
+  ┌────
+  │ print("K after 30 years    economies   degenerate   healthy")
+  │ for low, high in ((0, .35), (.35, .5), (.5, 1)):
+  │     of = score[(k >= low) & (k < high)]
+  │     name = f"{low:g} to {high:g}"
+  │     print(f"{name:20} {len(of):8} {np.mean(of == 0):11.0%} {np.mean(of == 4):9.0%}")
+  └────
+
+  ┌────
+  │ K after 30 years    economies   degenerate   healthy
+  │ 0 to 0.35                 124         51%        2%
+  │ 0.35 to 0.5               169         14%       14%
+  │ 0.5 to 1                  107          2%       63%
+  └────
+
+
+  This surprised us, because the first time we asked, it wasn't so.
+  Then our owners without loans did nothing.  Now they go where the
+  yield is.  An economy that eats its savings pays a high yield, they
+  issue into it, and K sinks.  A low K is often the mark of a place that
+  is short of savings.
+
+  Don't make a target of it.  In the middle K says nothing at all, and
+  there are degenerate economies at 0.6 and healthy ones at 0.29.  It is
+  a thermometer.  Holding it over a candle won't cure anybody.
 
   These are averages.  The model has no rich and poor, so it can't tell
   you who has the runway.  An economy where a few own everything could
@@ -587,10 +655,10 @@ Table of Contents
   ┌────
   │ consumption, worst year in twelve        treadmill   healthy     BVIB
   │ a tenth less is made for two years          -6.5%     -6.4%   0.99 to 1.01
-  │ ... and half lose faith in the BUCK         -6.3%     -6.4%   0.85 to 1.65
-  │ outsiders stop lending                      -8.0%      0.0%   0.99 to 1.01
-  │ homes lose a fifth in a year                -0.1%     -0.5%   1.00 to 1.00
-  │ people want 30% more money for a year       -0.1%     -0.5%   0.98 to 1.01
+  │ ... and half lose faith in the BUCK         -5.3%     -5.0%   0.85 to 2.50
+  │ outsiders stop lending                      -7.7%      0.0%   0.99 to 1.01
+  │ homes lose a fifth in a year                -0.2%     -0.8%   1.00 to 1.00
+  │ people want 30% more money for a year       -1.3%     -3.8%   0.97 to 1.02
   └────
 
 
@@ -600,19 +668,20 @@ Table of Contents
 
   /Lost faith/ is the one to fear.  Same harvest, but for its two years
   half the people stop expecting one basket and bet on the trend
-  instead.  BVIB swings from 0.85 to 1.65.  Good habits are no
+  instead.  BVIB swings from 0.85 to 2.50.  Good habits are no
   protection.  The healthy economy holds more money, so it has more to
-  throw around.  It settles once the faith returns.  (The table says it
-  costs nothing in bread.  Don't believe that.  Our people's plans don't
-  depend on the price, and yours do.)
+  throw around, and it swings further.  It settles once the faith
+  returns.  (The table says it costs little in bread.  Don't believe
+  that.  Our people's plans hardly depend on the price, and yours do.)
 
   /Falling homes/ hardly matter.  Nobody can call in a BUCK because a
   house got cheaper, so nobody is forced to sell.  In 2008 this was the
   whole story.  (Our owners also don't feel poorer and stop spending.
   Real ones do.)
 
-  /A rush for money/ hardly matters either.  K rises, owners issue more,
-  and it passes.
+  /A rush for money/ passes.  K rises, owners issue more, and the price
+  moves 3% at most.  The healthy economy holds more money, so filling
+  its pockets costs it more: 4% of a year's consumption.
 
   /Lenders who leave/ are another thing.  The healthy economy doesn't
   notice.  The treadmill loses 8%, and the loss is still growing after
@@ -634,20 +703,22 @@ Table of Contents
   <file:images/levers-answers.png>
 
 
-  Changing isn't free.  For twelve years people's living stands still,
+  Changing isn't free.  For ten years people's living stands still,
   while those who carried on get a little more each year.  All the
   growth goes into filling the cupboard.  Then it comes back.  By year
-  fifteen they have caught up.  By year thirty they consume 5% more than
-  if they had carried on, have twice the runway, and live almost as well
-  as if the lending had never stopped, on a third of the debt.
+  fourteen they have caught up.  By year thirty they consume 7% more
+  than if they had carried on, have nearly twice the runway, and live as
+  well as if the lending had never stopped, while owing outsiders about
+  a quarter as much.
 
-  We changed our guesses thirteen ways, about risk, wages, how fast the
-  yield moves and how people respond to it.  Changing always won, and
-  drew level somewhere between year eight and year seventeen.
+  We changed our guesses eighteen ways, about risk, wages, how fast the
+  yield moves, how people respond to it, and what owners without loans
+  do.  Changing always won, and drew level somewhere between year
+  thirteen and year sixteen.
 
   Nobody had to cut much.  They only had to wait, which is what saving
-  is.  Twelve years is a long time to ask of voters, though, and that
-  may be why so few places do it before they must.
+  is.  Ten years is a long time to ask of voters, though, and that may
+  be why so few places do it before they must.
 
 
 15 Starting from nothing
@@ -664,27 +735,32 @@ Table of Contents
   <file:images/levers-spread.png>
 
 
-  /In step/ is best.  As payments grow, so does the money needed to make
-  them, and every new BUCK has to be issued by someone.  Growth itself
-  holds K up.  It stays above a half throughout, and near 0.7 for a
-  decade.  A young BUCK economy can finance homes better than an old
-  one.
+  /In step/ is best.  Even so, the start is crowded.  Hardly anyone is
+  paid in BUCKs yet, and everyone with a paid-up house would like to
+  issue some.  K falls to 0.24 in the first few years.  Then payments
+  spread, every new BUCK has to be issued by someone, and growth itself
+  pulls K up, to 0.63 in year twenty, before it settles.
 
-  /All the owners first/ is the obvious mistake.  Of course they come
+  /All the owners first/ makes the crowd worse.  Of course they come
   first: who wouldn't trade a mortgage for BUCKs?  But no one is yet
-  being paid in them.  K falls to 0.26 and takes 15 years to get back to
-  a half.
+  being paid in them.  K falls to 0.22 and takes 20 years to reach a
+  half.
 
-  /Too few owners/ is the dangerous one.  People want BUCKs, not enough
-  are issued, and K sits at its limit with nothing left to give.  If
-  people expect one basket again, they wait, and the BUCK is 3% or 4%
-  dear for a decade or two.  If nobody waits, it buys half as much again
-  as it should, and worse is possible, as we found when we tried it on
-  the contracts themselves.
+  /Too few owners/ used to be the dangerous one.  If only owners with
+  loans issue, and they join at half the pace, that is the dashed line:
+  K sits at its limit with nothing left to give, and the BUCK is 2% to
+  4% dear for sixteen years.  Now let owners without loans do what pays.
+  K goes to 0.83, spends seven years above 0.75, and comes back down by
+  itself.  The price hardly notices.  Somebody always had a house and no
+  loan.  It just had to be worth their while.
 
-  Five years ahead is survivable.  So the rule for insurers is simple.
-  Enrol owners about as fast as people come to be paid in BUCKs, and
-  don't be proud of a queue.
+  All of that assumes people expect one basket again.  If nobody does,
+  the same owners rush in too late and leave too late, and BVIB goes
+  from 0.6 to 3.2.
+
+  So the rule for insurers is simple.  Enrol owners about as fast as
+  people come to be paid in BUCKs, don't be proud of a queue, and don't
+  turn away the ones who owe nothing.
 
 
 16 What holds the price still
@@ -720,7 +796,7 @@ Table of Contents
   ┌────
   │ expect one basket   BVIB over 30 years
   │      100%           0.98 to 1.01
-  │       75%           0.98 to 1.02
+  │       75%           0.98 to 1.03
   │       50%           0.84 to 1.76
   └────
 
@@ -759,44 +835,50 @@ Table of Contents
 
   ┌────
   │ year four                         K    BVIB
-  │ $10M of owners' loans           0.87   1.00
-  │ $20M                            0.78   1.01
-  │ $40M                            0.59   1.00
-  │ $80M                            0.29   1.00
-  │ $40M, 40% of payments           0.90   0.96
-  │ $40M, 60% of payments           0.90   0.94
-  │ ... and owners sell dear BUCKs  0.90   0.95
+  │ $10M of owners' loans           0.52   1.00
+  │ $20M                            0.50   1.00
+  │ $40M                            0.53   1.00
+  │ $80M                            0.30   1.00
+  │ $40M, 40% of payments           0.57   1.00
+  │ $40M, 60% of payments           0.33   1.00
+  │ ... if only owners with loans   0.90   0.94
   └────
 
 
-  /More owners, lower K./ Left.  With a fifth of payments in BUCKs, four
-  times the loans takes K from about 0.8 to 0.3.  The levers push the
-  way the model said.
+  /Too many loans, low K./ Left, with a fifth of payments in BUCKs.
+  When owners have $80M of loans to replace, K sinks to 0.3 and stays.
+  That is Lever 2.
 
-  /More payments, higher K./ Middle.  Here payments jump and no owners
-  are added.  K goes to its limit and stays.
+  /Too few loans, about a half./ With $10M or $20M, K first runs up past
+  0.6.  That makes it worth insuring a house with no loan on it, and
+  people do.  By year four K is back near a half, about where it is with
+  $40M.
+
+  /More payments, and no more loans./ Middle.  K rises at first, as it
+  should: more money is wanted.  At 60% the firms want savings too, the
+  yield passes 5%, and owners without loans come in to earn it.  They
+  bring so many BUCKs that K ends at 0.33, lower than where it began.
+  Take those owners away and it goes to 0.90 and stays, with the BUCK 6%
+  dear.  That is the last line of the table.
 
   /Someone has to wait./ Right.  This one we didn't see coming.  In our
-  first try, people filled their cash balances at any price.  Once K hit
-  its limit nothing stopped them, and in two years a BUCK cost as much
-  as 45 baskets.
+  first try, people filled their cash balances at any price, and owners
+  without loans did nothing.  Once K hit its limit nothing stopped them,
+  and in two years a BUCK cost as much as 45 baskets.
 
   It was our people who were broken, not the contracts.  Nobody pays 45
   times what a thing is worth if they expect to pay once next year.
   When we let them hold less while the BUCK is dear, the same shortage
-  left it about 10% dear at worst and 7% by the end.  When we also let
-  owners issue and sell into the high price, which is easy money, it was
-  about 5%.  Owners selling by themselves only slowed the slide.
+  left it about 9% dear at worst.  When we also let everyone with a
+  paid-up house issue, there was no shortage.  In the last two years the
+  price was never 2% off.
 
-  But don't put it all down to a bug.  It is what an economy does when
-  it has run out of owners and out of faith at the same time.
-
-  Two warnings.  With few owners K swings, between 0.45 and 0.9 over two
-  or three years, more than our small model shows.  Our firms were part
-  of the cause: they issued BUCKs by K and never looked at the price.
-  When they issue less while the BUCK is cheap, the swing is about half
-  as big.  And four years is not long.  Several of these were still
-  moving when we stopped.
+  Three warnings.  With few loans to replace K still swings, between
+  0.35 and 0.68, more than our small model shows, because people need
+  time to notice.  The owners arrive in a crowd, too: at 60% they made
+  the BUCK 4% or 5% cheap for some weeks before it settled.  And four
+  years is not long.  Several of these were still moving when we
+  stopped.
 
 
 18 A pension you could retire on
@@ -918,8 +1000,8 @@ Table of Contents
   yield our model settles at, the pool earns its 10% once K passes 0.55.
   At 0.62 it earns 12%, and if each BUCK of shares stands behind 2.5 of
   premium, the shares pay 5%.  Below 0.55 the insurer falls short and
-  must charge more.  Here is a second reason to want K above a half, and
-  it has nothing to do with mortgages.
+  must charge more.  At a half it earns 9%.  Here is a second reason to
+  want K above a half, and it has nothing to do with mortgages.
 
   /It needs good bonds./ Bonds worldwide have paid about 1.7% after
   inflation since 1900, not 4%.  At 1.7%, K would have to be 0.75.
@@ -951,17 +1033,23 @@ Table of Contents
     it helped anyone.
   • Its firms earn more than Canada's.  Perhaps firms that can expand
     without asking anyone would.  Perhaps we are wrong.
-  • Better methods make everyone richer.  What they do to K is small,
-    and changed sign as we improved the model, so we claim nothing.
-  • The first version of this paper said that a dying economy can have a
-    high K, that investment lowers it, and that a fifth of assets must
-    be insured.  It had no yield, and its owners issued all they were
-    allowed.  With both put right, the first is weaker, the second
-    depends on what you build, and the third was never a choice.
+  • Better methods make everyone richer.  What they do to K changed sign
+    as we improved the model, so we claim nothing.
+  • Owners without loans are a guess.  They decide how high K can go and
+    how much it says about savings.  We think people take money that is
+    left on the table, sooner or later.  How soon, for how much, and how
+    many of them, somebody will have to find out.
+  • We have been wrong before.  The first version of this paper had no
+    yield, and its owners issued all they were allowed.  The second had
+    a yield, but its owners without loans did nothing, so it said that K
+    can stick at its limit and tells you nothing about how you are
+    doing.  Each time the fraction stayed and the story around it
+    changed.
 
   What should survive a better model is the fraction.  How many BUCKs do
-  people want?  How many owners have a loan to replace, and do they give
-  the room back?  Everything we pulled was one of those.
+  people want?  How many owners have a loan to replace, or a use for the
+  money, and do they give the room back?  Everything we pulled was one
+  of those.
 
 
 21 Try it
@@ -982,11 +1070,11 @@ Table of Contents
 
   ┌────
   │ money held   owners   firms repay   K after 30 years
-  │   5 months    100%      no            0.51
-  │ 6.4 months    100%      no            0.56
-  │ 6.4 months    100%      yes           0.62
-  │ 6.4 months     75%      yes           0.72
-  │ With money alone, K = 0.6 takes 7.6 months of it.
+  │   5 months    100%      no            0.42
+  │ 6.4 months    100%      no            0.47
+  │ 6.4 months    100%      yes           0.50
+  │ 6.4 months     75%      yes           0.55
+  │ With money alone, K = 0.6 takes 9.8 months of it.
   └────
 
 
