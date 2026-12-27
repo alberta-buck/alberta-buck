@@ -347,7 +347,7 @@ export class SavingsWorld {
       }
     }
     this.depositor = w.basketOpeningBuck == null ? null : new OpeningDepositor(this.depositorReserve);
-    this.owners = this.ownerSettings ? new OwnerCohorts(this.ownerSettings) : null;
+    this.owners = this.ownerSettings ? new OwnerCohorts(this.ownerSettings, this.seed) : null;
     this.bootstrapExit = this.exitSettings ? new BootstrapExit(this.exitSettings, this.owners?.lender) : null;
     if (this.owners) await this.owners.setup(w, this.operatingEconomy);
     // Citizens take over the opening position, then may add to it.

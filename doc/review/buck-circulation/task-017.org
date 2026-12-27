@@ -288,8 +288,15 @@ and the low is where K turned up again:
   Perry's test: K off its limit, and time spent high does not persist.
 - [X] The same owners in =growth_economy.py= and the paper. Neutral K 0.42 (was 0.51), the middle
   one like Canada 0.51 (was 0.57). K now falls when savings are short, so it hints at health.
-- [ ] Sandbox: those owners arrive in a crowd, and the BUCK gets 4% to 5% cheap for some weeks. Let
-  them judge by a longer memory of prices.
+- [X] Sandbox: those owners made the BUCK 4% to 5% cheap for some weeks. Perry: they should come at
+  random, and many give up once closing costs and the day's market are known. Now a random number look
+  each day, each with their own home and asking gain. They close two to eight weeks after applying,
+  and look again at that day's price. Same nine 60% runs (sweep az): K peaks at 0.54 to 0.60 and ends
+  at 0.30 to 0.48. The worst day is 2.7% to 4.1% cheap (was 2.8% to 5.5%), and days over 3% cheap fall
+  from 281 to 68 in all. Between 11% and 56% of applicants give up. A second look added to the old rule
+  does as well by itself, so the cause was owners selling on old decisions. A spread of asking gains
+  twice as wide changes little, so it stays.
+- [ ] Closing costs only put owners off. Nobody is paid them.
 - [ ] Sandbox: record when one owner's issue pays for another's redemption. It is netted, not counted.
 - [ ] The browser test on the Python economy (=savings.browser.test.js=) fails: a redemption is refused
   because "the pools cannot cover the burn right now". Not checked against an older commit.

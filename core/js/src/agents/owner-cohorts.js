@@ -68,8 +68,8 @@ export function issueSpeed(premiumPpm, threshold) {
 }
 
 export class OwnerCohorts {
-  constructor(settings) {
-    this.settings = settings;
+  constructor(settings, seed = 0) {
+    Object.assign(this, { settings, seed });
     this.day = null;
     this.lender = settings.local_lending ? new LocalLender() : null;
     this.cohorts = thresholds(settings.cohorts, settings.accept_discount_bp).map((threshold, index) => ({
@@ -83,7 +83,7 @@ export class OwnerCohorts {
     }));
     if (settings.wealthy_pct) {           // everyone whose home needs no loan
       const c = structuredClone(this.cohorts[0]);
-      this.wealthy = Object.assign(c, { index: this.cohorts.length, threshold: 0n, wealthy: true, willing: 0, due: 0n, leaving: 0n });
+      this.wealthy = Object.assign(c, { index: this.cohorts.length, threshold: 0n, wealthy: true, applied: [], applications: 0, abandoned: 0, due: 0n, leaving: 0n });
     }
   }
 
@@ -391,7 +391,7 @@ export class OwnerCohorts {
         cash_usdc: c.cash, held_buck: await world.session.call(world.buck, "netBalanceOf", [c.address]) };
       for (const [key, value] of Object.entries(row)) totals[key] += value;
       for (const [key, value] of Object.entries(b)) totals[key] = (totals[key] ?? 0n) + value;
-      cohorts.push({ legacy: Boolean(c.legacy), ...(c.wealthy ? { wealthy: true, willing_ppm: Math.round(c.willing * 1e6), gain_ppm: Math.round((c.gain ?? 0) * 1e6) } : {}),
+      cohorts.push({ legacy: Boolean(c.legacy), ...(c.wealthy ? { wealthy: true, applications: c.applications, abandoned: c.abandoned, applied: c.applied.length, due_buck: String(c.due), gain_ppm: Math.round((c.gain ?? 0) * 1e6) } : {}),
         threshold_ppm: Number(c.threshold), status: c.status,
         ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, String(value)])) });
     }

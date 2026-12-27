@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coverageFor, issueRoom, issueSpeed, ownerCohortSettings, retireSpeed, thresholds } from "../src/agents/owner-cohorts.js";
-import { issuingGain, shareRedeeming, shareWilling, tradeWealthy } from "../src/agents/wealthy-owners.js";
+import { arrivals, issuingGain, shareRedeeming, tradeWealthy } from "../src/agents/wealthy-owners.js";
+import { uniform } from "../src/agents/household-policy.js";
 import { OperatingUsdcFlows } from "../src/agents/operating-usdc.js";
 import { nextAnchor } from "../src/agents/k-anchor.js";
 import { sleeveCredit } from "../src/agents/sleeve-parity.js";
@@ -20,39 +21,66 @@ test("owner and exit settings are off by default and reject invalid terms", () =
 });
 
 test("owners who need no loan come as K, the price or the yield makes it pay", () => {
-  const at = (k, premium = 0, rate = .03) => shareWilling(issuingGain({ k, premium, rate }), .007);
-  assert.equal(at(.4), 0);
-  assert.ok(at(.5) < .01 && at(.75) > .5 && at(.75) < .8 && at(.9) > .9);
+  const at = (k, premium = 0, rate = .03) => issuingGain({ k, premium, rate });
+  assert.ok(at(.4) < .007 && at(.5) < .0071 && at(.75) > .011 && at(.75) < .012 && at(.9) > .014);
   assert.ok(at(.6, .02) > at(.6) && at(.6, 0, .05) > at(.6));
-  assert.equal(at(.6, -.02), 0);                  // a cheap BUCK costs them the relief
+  assert.ok(at(.6, -.02) < 0);                    // a cheap BUCK costs them the relief
   assert.equal(shareRedeeming({ premium: 0 }), 0);
   assert.equal(shareRedeeming({ premium: -.01 }), .5);
   assert.equal(shareRedeeming({ premium: -.03 }), 1);
   assert.equal(shareRedeeming({ premium: -.01, rate: .05 }), 0);
 });
 
-test("they issue as they come to look, invest it, and sell investments to redeem", async () => {
+test("owners come to look at random, as often as expected", () => {
+  const days = Array.from({ length: 5_000 }, (_, day) => arrivals(1.5, (i) => uniform(7, "test", `${day}/${i}`)));
+  const mean = days.reduce((a, b) => a + b, 0) / days.length, spread = days.reduce((a, b) => a + (b - mean) ** 2, 0) / days.length;
+  assert.ok(Math.abs(mean - 1.5) < .1 && Math.abs(spread - 1.5) < .15);
+  assert.equal(arrivals(0, () => .5), 0);
+});
+
+function wealthyGroup() {
   const paid = [], cash = [], calls = [];
-  const c = { principal: 0n, enrolled: 0n, face: 10n ** 18n, willing: 0, due: 0n, leaving: 0n, cash: 0n, book: { invested_usdc: 0n, prepay_usdc: 0n } };
+  const c = { principal: 0n, enrolled: 0n, face: 10n ** 18n, applied: [], applications: 0, abandoned: 0, due: 0n, leaving: 0n, cash: 0n, book: { invested_usdc: 0n, prepay_usdc: 0n } };
   const savings = { rate: .03, wanted: 0n };
-  const owners = { settings: { wealthy_pct: 50, wealthy_asks_bp: 70, wealthy_look_years: 3, turnover_pct: 6 }, cohorts: [c],
+  const owners = { seed: 7, day: -1, settings: { wealthy_pct: 50, wealthy_asks_bp: 70, wealthy_look_years: 3, turnover_pct: 6 }, cohorts: [c],
     operating: { businesses: [{}], citizen: { address: "0xc" }, openingYearlyWages: () => 10n ** 15n, market: savings,
       usdcFlows: { creditProceeds: (amount) => cash.push(amount), release: async (w, from, to, amount) => amount } },
     issue: async (w, who, market, wanted) => { calls.push("issue"); who.principal += wanted; who.cash += wanted; return true; },
     buy: async (w, who, market, cost) => { calls.push("buy"); who.cash -= cost; who.bought = cost; return true; },
     retire: async (w, who) => { calls.push("retire"); who.principal -= who.bought; } };
   const world = { netSettlementOps: { payExact: async (from, to, amount) => paid.push(amount) } };
-  const market = (k, premium = 0n) => ({ k: BigInt(k * 100) * WAD / 100n, premium, q: { price_num: 1n, price_den: 1n } });
-  for (let day = 0; day < 60; day++) await tradeWealthy(owners, world, c, market(.8));
-  assert.ok(c.principal > 0n && c.cash === 0n && c.willing > 0 && !calls.includes("retire"));
+  const market = (k, premium = 0n) => ({ k: BigInt(k * 100) * WAD / 100n, premium, q: { price_num: 1n, price_den: 1n, reserve_buck: 10n ** 14n } });
+  const run = async (days, now) => { for (let i = 0; i < days; i++) { owners.day++; await tradeWealthy(owners, world, c, now); } };
+  return { c, paid, cash, calls, savings, market, run };
+}
+
+test("they issue as they come to look, invest it, and sell investments to redeem", async () => {
+  const { c, paid, cash, calls, savings, market, run } = wealthyGroup();
+  await run(14, market(.8));
+  assert.ok(c.applied.length && !c.principal);                             // nobody closes in the first two weeks
+  await run(60, market(.8));
+  assert.ok(c.principal > 0n && c.cash === 0n && !calls.includes("retire"));
   assert.ok(c.principal < 10n ** 15n * 37n / 10n / 2n * 8n / 10n / 15n);   // two months in, few have looked
   assert.deepEqual(paid, cash);
   assert.equal(paid.reduce((a, b) => a + b, 0n), c.principal);
   assert.equal(savings.wanted, 0n);
   const held = c.principal;
-  for (let day = 0; day < 200; day++) await tradeWealthy(owners, world, c, market(.4, -30_000n));
+  await run(200, market(.4, -30_000n));
   assert.ok(c.principal < held && c.principal > held * 7n / 10n);           // nor do they all redeem at once
   assert.ok(savings.wanted > 0n);
+});
+
+test("at closing they look again, and give up if it no longer pays", async () => {
+  const { c, market, run } = wealthyGroup();
+  await run(10, market(.8));
+  const waiting = c.applied.length;
+  await run(60, market(.8, -20_000n));
+  assert.ok(waiting > 10 && c.abandoned === c.applications && c.applications >= waiting);
+  assert.equal(c.principal, 0n);
+
+  const steady = wealthyGroup();                  // closing costs alone put some of them off
+  await steady.run(120, market(.8));
+  assert.ok(steady.c.abandoned > 0 && steady.c.abandoned < steady.c.applications / 2);
 });
 
 test("cheap BUCK speeds retirement and dear BUCK stops it", () => {

@@ -1,17 +1,24 @@
 // Owners who need no loan. Nobody checks the value of their home every day: an
-// owner looks at it every few years. If a year's gain is then worth the trouble
-// they insure the home, issue all it allows, and invest the money. Relief, a
-// high K, a dear BUCK or a high yield makes it worth more. Later they sell those
-// investments and redeem: when the home is sold, or when they look again and
-// the BUCK is cheap enough to make redeeming better than waiting for relief.
+// owner looks at it every few years, on a day drawn at random. If a year's gain
+// seems worth the trouble they apply. Some weeks later, with the home appraised
+// and the closing costs known, they look again at that day's price and K. Many
+// give up there. The rest insure the home, issue all it allows, and invest the
+// money. Relief, a high K, a dear BUCK or a high yield makes it worth more.
+// Later they sell those investments and redeem: when the home is sold, or when
+// they look again and the BUCK is cheap enough to make redeeming better than
+// waiting for relief.
 import { USUAL_YIELD } from "./savings-market.js";
+import { uniform } from "./household-policy.js";
 import { PREMIUM_RATE_BP, UTILIZATION_BP } from "./issue-principal.js";
 
 const RAW = 1_000_000n, PPM = 1_000_000n, BP = 10_000n, WAD = 10n ** 18n, LOT = 2_000n * RAW;
 const RELIEF = .02;
 const SPREAD = .008;                  // how much more the last owner asks than the first
 const YEAR = 365;
-const SETTLE_DAYS = 7n;               // from deciding to trading
+const HOME = 500_000;                 // the average home; one is worth from half to one and a half times this
+const CLOSING = .003;                 // closing costs, spread over the years until the next look: at most this share of the home a year
+const CLOSING_DAYS = [14, 60];        // from applying to closing
+const SETTLE_DAYS = 7n;               // from closing to trading
 const ORDER_BP = 200n;                // all their orders in one day, at most 2% of the pool
 export const HOME_YEARS = 3.7;        // homes and land in yearly wages: 2.6 years of output, 70% of it wages
 const min = (a, b) => a < b ? a : b;
@@ -26,8 +33,12 @@ export function issuingGain({ k, premium, rate = USUAL_YIELD }) {
   return Number(UTILIZATION_BP) / 10_000 * k * (RELIEF + rate - USUAL_YIELD + premium) - Number(PREMIUM_RATE_BP) / 10_000;
 }
 
-/** Share of the owners looking today for whom that gain is enough. */
-export const shareWilling = (gain, asks) => unit((gain - asks) / SPREAD);
+/** How many of many independent events happen today, when `mean` are expected. */
+export function arrivals(mean, draw) {
+  let n = 0;
+  for (let left = mean; (left += Math.log(draw(n))) > 0;) n++;
+  return n;
+}
 
 /** Share of the issuers looking today who redeem. Insurance is already paid, so
  *  keeping a BUCK outstanding earns relief, extra yield and any dearness. None
@@ -43,10 +54,28 @@ export async function tradeWealthy(owners, world, c, market) {
   const perHome = k * UTILIZATION_BP / BP;                  // WAD
   const premium = Number(market.premium) / 1e6, rate = operating.market?.rate;
   c.premium = (c.premium ?? 0) * .95 + premium * .05;       // about a month's prices
-  c.gain = issuingGain({ k: Number(k) / 1e18, premium: c.premium, rate });
-  c.willing = shareWilling(c.gain, settings.wealthy_asks_bp / 10_000);
+  const gain = (dear) => issuingGain({ k: Number(k) / 1e18, premium: dear, rate });
   const looking = 1 / (YEAR * settings.wealthy_look_years);
-  c.due += excess(homes * perHome / WAD, c.principal + c.due) * ppm(c.willing * looking) / PPM;
+  const { day } = owners, draw = (key) => uniform(owners.seed, "wealthy", `${day}/${key}`);
+  const taken = (perHome ? (c.principal + c.due) * WAD / perHome : 0n) + c.applied.reduce((sum, a) => sum + a.home, 0n);
+  c.gain = gain(c.premium);
+  const lookers = arrivals(Number(excess(homes, taken) / RAW) / HOME * looking, (i) => draw(`look/${i}`));
+  for (let i = 0; i < lookers; i++) {
+    const asks = settings.wealthy_asks_bp / 10_000 + SPREAD * draw(`asks/${i}`);
+    if (c.gain < asks) continue;
+    const [soon, late] = CLOSING_DAYS;
+    c.applied.push({ home: BigInt(Math.round(HOME * (.5 + draw(`home/${i}`)))) * RAW, asks: asks + CLOSING * draw(`costs/${i}`),
+      closes: day + soon + Math.floor((late - soon + 1) * draw(`days/${i}`)) });
+    c.applications += 1;
+  }
+  // They close in turn, no faster than the pool can take their BUCKs, and at the price of that day.
+  c.applied.sort((x, y) => x.closes - y.closes);
+  const weekly = market.q.reserve_buck * ORDER_BP * SETTLE_DAYS / BP, now = gain(premium);
+  while (c.applied.length && c.applied[0].closes <= day && c.due < weekly) {
+    const { home, asks } = c.applied.shift();
+    if (now >= asks) c.due += home * perHome / WAD;
+    else c.abandoned += 1;
+  }
   const going = shareRedeeming({ premium: c.premium, rate }) * looking + settings.turnover_pct / 100 / YEAR;
   c.leaving = min(c.principal, c.leaving + c.principal * ppm(going) / PPM);
   const swapped = min(c.due, c.leaving);                    // one owner's issue pays for another's redemption
@@ -68,7 +97,7 @@ export async function tradeWealthy(owners, world, c, market) {
     if (held) c.enrolled -= c.enrolled * retired / held;
     return true;
   }
-  if (c.due < LOT) { c.status = c.willing ? "waiting" : "price"; return false; }
+  if (c.due < LOT) { c.status = c.applied.length ? "waiting" : "price"; return false; }
   if (perHome) c.enrolled = min(c.face, max(c.enrolled, (c.principal + c.due) * WAD / perHome + 1n));
   const held = c.principal;
   const traded = await owners.issue(world, c, market, max(c.due / SETTLE_DAYS, LOT), c.due, ORDER_BP);
