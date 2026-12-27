@@ -9,6 +9,7 @@ import { PREMIUM_RATE_BP, UTILIZATION_BP, coverageFor, executeDraw, issueRoom, p
 import { LocalLender } from "./local-lender.js";
 import { retirePrincipal } from "./retire-principal.js";
 import { fairUsdc } from "./net-household.js";
+import { HOME_YEARS, tradeWealthy } from "./wealthy-owners.js";
 
 export { UTILIZATION_BP, coverageFor, issueRoom };
 
@@ -30,7 +31,7 @@ const FIELDS = {
   owner_prepay_x: [2, 0, 100], owner_interest_local_pct: [0, 0, 100],
   owner_accept_discount_bp: [0, 0, 2_000], owner_local_lending: [0, 0, 1],
   owner_newcomer_loan_pct: [0, 0, 300], owner_home_renewal_pct: [100, 0, 100], owner_lender_returns: [0, 0, 1],
-  owner_tempted_pct: [0, 0, 300],
+  owner_wealthy_pct: [0, 0, 100], owner_wealthy_asks_bp: [70, 0, 1_000],
 };
 
 export function ownerCohortSettings(sets) {
@@ -66,13 +67,6 @@ export function issueSpeed(premiumPpm, threshold) {
   return premiumPpm <= threshold ? 0n : 33_333n * min(premiumPpm - threshold, 10_000n) / 10_000n;
 }
 
-/** Share of the room no loan needs that owners use while the BUCK is dear, in
- *  ppm. None below 3%, which pays for trading and insurance, and all at 13%.
- *  They sell above a basket and buy back when the price returns. */
-export function temptation(premiumPpm) {
-  return min(excess(premiumPpm, 30_000n), 100_000n) * 10n;
-}
-
 export class OwnerCohorts {
   constructor(settings) {
     this.settings = settings;
@@ -85,8 +79,12 @@ export class OwnerCohorts {
         proceeds_usdc: 0n, income_usdc: 0n, prepay_usdc: 0n, bought_usdc: 0n, bought_buck: 0n, sold_buck: 0n,
         sold_usdc: 0n, issued_buck: 0n, premium_buck: 0n, retired_buck: 0n, refund_buck: 0n, sales_buck: 0n,
         netted_usdc: 0n, interest_local_usdc: 0n,
-        lent_local_usdc: 0n, refusals: 0n },
+        lent_local_usdc: 0n, invested_usdc: 0n, refusals: 0n },
     }));
+    if (settings.wealthy_pct) {           // everyone whose home needs no loan
+      const c = structuredClone(this.cohorts[0]);
+      this.wealthy = Object.assign(c, { index: this.cohorts.length, threshold: 0n, wealthy: true, willing: 0, leaving: 0n });
+    }
   }
 
   async setup(world, operating) {
@@ -129,6 +127,16 @@ export class OwnerCohorts {
       if (cash) await world.netSettlementOps.payExact(legacy.address, LENDER, cash);
       this.cohorts.push(legacy);
     }
+    if (this.wealthy) {
+      const c = this.wealthy;
+      Object.assign(c, { key: { address: "owners:wealthy" }, loan: 0n, arrivals: 0n, enrolled: 0n });
+      c.address = (await world.proxyFor(c.key)).address;
+      const wages = operating.businesses.reduce((sum, firm) => sum + operating.openingYearlyWages(firm), 0n);
+      c.face = wages * BigInt(Math.round(HOME_YEARS * 100)) / 100n * FACE_YEARS;
+      await world.pledgeInsured(c.key, [c.face], PREMIUM_RATE_BP, { tag: "owners:wealthy" });
+      [c.id] = world._credits.get(c.key.address);
+      this.cohorts.push(c);
+    }
     for (const c of this.cohorts) {
       await openTrading(world, world.netMarket, { address: c.address });
       await this.refresh(world, c);
@@ -145,7 +153,7 @@ export class OwnerCohorts {
   /** Buy homes a project has finished. The mortgage is owed to the savers who
    *  funded it, and the rest is owners' savings changing hands. */
   buyFinished(value, fair) {
-    const buyers = this.cohorts.filter((c) => !c.legacy), n = BigInt(buyers.length);
+    const buyers = this.cohorts.filter((c) => !c.legacy && !c.wealthy), n = BigInt(buyers.length);
     for (const c of buyers) {
       const homes = min(value / n, excess(c.face, c.enrolled));
       const loan = homes * fair.num / fair.den * BigInt(this.settings.ltv_pct) / 100n;
@@ -234,8 +242,8 @@ export class OwnerCohorts {
     }
   }
 
-  async buy(world, c, market, budget) {
-    const spend = min(budget, c.cash, market.q.reserve_usdc * DEPTH_BP / BP);
+  async buy(world, c, market, budget, depth = DEPTH_BP) {
+    const spend = min(budget, c.cash, market.q.reserve_usdc * depth / BP);
     const minimum = netPurchaseExpected(market.q, spend) * 99n / 100n;
     if (spend <= 0n || !minimum) return false;
     try {
@@ -262,9 +270,9 @@ export class OwnerCohorts {
     await this.refresh(world, c);
   }
 
-  async issue(world, c, market, wanted, refinance) {
+  async issue(world, c, market, wanted, refinance, depth = DEPTH_BP) {
     const owner = { address: c.address };
-    const plan = await planDraw(world.netCreditOps, { ...c, enrolled: c.insurable ?? c.enrolled }, min(wanted, market.q.reserve_buck * DEPTH_BP / BP), market.k);
+    const plan = await planDraw(world.netCreditOps, c, min(wanted, market.q.reserve_buck * depth / BP), market.k);
     if (!plan) return false;
     const { amount, quote } = plan;
     if (amount < MIN_LOT) { c.status = "no-room"; return false; }
@@ -308,15 +316,6 @@ export class OwnerCohorts {
     const { premium, q, k } = market;
     const room = c.id === null ? 0n : issueRoom({ enrolled: c.enrolled, k, principal: c.principal });
     const refinance = min(room, c.loan * q.price_den / q.price_num);
-    let offer = refinance;
-    c.insurable = c.enrolled;
-    if (this.settings.tempted_pct && c.id !== null) {
-      // Homes without a loan, as a share of those with one, can be insured too.
-      const all = min(c.face, c.enrolled * BigInt(100 + this.settings.tempted_pct) / 100n);
-      const spare = excess(issueRoom({ enrolled: all, k, principal: c.principal }), refinance);
-      offer += spare * temptation(premium) / PPM;
-      if (offer > refinance) c.insurable = all;
-    }
     const speed = issueSpeed(premium, c.threshold);
     if (speed && c.closing) {
       // Buyers who would refinance at once assume the seller's BUCK loan.
@@ -344,9 +343,9 @@ export class OwnerCohorts {
         }
       }
     }
-    c.status = !speed ? "price" : offer < MIN_LOT ? "no-room" : "waiting";
-    const wanted = max(offer * speed / PPM, min(offer, MIN_LOT));
-    return speed && offer >= MIN_LOT ? this.issue(world, c, market, wanted, offer) : false;
+    c.status = !speed ? "price" : refinance < MIN_LOT ? "no-room" : "waiting";
+    const wanted = max(refinance * speed / PPM, min(refinance, MIN_LOT));
+    return speed && refinance >= MIN_LOT ? this.issue(world, c, market, wanted, refinance) : false;
   }
 
   async act(world, day) {
@@ -358,6 +357,10 @@ export class OwnerCohorts {
     for (let i = 0; i < n; i++) {
       const c = this.cohorts[(i + day) % n];
       await this.refresh(world, c);
+      if (c.wealthy) {
+        if (await tradeWealthy(this, world, c, market)) market = await this.observe(world);
+        continue;
+      }
       if (day > 0 && day % PAY_DAYS === c.index % PAY_DAYS) await this.payday(world, c, day, market);
       if (await this.trade(world, c, market)) market = await this.observe(world);
     }
@@ -380,7 +383,7 @@ export class OwnerCohorts {
         throw new Error(`Owner cohort ${c.index} loan does not reconcile`);
       }
       if (c.cash !== b.proceeds_usdc + b.income_usdc + b.prepay_usdc + b.lent_usdc + b.sold_usdc
-          - b.bought_usdc - b.repaid_usdc) throw new Error(`Owner cohort ${c.index} cash does not reconcile`);
+          - b.bought_usdc - b.repaid_usdc - b.invested_usdc) throw new Error(`Owner cohort ${c.index} cash does not reconcile`);
       if (c.principal !== b.opening_principal_buck + b.issued_buck + b.premium_buck - b.retired_buck) {
         throw new Error(`Owner cohort ${c.index} principal does not reconcile`);
       }
@@ -388,7 +391,8 @@ export class OwnerCohorts {
         cash_usdc: c.cash, held_buck: await world.session.call(world.buck, "netBalanceOf", [c.address]) };
       for (const [key, value] of Object.entries(row)) totals[key] += value;
       for (const [key, value] of Object.entries(b)) totals[key] = (totals[key] ?? 0n) + value;
-      cohorts.push({ legacy: Boolean(c.legacy), threshold_ppm: Number(c.threshold), status: c.status,
+      cohorts.push({ legacy: Boolean(c.legacy), ...(c.wealthy ? { wealthy: true, willing_ppm: Math.round(c.willing * 1e6), gain_ppm: Math.round((c.gain ?? 0) * 1e6) } : {}),
+        threshold_ppm: Number(c.threshold), status: c.status,
         ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, String(value)])) });
     }
     return { ...(this.lender ? { lender: await this.lender.frame(world) } : {}),

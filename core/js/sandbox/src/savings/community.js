@@ -72,7 +72,7 @@ export const growthSettings = {
   "scenario.owner_interest_local_pct": 100,
   "scenario.owner_local_lending": 1,
   "scenario.owner_lender_returns": 1,
-  "scenario.owner_tempted_pct": 67,
+  "scenario.owner_wealthy_pct": 50,
   "scenario.bootstrap_exit_days": 180,
   "scenario.bootstrap_exit_start": 5,
   "scenario.bootstrap_floor_pct": 10,
@@ -118,7 +118,8 @@ export const carriedSettings = {
   "scenario.owner_interest_local_pct": "owners",
   "scenario.owner_local_lending": "owners",
   "scenario.owner_lender_returns": "owners",
-  "scenario.owner_tempted_pct": "owners",
+  "scenario.owner_wealthy_pct": "owners",
+  "scenario.owner_wealthy_asks_bp": "owners",
   "scenario.bootstrap_deposit_surplus": "lentExit",
 };
 

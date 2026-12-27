@@ -14,7 +14,7 @@ function world({ day = 100, owners = true, books = true } = {}) {
   const operatingEconomy = new OperatingEconomy(operatingSettings(sets, {}), 10);
   operatingEconomy.fund = async () => {};
   return { day, operatingSettings: { startDay: 0 }, operatingEconomy, liquidity: new CommunityLiquidity(0),
-    owners: owners ? new OwnerCohorts(ownerCohortSettings({ "scenario.owner_cohorts": 4 })) : null };
+    owners: owners ? new OwnerCohorts(ownerCohortSettings({ "scenario.owner_cohorts": 4, "scenario.owner_wealthy_pct": 50 })) : null };
 }
 
 test("every live setting reads back what was applied", () => {

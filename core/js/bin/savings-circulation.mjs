@@ -12,7 +12,7 @@ import { DEFAULT_BASKET_OPENING_BUCK } from "../src/scenarios/savings-presets.js
 import { SavingsWorld, SAVINGS_NODE_OPTIONS } from "../src/scenarios/savings-world.js";
 
 // Whole-number scenario settings passed through unchanged when present.
-const passThrough = ["owner-cohorts", "owner-loans-usd", "owner-loans-per-year-usd", "owner-ltv-pct", "owner-apr-bp", "owner-service-pct", "owner-turnover-pct", "owner-prepay-x", "owner-interest-local-pct", "owner-accept-discount-bp", "owner-local-lending", "owner-lender-returns", "owner-tempted-pct", "bootstrap-exit-days", "bootstrap-exit-start", "bootstrap-floor-pct", "bootstrap-deposit-surplus", "liquidity-buck",
+const passThrough = ["owner-cohorts", "owner-loans-usd", "owner-loans-per-year-usd", "owner-ltv-pct", "owner-apr-bp", "owner-service-pct", "owner-turnover-pct", "owner-prepay-x", "owner-interest-local-pct", "owner-accept-discount-bp", "owner-local-lending", "owner-lender-returns", "owner-wealthy-pct", "owner-wealthy-asks-bp", "bootstrap-exit-days", "bootstrap-exit-start", "bootstrap-floor-pct", "bootstrap-deposit-surplus", "liquidity-buck",
   "operating-basket-saving-pct", "operating-firm-assets-pct", "operating-firm-credit-days", "operating-firm-repay-pct", "operating-firm-repay-wear-pct", "operating-share-saving-pct", "operating-share-yield-pct", "operating-mid-days", "operating-asset-books", "operating-asset-insured-pct", "operating-firm-renewal-pct", "operating-technology-pct", "operating-wages-follow-basket", "operating-wage-share-pct", "operating-firm-spread-pct", "operating-customer-switch-pct", "operating-outside-trade", "operating-cushion-from-savings", "operating-usual-pay-days", "operating-yield-homes-pct", "operating-trust-pct", "operating-expecting", "operating-project-pct", "operating-project-timing-pct", "operating-project-weeks", "operating-sellers-spend-pct", "owner-home-renewal-pct", "owner-newcomer-loan-pct", "liquidity-wage-days"];
 const arms = {
   "fixed-2": { start: 2, end: 2, adoptionDays: 0 },
@@ -370,7 +370,7 @@ async function run() {
         BigInt(opening.received_buck) + BigInt(opening.reserve_shortfall_buck) + BigInt(opening.portfolio_shortfall_buck));
     }
     assert.equal(BigInt(op.opening_usdc) + BigInt(op.entrant_usdc) + BigInt(op.sold_usdc) + sales + vendors
-      + BigInt(frame.owner_cohorts?.interest_local_usdc ?? 0)
+      + BigInt(frame.owner_cohorts?.interest_local_usdc ?? 0) + BigInt(frame.owner_cohorts?.invested_usdc ?? 0)
       + BigInt(op.sellers_spent_usdc ?? 0) + BigInt(frame.owner_cohorts?.lender?.returned_usdc ?? 0) + BigInt(op.exports_usdc ?? 0) - BigInt(op.imports_usdc ?? 0),
       BigInt(op.banked_usdc) + BigInt(op.bought_usdc) + BigInt(op.buy_partial_usdc ?? 0) + BigInt(opening?.paid_usdc ?? 0)
         + BigInt(op.released_usdc ?? 0) - BigInt(op.basket_saving_usdc ?? 0) - BigInt(op.cushion_saving_usdc ?? 0)

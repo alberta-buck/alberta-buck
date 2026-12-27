@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { coverageFor, issueRoom, issueSpeed, ownerCohortSettings, retireSpeed, temptation, thresholds } from "../src/agents/owner-cohorts.js";
+import { coverageFor, issueRoom, issueSpeed, ownerCohortSettings, retireSpeed, thresholds } from "../src/agents/owner-cohorts.js";
+import { issuingGain, orderDepth, shareWilling, tradeWealthy } from "../src/agents/wealthy-owners.js";
 import { OperatingUsdcFlows } from "../src/agents/operating-usdc.js";
 import { nextAnchor } from "../src/agents/k-anchor.js";
 import { sleeveCredit } from "../src/agents/sleeve-parity.js";
@@ -18,11 +19,36 @@ test("owner and exit settings are off by default and reject invalid terms", () =
   assert.throws(() => bootstrapExitSettings({ "scenario.bootstrap_exit_days": 1.5 }), /bootstrap_exit_days/);
 });
 
-test("owners issue beyond their loans only while the BUCK is dear", () => {
-  assert.equal(temptation(-50_000n), 0n);
-  assert.equal(temptation(30_000n), 0n);
-  assert.equal(temptation(80_000n), 500_000n);
-  assert.equal(temptation(5_000_000n), 1_000_000n);
+test("owners who need no loan come as K, the price or the yield makes it pay", () => {
+  assert.equal(orderDepth(0n), 50n);         // an ordinary order when the price is fair
+  assert.equal(orderDepth(40_000n), 200n);   // 4% dear: sell 2% of the pool, which ends it
+  assert.equal(orderDepth(-40_000n), 200n);
+  const at = (k, premium = 0, rate = .03) => shareWilling(issuingGain({ k, premium, rate }), .007);
+  assert.equal(at(.4), 0);
+  assert.ok(at(.5) < .01 && at(.75) > .5 && at(.75) < .8 && at(.9) > .9);
+  assert.ok(at(.6, .02) > at(.6) && at(.6, 0, .05) > at(.6));
+  assert.equal(at(.6, -.02), 0);                  // a cheap BUCK costs them the relief
+});
+
+test("they invest what they issue and buy BUCKs back when it stops paying", async () => {
+  const paid = [], cash = [], calls = [];
+  const c = { principal: 0n, enrolled: 0n, face: 10n ** 18n, willing: 0, leaving: 0n, cash: 0n, book: { invested_usdc: 0n, prepay_usdc: 0n } };
+  const owners = { settings: { wealthy_pct: 50, wealthy_asks_bp: 70 }, cohorts: [c],
+    operating: { businesses: [{}], citizen: { address: "0xc" }, openingYearlyWages: () => 10n ** 15n,
+      usdcFlows: { creditProceeds: (amount) => cash.push(amount), release: async (w, from, to, amount) => amount } },
+    issue: async (w, who, market, wanted) => { calls.push("issue"); who.principal += wanted; who.cash += wanted; return true; },
+    buy: async () => { calls.push("buy"); return true; },
+    retire: async (w, who) => { calls.push("retire"); who.principal -= who.leaving; } };
+  const world = { netSettlementOps: { payExact: async (from, to, amount) => paid.push(amount) } };
+  const market = (k) => ({ k: BigInt(k * 100) * WAD / 100n, premium: 0n, q: { price_num: 1n, price_den: 1n } });
+  for (let day = 0; day < 30; day++) await tradeWealthy(owners, world, c, market(.8));
+  assert.ok(c.principal > 0n && c.cash === 0n && c.willing > 0);
+  assert.deepEqual(paid, cash);
+  assert.equal(paid.reduce((a, b) => a + b, 0n), c.principal);
+  const held = c.principal;
+  calls.length = 0;
+  for (let day = 0; day < 30; day++) await tradeWealthy(owners, world, c, market(.4));
+  assert.ok(c.principal < held && !calls.includes("issue") && calls.includes("retire"));
 });
 
 test("cheap BUCK speeds retirement and dear BUCK stops it", () => {
