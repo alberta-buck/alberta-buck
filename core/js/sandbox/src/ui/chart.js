@@ -29,7 +29,7 @@ function niceStep(lo, hi, n = 3) {
  *  where it has none).  The legend reads the latest day; hovering the plot
  *  moves a guide to the nearest day and the legend reads that day. */
 export function lineChart({ title, series, fmt = (v) => v.toPrecision(3), ref = null, height = 130,
-                            note }) {
+                            note, unit = "day" }) {
   const legend = h("div", { class: "legend" });
   const markerDetail = h("p", { class: "hint", hidden: true });
   const plot = h("div", { class: "plot", style: `height:${height}px` });
@@ -117,7 +117,7 @@ export function lineChart({ title, series, fmt = (v) => v.toPrecision(3), ref = 
     for (let x = Math.ceil(x0 / xstep) * xstep; x <= x1; x += xstep) {
       const at = (X(x) / W) * 100;
       if (at > 92) continue;
-      plot.append(h("span", { class: "xlab", style: `left:${at}%` }, `day ${Math.round(x)}`));
+      plot.append(h("span", { class: "xlab", style: `left:${at}%` }, `${unit} ${Math.round(x)}`));
     }
 
     for (const { x, detail } of lines) {
@@ -185,7 +185,7 @@ export function lineChart({ title, series, fmt = (v) => v.toPrecision(3), ref = 
         h("span", { class: `swatch${s.dash ? " dash" : ""}`, style: `border-color:${s.color}` }),
         s.label, v === null ? null : h("span", { class: "num" }, ` ${fmt(v)}`));
     });
-    if (at !== null && shown.xs[at] !== undefined) keys.unshift(h("span", { class: "key at" }, `day ${shown.xs[at]}`));
+    if (at !== null && shown.xs[at] !== undefined) keys.unshift(h("span", { class: "key at" }, `${unit} ${shown.xs[at]}`));
     legend.replaceChildren(...keys);
   }
 

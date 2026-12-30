@@ -2184,8 +2184,11 @@ sandbox-build:	sandbox-artifacts core-build-wasm-web
 		--alias:buffer=buffer \
 		--alias:fs=./demo/src/shims/fs-empty.js \
 		--log-limit=8
+	@# The farm page: plain arithmetic, no chain (sandbox/src/farm/).
+	cd core/js && npx esbuild sandbox/src/farm/main.js --bundle --format=esm --minify \
+		--platform=browser --outfile=sandbox/dist/farm.js --log-limit=8
 	mkdir -p $(SANDBOX_DIST)/wasm
-	cp core/js/sandbox/index.html core/js/sandbox/styles.css $(SANDBOX_DIST)/
+	cp core/js/sandbox/index.html core/js/sandbox/farm.html core/js/sandbox/styles.css $(SANDBOX_DIST)/
 	cp core/js/kernel/web/buck_identity_bg.wasm $(SANDBOX_DIST)/wasm/
 	cp core/js/node_modules/revm-wasm/wasm/revm.wasm $(SANDBOX_DIST)/wasm/
 	printf '{"server": %s}\n' '$(if $(SANDBOX_SIM_SERVER),"$(SANDBOX_SIM_SERVER)",null)' \

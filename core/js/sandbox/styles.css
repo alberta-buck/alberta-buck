@@ -328,6 +328,9 @@ ul.receipts { list-style: none; margin: .6rem 0 0; padding: 0; display: flex; fl
 .grid-title { margin: .6rem 0 .3rem; font-size: .85rem; color: var(--muted); font-weight: 600; }
 
 .chart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: .9rem; }
+.farm { display: grid; gap: .9rem; max-width: 68rem; margin: 0 auto; }
+.farm > * { margin: 0; min-width: 0; }
+.farm .chart-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
 .chart-grid.small { grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: .7rem; }
 .chart {
   margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);

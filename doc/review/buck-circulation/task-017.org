@@ -299,7 +299,15 @@ and the low is where K turned up again:
 - [X] The paper's contract results, rerun on that rule (sweep ba, and az at 60%). Year-four K moves by 0.03 at
   most. Second seeds agree within 0.01.
 - [ ] Default world, 10M basket, plus the accumulation sleeve, four ticks a day and more households: at day 346
-  the basket issues 6M in 24 days, and the BUCK gets 6.6% cheap. Sweep bc separates the three.
+  the basket issues 6M in 24 days, and the BUCK gets 6.6% cheap. The repeat did it again (sweep bc). The
+  sleeve alone, four ticks alone, more households alone, and the last two together, do not. So it takes the
+  sleeve and at least one of the others. First the basket pays its own BUCKs down to zero. The sleeve stays off.
+- [X] The farm page (=farm.html=): one farm with its loans and with BUCKs, over three real price histories.
+  Its =paths.json= comes from the five-year runs (=farm_paths.py=). The example farm ends ahead by 135,000
+  CAD (2020 to 2025), 251,000 (2009 to 2014) and 141,000 (2011 to 2016). From 2020 its savings in the basket
+  earn 455,000 more than in a bank. Without that it would end behind.
+- [X] Five-year runs, no sleeve, on those three histories. After the first month the BUCK stays within 3% of its
+  basket. K stays between 0.34 and 0.55, and ends at 0.47, 0.40 and 0.34.
 - [ ] Closing costs only put owners off. Nobody is paid them.
 - [X] Sandbox: Perry's world lost K from day 60 (0.50 to 0.28 by day 208, BUCK 3.6% cheap). The browser had
   kept settings from before the owners: none of them, payments stuck at 10%, funders who never leave. The page

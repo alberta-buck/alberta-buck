@@ -271,6 +271,24 @@ Savings pages in Chromium. The paired replay uses the same world builder
 with Python's price tape and opening deposits. Its current comparison is
 recorded in the [[file:doc/review/buck-merge-readiness.org][merge-readiness review]].
 
+** Farm page
+
+=http://127.0.0.1:8985/farm.html= compares one farm with its usual loans
+and the same farm with BUCKs in their place. It covers five years, on
+three real price histories, in Canadian or US dollars. Type in a farm's
+own land, loans, sales and costs. It runs no chain, so results are
+immediate.
+
+K and the BUCK's price come from five-year runs of the contracts, kept by
+month in =core/js/sandbox/src/farm/paths.json=. To remake that file from
+new runs, name them =history-plain.jsonl=, =median-plain.jsonl= and
+=flat-plain.jsonl=:
+
+#+begin_src sh
+PYTHONPATH=. python3 -m alberta_buck.sim.farm_paths --runs build/sim/circ-012/five
+make nix-sandbox-build
+#+end_src
+
 ** Dashboard and archived runs
 
 The dashboard's =Agents= detail reads the same financial statement from
