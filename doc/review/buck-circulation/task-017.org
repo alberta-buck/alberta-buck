@@ -308,6 +308,10 @@ and the low is where K turned up again:
   earn 455,000 more than in a bank. Without that it would end behind.
 - [X] Five-year runs, no sleeve, on those three histories. After the first month the BUCK stays within 3% of its
   basket. K stays between 0.34 and 0.55, and ends at 0.47, 0.40 and 0.34.
+- [X] Five years with the accumulation sleeve and without, default world. The basket's share price ends at 1.00
+  BUCK with it and 1.02 without on 2020 to 2025 prices, 1.19 and 1.07 on reverting prices, and 3.34 and 1.55
+  on simulated 30-day cycles. K ends within 0.02 either way. The BUCK is more than 3% off its basket on 1, 5 and 0
+  days with it, and never without. It pays only where prices swing back, so it stays off.
 - [ ] Closing costs only put owners off. Nobody is paid them.
 - [X] Sandbox: Perry's world lost K from day 60 (0.50 to 0.28 by day 208, BUCK 3.6% cheap). The browser had
   kept settings from before the owners: none of them, payments stuck at 10%, funders who never leave. The page
