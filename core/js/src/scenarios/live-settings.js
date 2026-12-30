@@ -101,7 +101,7 @@ export const LIVE_SETTINGS = [
         for (const c of o.cohorts) if (!c.wealthy) c.threshold = c.legacy ? BigInt(-value * 100) : levels[c.index];
       } }),
   owner("wealthy_asks_bp", "What owners who need no loan ask",
-    "Yearly gain, as a share of the home, at which the first of them insures it and issues BUCKs. The last asks 0.8% more. At 0.7% they start at a K of about 0.5.",
+    "Yearly gain, as a share of the home, at which the first of them applies to issue BUCKs. The last asks 0.8% more. At 0.7% they start at a K of about 0.5. Each looks about every three years, and looks again at closing. Many then give up.",
     { group: "supply", unit: "%", min: 0, max: 300, step: 10, scale: 100 }, { target: (world) => world.owners?.wealthy ? world.owners : null }),
   economy("operating_firm_assets_pct", "Firms' assets insured for BUCKs",
     "Insured buildings, vehicles and stock, as a share of yearly BUCK wages. Firms draw on them for bills they cannot cover.",

@@ -131,6 +131,8 @@ function depositorSummary(state) {
 }
 
 // Books without wallet addresses. Every value is a decimal string or a label.
+const WITHOUT_LOANS = ["principal_buck", "applications", "abandoned", "applied", "due_buck", "swapped_buck", "gain_ppm", "status"];
+
 function booksSummary(state) {
   return state ? pick(state, Object.keys(state).filter((key) => /_(usdc|buck)$|^(refusals|status|simlp_liquidity|handed_liquidity)$/.test(key))) : null;
 }
@@ -224,6 +226,9 @@ const UNITS = {
   "markets.pool_usdc": "USDC base units (6 decimals)",
   "liveChanges.*": "a setting changed before that day, in the setting's own units",
   "{ownerCohorts,communityLiquidity,bootstrapExit}.*": "USDC or BUCK base units (6 decimals), cumulative except balances",
+  "ownersWithoutLoans.*_buck": "BUCK base units (6 decimals)",
+  "ownersWithoutLoans.{applications,abandoned,applied}": "owners who applied so far, gave up at closing so far, and are waiting to close",
+  "ownersWithoutLoans.gain_ppm": "yearly gain from issuing, in millionths of the home's value",
   "openingDepositor": "Money and shares in 6-decimal base units. A buy spends USDC, a withdrawal consumes shares. Both receive BUCK.",
   "basketOwnership.totalShares": "Total basket shares in base units (6 decimals)",
   "basketOwnership.shares.*": "Basket shares in base units (6 decimals), including internal treasury shares",
@@ -295,6 +300,7 @@ export function savingsDiagnostics({ rows = [], sets = {}, info, books, priceMod
       basketOwnership: ownershipSummary(row.basketOwnership),
       openingDepositor: depositorSummary(row.openingDepositor),
       ownerCohorts: booksSummary(row.ownerCohorts),
+      ownersWithoutLoans: pick(row.ownerCohorts?.cohorts?.find((c) => c.wealthy), WITHOUT_LOANS),
       communityLiquidity: booksSummary(row.communityLiquidity),
       bootstrapExit: booksSummary(row.bootstrapExit),
       liveChanges: (row.liveChanges ?? []).map((change) => pick(change, ["day", "key", "from", "to"])),

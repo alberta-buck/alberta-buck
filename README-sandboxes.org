@@ -109,7 +109,11 @@ refinance mortgages into BUCK, and the opening funders withdraw over 180
 days. The share of pay in BUCK rises from 10% to 20% over 60 days. New
 citizens bring mortgages half the size of the founders', firms can issue
 BUCK against their own insured assets, and citizens deepen the BUCK/USDC
-pool once the opening funders have left. World settings control the seed, price tape, starting K and ticks
+pool once the opening funders have left. Owners without loans look at
+their homes about every three years, on random days. If issuing BUCKs to
+invest would pay, they apply, and look again at closing two to eight weeks
+later. Many then give up. =Active issuers and opening funders= counts
+both. World settings control the seed, price tape, starting K and ticks
 per day. =More opening conditions= holds the household and operating
 setup. A browser that has run another world keeps those settings. Choose
 =Default growing economy= to return to this one. Choose historical prices, a reverting tape with historical

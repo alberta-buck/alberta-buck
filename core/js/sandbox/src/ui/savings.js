@@ -1567,12 +1567,15 @@ export function mountSavings(ctx) {
     }
     const { ownerCohorts: owners, bootstrapExit: exit, communityLiquidity: added } = S.rows.at(-1) ?? {};
     handover.hidden = !owners && !exit;
+    const paidUp = owners?.cohorts?.find((c) => c.wealthy);
     fill(handoverBalances, [
       ["Owners' BUCK debt", owners?.principal_buck, "BUCK"],
       ["Room to issue at this K", owners?.room_buck, "BUCK"],
       ["Conventional loans left", owners?.loans_usdc, "USDC"],
       ["BUCK issued by owners", owners?.issued_buck, "BUCK"],
       ["BUCK debt repaid by owners", owners?.retired_buck, "BUCK"],
+      ["BUCKs outstanding from owners without loans", paidUp?.principal_buck, "BUCK"],
+      ["Passed from owners who redeem to owners who issue", paidUp?.swapped_buck, "BUCK"],
       ["BUCKs issued by firms", economy.firm_debt_buck, "BUCK"],
       ["Firms' assets pledged", economy.firm_pledged_buck, "BUCK"],
       ["Bootstrap LP debt left", exit?.principal_buck, "BUCK"],
@@ -1585,6 +1588,9 @@ export function mountSavings(ctx) {
     ].filter(([, value]) => value != null).flatMap(([label, value, unit]) => [
       h("dt", {}, label), h("dd", {}, walletCurrency(value, unit))]));
     const count = (value) => Number(value).toLocaleString("en-US");
+    if (paidUp?.applications != null) handoverBalances.append(
+      h("dt", {}, "Owners without loans who applied to issue"), h("dd", {}, count(paidUp.applications)),
+      h("dt", {}, "Gave up at closing"), h("dd", {}, count(paidUp.abandoned)));
     operatingPopulation.textContent = `${count(economy.citizens)} citizens and `
       + `${count(economy.businesses)} businesses represented by shared wallets.`
       + (economy.initial_citizens && economy.opening_usdc != null

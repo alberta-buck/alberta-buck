@@ -81,6 +81,7 @@ export async function tradeWealthy(owners, world, c, market) {
   const swapped = min(c.due, c.leaving);                    // one owner's issue pays for another's redemption
   c.due -= swapped;
   c.leaving -= swapped;
+  c.swapped += swapped;
   if (c.leaving >= LOT) {
     const cost = max(c.leaving / SETTLE_DAYS, LOT) * q.price_num / q.price_den;
     if (cost > c.cash) {                                    // savers buy the investments they sell

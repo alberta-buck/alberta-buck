@@ -297,7 +297,8 @@ and the low is where K turned up again:
   does as well by itself, so the cause was owners selling on old decisions. A spread of asking gains
   twice as wide changes little, so it stays.
 - [ ] Closing costs only put owners off. Nobody is paid them.
-- [ ] Sandbox: record when one owner's issue pays for another's redemption. It is netted, not counted.
+- [X] Sandbox: record when one owner's issue pays for another's redemption. The page shows it, with how
+  many owners without loans applied and how many gave up at closing. Its download carries the same.
 - [ ] The browser test on the Python economy (=savings.browser.test.js=) fails: a redemption is refused
   because "the pools cannot cover the burn right now". Not checked against an older commit.
 - [ ] Half the people losing faith swings BVIB from 0.85 to 2.50 (1.65 before owners without loans). What would steady that?

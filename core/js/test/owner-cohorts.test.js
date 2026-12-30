@@ -40,7 +40,7 @@ test("owners come to look at random, as often as expected", () => {
 
 function wealthyGroup() {
   const paid = [], cash = [], calls = [];
-  const c = { principal: 0n, enrolled: 0n, face: 10n ** 18n, applied: [], applications: 0, abandoned: 0, due: 0n, leaving: 0n, cash: 0n, book: { invested_usdc: 0n, prepay_usdc: 0n } };
+  const c = { principal: 0n, enrolled: 0n, face: 10n ** 18n, applied: [], applications: 0, abandoned: 0, swapped: 0n, due: 0n, leaving: 0n, cash: 0n, book: { invested_usdc: 0n, prepay_usdc: 0n } };
   const savings = { rate: .03, wanted: 0n };
   const owners = { seed: 7, day: -1, settings: { wealthy_pct: 50, wealthy_asks_bp: 70, wealthy_look_years: 3, turnover_pct: 6 }, cohorts: [c],
     operating: { businesses: [{}], citizen: { address: "0xc" }, openingYearlyWages: () => 10n ** 15n, market: savings,
@@ -68,6 +68,7 @@ test("they issue as they come to look, invest it, and sell investments to redeem
   await run(200, market(.4, -30_000n));
   assert.ok(c.principal < held && c.principal > held * 7n / 10n);           // nor do they all redeem at once
   assert.ok(savings.wanted > 0n);
+  assert.ok(c.swapped > 0n);                      // some sold their homes while others were issuing
 });
 
 test("at closing they look again, and give up if it no longer pays", async () => {
