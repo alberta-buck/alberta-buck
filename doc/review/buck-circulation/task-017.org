@@ -296,6 +296,10 @@ and the low is where K turned up again:
   from 281 to 68 in all. Between 11% and 56% of applicants give up. A second look added to the old rule
   does as well by itself, so the cause was owners selling on old decisions. A spread of asking gains
   twice as wide changes little, so it stays.
+- [X] The paper's contract results, rerun on that rule (sweep ba, and az at 60%). Year-four K moves by 0.03 at
+  most. Second seeds agree within 0.01.
+- [ ] Default world, 10M basket, plus the accumulation sleeve, four ticks a day and more households: at day 346
+  the basket issues 6M in 24 days, and the BUCK gets 6.6% cheap. Sweep bc separates the three.
 - [ ] Closing costs only put owners off. Nobody is paid them.
 - [X] Sandbox: Perry's world lost K from day 60 (0.50 to 0.28 by day 208, BUCK 3.6% cheap). The browser had
   kept settings from before the owners: none of them, payments stuck at 10%, funders who never leave. The page

@@ -835,12 +835,12 @@ Table of Contents
 
   ┌────
   │ year four                         K    BVIB
-  │ $10M of owners' loans           0.52   1.00
+  │ $10M of owners' loans           0.51   1.00
   │ $20M                            0.50   1.00
-  │ $40M                            0.53   1.00
+  │ $40M                            0.54   1.00
   │ $80M                            0.30   1.00
-  │ $40M, 40% of payments           0.57   1.00
-  │ $40M, 60% of payments           0.33   1.00
+  │ $40M, 40% of payments           0.58   1.00
+  │ $40M, 60% of payments           0.36   1.00
   │ ... if only owners with loans   0.90   0.94
   └────
 
@@ -850,14 +850,14 @@ Table of Contents
   That is Lever 2.
 
   /Too few loans, about a half./ With $10M or $20M, K first runs up past
-  0.6.  That makes it worth insuring a house with no loan on it, and
-  people do.  By year four K is back near a half, about where it is with
-  $40M.
+  0.6, and with $10M past 0.7.  That makes it worth insuring a house
+  with no loan on it, and people do.  By year four K is back near a
+  half, about where it is with $40M.
 
   /More payments, and no more loans./ Middle.  K rises at first, as it
   should: more money is wanted.  At 60% the firms want savings too, the
   yield passes 5%, and owners without loans come in to earn it.  They
-  bring so many BUCKs that K ends at 0.33, lower than where it began.
+  bring so many BUCKs that K ends at 0.35, lower than where it began.
   Take those owners away and it goes to 0.90 and stays, with the BUCK 6%
   dear.  That is the last line of the table.
 
@@ -871,14 +871,19 @@ Table of Contents
   When we let them hold less while the BUCK is dear, the same shortage
   left it about 9% dear at worst.  When we also let everyone with a
   paid-up house issue, there was no shortage.  In the last two years the
-  price was never 2% off.
+  price was never much more than 2% off.
 
-  Three warnings.  With few loans to replace K still swings, between
-  0.35 and 0.68, more than our small model shows, because people need
-  time to notice.  The owners arrive in a crowd, too: at 60% they made
-  the BUCK 4% or 5% cheap for some weeks before it settled.  And four
-  years is not long.  Several of these were still moving when we
-  stopped.
+  /Second thoughts help./ Owners without loans look at their houses
+  every few years, on no particular day.  If issuing would pay, they
+  apply.  Weeks later they sit down to close, see the costs and the
+  price that day, and often walk away.  At 60%, 37 in a hundred did.
+  When we left that out, owners went on selling after the price had
+  turned, and the BUCK was over 3% cheap for 28 days.  With it, for 7.
+
+  Two warnings.  With few loans to replace K still swings, between 0.36
+  and 0.72, more than our small model shows, because people need time to
+  notice.  And four years is not long.  Several of these were still
+  moving when we stopped.
 
 
 18 A pension you could retire on
@@ -1038,7 +1043,9 @@ Table of Contents
   • Owners without loans are a guess.  They decide how high K can go and
     how much it says about savings.  We think people take money that is
     left on the table, sooner or later.  How soon, for how much, and how
-    many of them, somebody will have to find out.
+    many of them, somebody will have to find out.  Our small model
+    charges them no closing costs.  With average ones its resting K is
+    0.45, not 0.42.
   • We have been wrong before.  The first version of this paper had no
     yield, and its owners issued all they were allowed.  The second had
     a yield, but its owners without loans did nothing, so it said that K

@@ -316,15 +316,15 @@ def consols(path, start=1821, end=1975, off_gold=1914):
 
 SANDBOX                         = Path(__file__).with_name("sandbox-k.json")       # weekly K and BVIB from the runs named below
 SWEEPS                          = {
-    "K, by owners' loans": ("k", {"$10M": "ax/scarce", "$20M": "ay/loans-20m", "$40M": "ax/page", "$80M": "ay/loans-80m"}),
-    "K, by payments in BUCKs": ("k", {"20%": "ax/page", "40%": "ax/forty", "60%": "ax/sixty"}),
-    "BVIB, at 60%": ("bvib", {"nobody waits": "ap/slim-60", "people wait": "av/sixty-none", "and all owners issue": "ax/sixty"}),
+    "K, by owners' loans": ("k", {"$10M": "ba/loans-10m", "$20M": "ba/loans-20m", "$40M": "ba/page", "$80M": "ba/loans-80m"}),
+    "K, by payments in BUCKs": ("k", {"20%": "ba/page", "40%": "ba/forty", "60%": "az/sixty"}),
+    "BVIB, at 60%": ("bvib", {"nobody waits": "ap/slim-60", "people wait": "av/sixty-none", "and all owners issue": "az/sixty"}),
 }
 
 
 YEAR_FOUR                       = {
-    "$10M of owners' loans": "ax/scarce", "$20M": "ay/loans-20m", "$40M": "ax/page", "$80M": "ay/loans-80m",
-    "$40M, 40% of payments": "ax/forty", "$40M, 60% of payments": "ax/sixty", "... if only owners with loans": "av/sixty-none"}
+    "$10M of owners' loans": "ba/loans-10m", "$20M": "ba/loans-20m", "$40M": "ba/page", "$80M": "ba/loans-80m",
+    "$40M, 40% of payments": "ba/forty", "$40M, 60% of payments": "az/sixty", "... if only owners with loans": "av/sixty-none"}
 
 
 def keep_sandbox(folder):
