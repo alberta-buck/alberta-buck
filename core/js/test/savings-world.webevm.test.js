@@ -2,6 +2,7 @@
 // it boots the basket machine with economy.toml's cast, runs days, and each day's frame has what the
 // savings page draws (sandbox/src/savings/model.js row()). A manual USD
 // deposit and withdrawal use the featured household's own EVM account.
+import { holdings } from "../sandbox/src/savings/holdings.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
@@ -17,6 +18,13 @@ try { identity = (await import("../src/identity.js")).default; } catch { /* kern
 const urPath = join(repoRoot(), "alberta_buck/sim/artifacts/UniversalRouter.json");
 const pricesPath = join(repoRoot(), "core/js/artifacts/savings-prices.json");
 const skip = !identity || !artifactsAvailable() || !existsSync(urPath) ? "build kernels and contract artifacts first" : false;
+
+/** The parts of the basket the page shows make up the equity the contract reports. */
+function addsUp(frame) {
+  const h = holdings(row(frame).basketHoldings);
+  const parts = h.plain + h.leaned + h.drift + h.sleeve + h.bucks - h.owed;
+  assert.ok(h.equity > 0 && Math.abs(parts - h.equity) < .001, `parts ${parts}, equity ${h.equity}`);
+}
 
 test("the savings world runs days, frames them for the page, and serves the page's wallet", { skip }, async () => {
   const session = await nodeWebevmSession({ nodeOptions: SAVINGS_NODE_OPTIONS });
@@ -86,6 +94,7 @@ test("the savings world runs days, frames them for the page, and serves the page
   }
   assert.ok(r.su.every((p) => p > 0) && r.sb.every((p) => p > 0), "spot prices on every pool");
   assert.equal(f.sv?.kind, "equity", "the equity basket's savings block");
+  addsUp(f);
   assert.ok(r.sp > 0n || Number(f.sv.sp) > 0, "a share price");
   assert.ok(f.households && f.households.active >= 2, "the households' aggregate");
   assert.equal(r.weights.length, world.world.tokens.length, "held and target weights");
@@ -239,8 +248,11 @@ test("the local world runs the campaign's accumulation sleeve within the EVM cod
   assert.ok(code && (code.length - 2) / 2 <= 24_576);
   await world.step();
   const observed = await call(sleeve, "observed");
-  assert.equal((await world.step()).day, 1);
+  const next = await world.step();
+  assert.equal(next.day, 1);
   assert.equal(await call(sleeve, "observed"), observed + 1n);
+  assert.equal(next.basket_holdings.has_sleeve, true);
+  addsUp(next);
 });
 
 test("implied citizen arrival rate uses the configured multiplier", () => {

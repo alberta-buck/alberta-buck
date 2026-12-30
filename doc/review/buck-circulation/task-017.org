@@ -297,6 +297,11 @@ and the low is where K turned up again:
   does as well by itself, so the cause was owners selling on old decisions. A spread of asking gains
   twice as wide changes little, so it stays.
 - [ ] Closing costs only put owners off. Nobody is paid them.
+- [X] Sandbox: Perry's world lost K from day 60 (0.50 to 0.28 by day 208, BUCK 3.6% cheap). The browser had
+  kept settings from before the owners: none of them, payments stuck at 10%, funders who never leave. The page
+  now opens on the current default when saved settings are older than it, offers them back, and warns when a
+  world has no owners. Replaying the export (sweep bb) matches it exactly.
+- [X] Sandbox: the rebalancing pane splits the basket's equity into plain weights, lean, sleeve and drift.
 - [X] Sandbox: record when one owner's issue pays for another's redemption. The page shows it, with how
   many owners without loans applied and how many gave up at closing. Its download carries the same.
 - [ ] The browser test on the Python economy (=savings.browser.test.js=) fails: a redemption is refused

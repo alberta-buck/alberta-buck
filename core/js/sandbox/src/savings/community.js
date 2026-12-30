@@ -79,6 +79,10 @@ export const growthSettings = {
   "scenario.bootstrap_deposit_surplus": 1,
 };
 
+/** Saved with the settings of each world, so that settings older than today's
+ *  default economy are offered and not simply reused. */
+export const defaultsStamp = JSON.stringify(growthSettings);
+
 /** Settings the page carries into a new world without a field of their own,
  *  and what each needs switched on. */
 export const carriedSettings = {

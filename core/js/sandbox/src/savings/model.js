@@ -140,6 +140,7 @@ export function row(f) {
     pace: f.pace ?? 0,
     paused: !!f.paused,
     rebalanceFills: f.rebalance_fills ?? [],
+    basketHoldings: f.basket_holdings ?? null,
     operatingEconomy: f.operating_economy ?? null,
     borrower: f.borrower ? { mortgage: bk(f.borrower.mortgage), baseline: bk(f.borrower.baseline),
       buckPrincipal: bk(f.borrower.buck_principal), paid: bk(f.borrower.mortgage_paid),

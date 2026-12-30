@@ -115,8 +115,10 @@ invest would pay, they apply, and look again at closing two to eight weeks
 later. Many then give up. =Active issuers and opening funders= counts
 both. World settings control the seed, price tape, starting K and ticks
 per day. =More opening conditions= holds the household and operating
-setup. A browser that has run another world keeps those settings. Choose
-=Default growing economy= to return to this one. Choose historical prices, a reverting tape with historical
+setup. A browser that has run another world keeps those settings until the
+default economy changes. Then the page opens on the new default and offers
+the old settings back. Choose =Default growing economy= to return to the
+default at any time. Choose historical prices, a reverting tape with historical
 volatility, simulated 30-day commodity cycles, or sine waves with a
 separate period for each commodity and shared annual USD inflation.
 Opening or reloading the local tab starts with the historical tape and zero noise.
@@ -152,6 +154,14 @@ amounts and execution price, decision urgency and allocation gap. The
 chart also shows the planned TOKEN value in BUCK and which sizing limits
 reduced the plan. If available cash further reduced a buy at execution,
 the cash budget shown covers both its swap and its liquidity pairing.
+
+Below it, =Opportunistic holdings= splits what the basket's shares own. The
+commodities at plain weights are the basket itself. =Leaned= is what it holds
+above plain weight because a commodity looks cheap, expecting its price to
+return. =On credit= is what the accumulation sleeve bought, when that basket
+treatment is chosen. =Drift= is above plain weight only because prices moved.
+With its BUCKs, less what it owes, these add up to the basket's equity. The
+last line marks every rebalancing trade so far at today's prices.
 
 Under =World settings=, =Opening basket deposit (BUCK)= sets the total
 value of the opening commodity deposits for standard and accumulation

@@ -553,6 +553,17 @@ export class SavingsWorld {
         const bookEquity = tokens > issued ? tokens - issued : 0n;
         frame.book_net_issued = String(issued);
         frame.book_ceiling = String(bookEquity * effectiveK / (E18 - effectiveK));
+        // What the shares own, at the marks equity() uses. A pool position is half TOKEN, half BUCK.
+        if (this.holdBasis && !w.lending) {
+          const at = (units, i) => units * marks[i].pTwap / 10n ** BigInt(w.tokens[i].dec);
+          const extra = await Promise.all(w.tokens.map((t) => sleeve ? s.call(sleeve, "sharesOf", [t.erc20.address]) : 0n));
+          frame.basket_holdings = {
+            tokens: marks.map((mark, i) => ({ weight: this.holdBasis.weights[i], target: frame.eq_lean?.[i] ?? null,
+              book_buck: String(mark.posTwap / 2n + at(idle[i], i)), sleeve_buck: String(at(extra[i], i)) })),
+            pool_buck: String(marks.reduce((sum, mark) => sum + mark.posTwap - mark.posTwap / 2n, 0n)),
+            cash_buck: String(cash), owed_buck: String(lien - relief), equity_buck: String(equity), has_sleeve: Boolean(sleeve),
+          };
+        }
       }
     }
     frame.sv = await this.savings();

@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { growthSettings } from "../sandbox/src/savings/community.js";
+import { defaultsStamp, growthSettings } from "../sandbox/src/savings/community.js";
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
 let chromium = null;
@@ -160,6 +160,7 @@ test("opening depositor plan steps once, cancels and exports the confirmed withd
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   // The default economy withdraws this deposit on its own from day 5.
+  await page.addInitScript((stamp) => localStorage.setItem("sandbox:savings:defaults", stamp), defaultsStamp);
   await page.addInitScript((sets) => localStorage.setItem("sandbox:savings:sets", JSON.stringify(sets)),
     { ...growthSettings, "scenario.bootstrap_exit_days": 0, "scenario.liquidity_wage_days": 0 });
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
@@ -359,15 +360,45 @@ test("fresh local worlds use the established opening and conversion controls cle
   await newWorld();
   const legacy = await page.evaluate(() => globalThis.savings.sets);
   for (const key of Object.keys(expected)) assert.equal(legacy[key], undefined, key);
+  assert.equal(await page.getByText(/This world has no property owners/).isVisible(), true);
   await field("Starting K").fill("0.55");
-  await page.getByRole("button", { name: "Use established economy settings" }).click();
+  await page.getByRole("button", { name: "Use the default economy's settings" }).click();
+  assert.equal(await field("Refinancing owner groups (0 = off)").inputValue(), "4");
   assert.equal(await field("Starting K").inputValue(), "0.55");
   assert.equal(await field("Opening citizens override").inputValue(), "");
   assert.equal(await matureOpening.isChecked(), true);
   assert.deepEqual(await page.evaluate(() => globalThis.savings.sets), legacy);
   await page.waitForFunction(() => globalThis.savings?.info?.local, null, { timeout: WORLD_MS });
   assert.equal(await field("New debtors / year").inputValue(), "0");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Start again with owners" }).click();
+  await page.waitForFunction(() => globalThis.savings?.sets["scenario.owner_cohorts"] === 4 && globalThis.savings.info?.local, null, { timeout: WORLD_MS });
+  assert.equal(await page.evaluate(() => globalThis.savings.sets["deploy.k0"]), legacy["deploy.k0"]);
+  assert.equal(await page.getByText(/This world has no property owners/).isVisible(), false);
   assert.deepEqual(errors, []);
+});
+
+test("settings older than the default economy are offered and not reused", { skip, timeout: 360_000 }, async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addInitScript(() => localStorage.getItem("sandbox:savings:sets")
+    ?? localStorage.setItem("sandbox:savings:sets", JSON.stringify({ "scenario.community": "mature", "deploy.k0": .4 })));
+  await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
+  await page.waitForFunction(() => globalThis.savings?.sets["scenario.owner_cohorts"] === 4, null, { timeout: WORLD_MS });
+  const notice = page.getByText(/The default economy has changed/);
+  assert.equal(await notice.isVisible(), true);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Use my saved settings" }).click();
+  await page.waitForFunction(() => globalThis.savings?.sets["deploy.k0"] === .4, null, { timeout: WORLD_MS });
+  assert.equal(await notice.isVisible(), false);
+  assert.equal(await page.getByText(/This world has no property owners/).isVisible(), true);
+  // The pane adds up what the basket holds once a day has closed.
+  await page.getByRole("table", { name: "Basket holdings" }).waitFor({ timeout: WORLD_MS });
+  assert.equal(await page.getByRole("table", { name: "Basket holdings" }).locator("tbody tr").count(), 5);
+  assert.ok(await page.getByText("Accumulation sleeve (off)", { exact: true }).isVisible());
 });
 
 test("saved USDC conversion runs without mature opening show filled and requested trade input", { skip, timeout: 360_000 }, async (t) => {
@@ -376,6 +407,7 @@ test("saved USDC conversion runs without mature opening show filled and requeste
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
+  await page.addInitScript((stamp) => localStorage.setItem("sandbox:savings:defaults", stamp), defaultsStamp);
   await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", JSON.stringify({
     "scenario.ticks_per_day": 1,
     "scenario.operating_citizens": 40,
@@ -429,6 +461,7 @@ test("income and adoption controls drive funded operating wallets and the K char
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript((stamp) => localStorage.setItem("sandbox:savings:defaults", stamp), defaultsStamp);
   await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", "{}"));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   const field = (name) => page.getByLabel(name, { exact: true });
@@ -505,6 +538,7 @@ test("settings fund a local citizen and business economy", { skip, timeout: 360_
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript((stamp) => localStorage.setItem("sandbox:savings:defaults", stamp), defaultsStamp);
   await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", "{}"));
   await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
   await openSettings(page);
@@ -571,6 +605,7 @@ test("configure a household and inspect it or another agent in Savings", { skip,
   const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript((stamp) => localStorage.setItem("sandbox:savings:defaults", stamp), defaultsStamp);
   await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", JSON.stringify({
     "scenario.ticks_per_day": 1,
     "agents.HouseholdPopulationAgent.initial_debtors": 2,
@@ -754,6 +789,7 @@ test("mature community keeps grouped households, the featured wallet and farm bo
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript((stamp) => localStorage.setItem("sandbox:savings:defaults", stamp), defaultsStamp);
     await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", "{}"));
     await page.goto(`http://127.0.0.1:${server.address().port}/?tab=savings&sim=local`);
     await openSettings(page);
@@ -813,6 +849,7 @@ test("the Savings tab runs its world in the tab: watch, save, pause and step, sh
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    await page.addInitScript((stamp) => localStorage.setItem("sandbox:savings:defaults", stamp), defaultsStamp);
     await page.addInitScript(() => localStorage.setItem("sandbox:savings:sets", JSON.stringify({
       "scenario.prices": "sine", "scenario.price_noise_pct": "5",
     })));

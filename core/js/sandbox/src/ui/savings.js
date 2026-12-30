@@ -1,6 +1,7 @@
 // The Savings tab runs its own WebEVM worker or connects to a simulation server.
 
 import { lineChart } from "./chart.js";
+import { holdings, tradingGain } from "../savings/holdings.js";
 import { ownerLabourPanel } from "./owner-labour.js";
 import { openingDepositorPanel } from "./opening-depositor.js";
 import { steerLines, steerPanel } from "./steer.js";
@@ -9,7 +10,7 @@ import { addr, amount, download, fill, h, parseAmount, prefs } from "./dom.js";
 import { savingsDiagnostics } from "../savings/diagnostics.js";
 import { SimLink } from "../savings/link.js";
 import { LocalLink } from "../savings/local-link.js";
-import { carriedSettings, circulationDefaults, communitySettings, establishedOperatingSettings, growthSettings, matureCapital, maturePopulation } from "../savings/community.js";
+import { carriedSettings, circulationDefaults, communitySettings, defaultsStamp, establishedOperatingSettings, growthSettings, matureCapital, maturePopulation } from "../savings/community.js";
 import { CUSTOM_BORROWER_FIELDS, DEFAULT_BASKET_OPENING_BUCK, DEFAULT_DEPOSITOR_USDC, SAVINGS_BORROWERS, SAVINGS_POPULATION } from "../../../src/scenarios/savings-presets.js";
 import { DEPLOY_DEFAULTS } from "../../../src/buckworld.js";
 import { cyclePeriod } from "../../../src/scenarios/savings-prices.js";
@@ -436,7 +437,7 @@ export function mountSavings(ctx) {
     drawOperatingSettings();
   }
   function applyEstablishedSettings() {
-    loadOperatingSettings(establishedOperatingSettings);
+    loadOperatingSettings(growthSettings);
     for (const role of ["debtor", "saver", "investor"]) householdSelects[`${role}_rate`].value = "0";
     drawCitizenArrivalDefault();
   }
@@ -457,7 +458,7 @@ export function mountSavings(ctx) {
   }
   const operatingSettings = h("fieldset", {},
     h("legend", {}, "Citizen and business economy"),
-    h("button", { type: "button", onclick: applyEstablishedSettings }, "Use established economy settings"),
+    h("button", { type: "button", onclick: applyEstablishedSettings }, "Use the default economy's settings"),
     h("div", { class: "row" },
       priceField("Opening citizens per investor or debtor", citizensIn),
       priceField("New citizens per year", citizenArrivalsIn),
@@ -497,13 +498,27 @@ export function mountSavings(ctx) {
       newWorldHint, worldLink));
 
   const noServer = h("div", { class: "notice", hidden: true });
+  const oldSettings = h("div", { class: "notice", role: "status", hidden: true },
+    "The default economy has changed since this browser saved its settings, so this world uses the new default. ",
+    h("button", { type: "button", onclick: () => {
+      if (confirm("Start a world with your saved settings? This replaces the current world.")) startWorld(jsonPref("savings:sets", {}));
+    } }, "Use my saved settings"));
+  const noOwners = h("div", { class: "notice", role: "status", hidden: true },
+    "This world has no property owners. Nobody redeems BUCKs when they are cheap or issues more when they are dear, "
+      + "so K can run to its limit. ",
+    h("button", { type: "button", onclick: () => {
+      const kept = ["scenario.basket_opening_buck", "scenario.opening_depositor_usdc", "scenario.seed", "scenario.custom_borrower", "deploy.k0"];
+      if (confirm("Start the default growing economy? It keeps your opening basket, starting K, seed and household. This replaces the current world.")) {
+        startWorld({ ...growthSettings, ...Object.fromEntries(kept.filter((key) => S.sets[key] != null).map((key) => [key, S.sets[key]])) });
+      }
+    } }, "Start again with owners"));
   const diagnosticsButton = h("button", { type: "button", hidden: true, disabled: true,
     title: "Save settings, daily markets and simulated household finances as JSON on this device.",
     onclick: () => download(`buck-savings-day-${S.rows.at(-1).day}.json`, JSON.stringify(savingsDiagnostics(S))),
   }, "Download diagnostics");
   const worldCard = h("div", { class: "card" },
     h("div", { class: "card-head" }, h("h2", {}, "The savings world"), stateChip),
-    noServer,
+    noServer, oldSettings, noOwners,
     kpis,
     h("div", { class: "row ctl" }, runBtn, resetBtn, h("span", { class: "seg-label" }, "Step"), ...stepBtns,
       gasGroup),
@@ -867,7 +882,10 @@ export function mountSavings(ctx) {
     S.sid = q.get("world") || prefs.get("savings:sid", "") || newSid();
     prefs.set("savings:sid", S.sid);
     const defaults = S.local && !q.has("world") ? growthSettings : {};
-    S.sets = { ...(worldSettings ?? jsonPref("savings:sets", null) ?? defaults) };
+    const savedSets = jsonPref("savings:sets", null);
+    const outdated = S.local && !worldSettings && savedSets && prefs.get("savings:defaults", "") !== defaultsStamp;
+    oldSettings.hidden = !outdated;
+    S.sets = { ...(worldSettings ?? (outdated ? growthSettings : savedSets) ?? defaults) };
     if (S.local) S.sets["scenario.borrower"] ||= "custom";
     if (S.local && !worldSettings) {
       // Opening the tab starts with the historical tape even after a previous experiment.
@@ -882,6 +900,7 @@ export function mountSavings(ctx) {
       delete S.sets["scenario.operating_farm"];
     }
     loadOperatingSettings(S.sets);
+    noOwners.hidden = !S.local || Number(S.sets["scenario.owner_cohorts"]) > 0;
     accumulationField.hidden = !S.local;
     kField.hidden = growthButton.hidden = !S.local;
     tokenField.hidden = S.local;
@@ -1237,6 +1256,7 @@ export function mountSavings(ctx) {
 
   function startWorld(sets) {
     prefs.set("savings:sets", JSON.stringify(sets));
+    prefs.set("savings:defaults", defaultsStamp);
     prefs.set("savings:sid", newSid());
     if (q.get("world")) {
       q.delete("world");
@@ -1258,7 +1278,7 @@ export function mountSavings(ctx) {
 
   function clearPriceViews() {
     Object.assign(S, { priceTape: null, priceTime: null, priceMode: null, priceChangeDay: null,
-      forecastStart: null, forecast: null, forecastChange: null, rebalances: null });
+      forecastStart: null, forecast: null, forecastChange: null, rebalances: null, bets: null });
     forecastBox.hidden = rebalancesBox.hidden = true;
     fill(forecastBox);
     fill(rebalancesBox);
@@ -1276,7 +1296,13 @@ export function mountSavings(ctx) {
     if (S.info.protected_core) return;
     S.rebalances = lineChart({ title: "Basket rebalancing executions", fmt: (n) => `${n.toFixed(3)}×`, series,
       note: "▲ Buy · ▼ Sell. Lines connect fills from the same wheel response. BUCK prices are indexed to day 0." });
-    fill(rebalancesBox, S.rebalances.el);
+    S.bets = lineChart({ title: "Opportunistic holdings, share of basket equity", fmt: (v) => `${v.toFixed(1)}%`, series: [
+      { label: "leaned toward cheap", color: S1 }, { label: "bought on credit", color: S2 }, { label: "drift", color: S4, dash: true }],
+      note: "The basket holds more than the plain weight of commodities that look cheap, expecting prices to return to their usual level. "
+        + "Drift is above plain weight only because prices moved." });
+    S.betsNow = h("div", { class: "table-wrap" });
+    S.betsBook = h("dl", { class: "kv" });
+    fill(rebalancesBox, S.rebalances.el, S.bets.el, S.betsNow, S.betsBook);
     rebalancesBox.hidden = false;
   }
 
@@ -1321,6 +1347,31 @@ export function mountSavings(ctx) {
     }));
     S.rebalances.update(shown.map((r) => r.day), tokens.map((_, i) =>
       shown.map((r) => r.sb[i] && base[i] ? r.sb[i] / base[i] : null)), markers);
+  }
+
+  /** What a basket share owns: plain weights, and the parts that are a bet. */
+  function drawHoldings(rows) {
+    const now = holdings(rows.at(-1)?.basketHoldings);
+    if (!S.bets) return;
+    S.bets.el.hidden = S.betsNow.hidden = S.betsBook.hidden = !now;
+    if (!now) return;
+    const shown = rows.slice(-120), books = shown.map((r) => holdings(r.basketHoldings));
+    const pct = (key) => books.map((b) => b?.equity ? 100 * b[key] / b.equity : null);
+    S.bets.update(shown.map((r) => r.day), [pct("leaned"), pct("sleeve"), pct("drift")]);
+    const cell = (value) => h("td", { class: "r" }, bucks(value));
+    fill(S.betsNow, h("table", { "aria-label": "Basket holdings" },
+      h("thead", {}, h("tr", {}, ["Commodity", "Held", "Plain weight", "Aims for", "Leaned", "Drift", "On credit"].map((t, i) => h("th", i ? { class: "r" } : {}, t)))),
+      h("tbody", {}, now.tokens.map((t, i) => h("tr", {}, h("td", {}, S.info.tokens[i]?.symbol ?? "–"),
+        ["held", "plain", "target", "leaned", "drift", "sleeve"].map((key) => cell(t[key])))))));
+    const { gain, traded } = tradingGain(rows, S.info.tokens);
+    const line = (label, value) => [h("dt", {}, label),
+      h("dd", {}, `${bucks(value)} BUCK (${now.equity ? (100 * value / now.equity).toFixed(1) : "–"}% of equity)`)];
+    fill(S.betsBook,
+      line("Commodities at plain weights", now.plain), line("Leaned toward cheap commodities", now.leaned), line("Drift", now.drift),
+      line(now.hasSleeve ? "Bought on credit by the accumulation sleeve" : "Accumulation sleeve (off)", now.sleeve),
+      line("BUCKs in its pools and wallet", now.bucks), line("Less BUCKs it owes, net of relief", -now.owed), line("Equity", now.equity),
+      h("dt", {}, "Gain on rebalancing trades so far, at today's prices"),
+      h("dd", {}, `${bucks(gain)} BUCK on ${bucks(traded)} traded, before fees`));
   }
 
   function drawHouseholdPosition(last) {
@@ -1459,6 +1510,7 @@ export function mountSavings(ctx) {
       return;
     }
     drawRebalances(rows);
+    drawHoldings(rows);
     const xs = rows.map((r) => r.day);
     const lines = steerLines(rows);
     charts.buck.update(xs, [rows.map((r) => r.bu || null), rows.map((r) => r.bv || null)], [], lines);

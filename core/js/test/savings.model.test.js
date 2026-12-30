@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { BASKET, ERC20, POOL, RECEIPT } from "../sandbox/src/savings/abi.js";
+import { holdings, tradingGain } from "../sandbox/src/savings/holdings.js";
 import { annualized, annualizedSavings, channels, chooseIndex, dateOf, deviationBp, equityWorth, hintIndex, newSid, prices,
          row, serverBase, tokenFor } from "../sandbox/src/savings/model.js";
 
@@ -188,4 +189,21 @@ test("the tab's contract surface matches the compiled contracts", { skip: !have 
     const known = new Set(ARTIFACTS[name].flatMap((f) => JSON.parse(readFileSync(OUT + f, "utf8")).abi.map(sig)));
     for (const it of abi) assert.ok(known.has(sig(it)), `${name}: ${sig(it)} is not in the compiled contracts`);
   }
+});
+
+test("basket holdings split plain weights from bets and add up to equity", () => {
+  const token = (weight, target, book, sleeve = 0) => ({ weight, target, book_buck: String(book * 1e6), sleeve_buck: String(sleeve * 1e6) });
+  const book = (tokens) => ({ tokens, pool_buck: "100000000", cash_buck: "10000000", owed_buck: "50000000", equity_buck: "165000000", has_sleeve: true });
+  // Three plain 40s would be 120. The first aims for 50 and holds 45. The second only drifted.
+  const h = holdings(book([token(1, 5, 45, 5), token(1, 3, 42), token(1, 4, 33)]));
+  assert.deepEqual([h.leaned, h.drift, h.plain, h.sleeve].map((n) => +n.toFixed(6)), [5, 2, 113, 5]);
+  assert.equal(h.plain + h.leaned + h.drift + h.sleeve + h.bucks - h.owed, 185);
+  assert.equal(holdings(book([token(1, null, 60), token(1, null, 40)])).leaned, 0);
+  assert.equal(holdings(null), null);
+});
+
+test("the trading gain marks every fill at the latest price", () => {
+  const fill = (side, amount, buck) => ({ token: 0, side, token_amount: String(BigInt(amount) * 10n ** 18n), buck_amount: String(buck * 1e6) });
+  const rows = [{ sb: [2e6], rebalanceFills: [fill("buy", 10, 20)] }, { sb: [3e6], rebalanceFills: [fill("sell", 4, 13)] }];
+  assert.deepEqual(tradingGain(rows, [{ decimals: 18 }]), { gain: 11, traded: 33 });
 });
