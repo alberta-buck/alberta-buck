@@ -133,10 +133,12 @@ export function mountSavings(ctx) {
   // World settings: where, and what a new world is made of.
   const serverIn = h("input", { type: "text", "aria-label": "sim server", dataset: { key: "savings:server-in" },
                                 size: 30 });
+  const windowOptions = [h("option", { value: "median" }, "History, 2009 to 2014 (median inflation)"),
+    h("option", { value: "flat" }, "History, 2011 to 2016 (flat prices)")];
   const cycleOption = h("option", { value: "three-phase" }, "Commodity cycles (simulated)");
   const sineOption = h("option", { value: "sine" }, "Sine waves with USD inflation");
   const pricesSel = h("select", { "aria-label": "prices", onchange: () => drawPriceOptions() },
-    h("option", { value: "history" }, "History (five years of real prices)"),
+    h("option", { value: "history" }, "History, 2020 to 2025 (high inflation)"), ...windowOptions,
     h("option", { value: "revert" }, "Reverting (historical volatility, trend removed)"), cycleOption, sineOption);
   const priceSetting = (label, min, max, value) => h("input", { type: "number", "aria-label": label,
     min, max, step: "any", value, class: "narrow" });
@@ -916,7 +918,7 @@ export function mountSavings(ctx) {
     kIn.value = S.sets["deploy.k0"] ?? defaultK;
     publicReserve.value = S.sets["scenario.opening_depositor_usdc"] ?? DEFAULT_DEPOSITOR_USDC;
     openingBasket.value = S.sets["scenario.basket_opening_buck"] ?? DEFAULT_BASKET_OPENING_BUCK;
-    cycleOption.hidden = cycleOption.disabled = !S.local;
+    for (const option of [cycleOption, ...windowOptions]) option.hidden = option.disabled = !S.local;
     sineOption.hidden = sineOption.disabled = !S.local;
     noise.value = S.sets["scenario.price_noise_pct"] ?? 0;
     amplitude.value = S.sets["scenario.sine_amplitude_pct"] ?? 12;
@@ -944,7 +946,7 @@ export function mountSavings(ctx) {
       for (const { key } of demandFields) delete S.sets[key];
       for (const { key } of balanceFields) delete S.sets[key];
       for (const key of [usdcFlowsKey, matureOpeningKey, conversionRouteKey, "scenario.senior_liens", "scenario.operating_trade_diagnostics"]) delete S.sets[key];
-      if (["three-phase", "sine"].includes(S.sets["scenario.prices"])) delete S.sets["scenario.prices"];
+      if (["three-phase", "sine", "median", "flat"].includes(S.sets["scenario.prices"])) delete S.sets["scenario.prices"];
       for (const key of Object.keys(S.sets)) {
         if (/^scenario\.(price_noise_pct|usd_inflation_pct|sine_)/.test(key)) delete S.sets[key];
       }
@@ -1483,7 +1485,7 @@ export function mountSavings(ctx) {
         "Whether BUCK has stayed cheap or dear beyond the desk's band, and for how many days"),
       stat("To depositors", dollars(last.credited), "The work wheel's harvest, credited to the depositors"),
       stat("Pace", last.pace > 0 ? `${(1 / last.pace).toFixed(1)} s/day` : "–"),
-      stat("Prices", !S.info ? "–" : S.info.local ? ({ revert: "reverting", "three-phase": "commodity cycles", sine: "sine waves" }[S.priceMode] ?? S.priceMode ?? "–")
+      stat("Prices", !S.info ? "–" : S.info.local ? ({ revert: "reverting", median: "2009 to 2014", flat: "2011 to 2016", "three-phase": "commodity cycles", sine: "sine waves" }[S.priceMode] ?? S.priceMode ?? "–")
         : String(S.info.prices?.[0] ?? "").startsWith("rev-") ? "reverting" : "history",
         "Set when the world is made (World settings)"),
       protectedCore ? stat("Basket treatment", S.info?.accumulation

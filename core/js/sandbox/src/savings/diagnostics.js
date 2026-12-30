@@ -1,7 +1,7 @@
 import { CUSTOM_BORROWER_FIELDS } from "../../../src/scenarios/savings-presets.js";
 import { receiptGroups, supplyGroups } from "./supply.js";
 
-const PRICE_MODES = ["history", "revert", "walk", "three-phase", "sine"];
+const PRICE_MODES = ["history", "revert", "walk", "three-phase", "sine", "median", "flat"];
 const POPULATION_FIELDS = [
   "initial_debtors", "initial_savers", "initial_investors",
   "debtor_rate", "saver_rate", "investor_rate", "surplus_policy", "arrival_days",

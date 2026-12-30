@@ -245,7 +245,7 @@ export class SavingsWorld {
     this.seed = Number(sets["scenario.seed"] ?? 41404) || 41404;
     this.priceTape = prices ? savingsPriceTape(prices, this.priceMode, sets, this.seed) : null;
     this.priceDays = this.priceTape?.[0].length ?? null;
-    this.startDate = ["three-phase", "sine"].includes(this.priceMode) ? null : prices?.start ?? null;
+    this.startDate = ["three-phase", "sine"].includes(this.priceMode) ? null : prices?.starts?.[this.priceMode] ?? prices?.start ?? null;
     this.priceChangeDay = null;
     const ticks = Math.floor(Number(sets["scenario.ticks_per_day"] ?? TICKS_PER_DAY));
     this.ticksPerDay = Number.isSafeInteger(ticks) && ticks >= 1 && ticks <= 48 ? ticks : TICKS_PER_DAY;

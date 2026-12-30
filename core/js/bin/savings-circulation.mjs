@@ -101,7 +101,7 @@ if (args.help) {
   console.log("--save-buck-proceeds counts USDC from citizens' surplus BUCK wages as savings.");
   console.log("--wages-first lets firms use protected cash for BUCK bills due this pay period.");
   console.log("--k-anchor-days N moves resting K toward working K by 1/N a day. --k-leak-days N sets the pull back to resting K, default 0 for none. The contract default is 365.");
-  console.log("--seed <integer>. --prices history|revert|three-phase|sine.");
+  console.log("--seed <integer>. --prices history|revert|three-phase|median|flat|sine.");
   console.log("--days <closes> counts from day 0. Default is 31.");
   console.log("--citizens-per-household <integer> accepts 1–100,000. Default is 10.");
   console.log("--citizens-per-year <integer> adds 0–10,000,000 citizens per year with per-capita funding. Default is 0.");

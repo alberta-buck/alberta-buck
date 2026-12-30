@@ -16,15 +16,35 @@ import argparse
 import csv
 import json
 import tomllib
+from datetime import date, timedelta
 from pathlib import Path
 
-from alberta_buck.sim.gen_historical import gen
+from alberta_buck.sim.gen_historical import BINDINGS, gen
 from alberta_buck.sim.gen_prices import gen_three_phase, revert_like
 from alberta_buck.sim.prices import CSV_DIR, PRICE_SCALE, Prices
+from alberta_buck.sim.quotes import QuoteSource, Unit
+from alberta_buck.sim.quotes.metrics import US_TOKENS
 from alberta_buck.sim.scenario import EQUILIBRIUM_TOKENS, Scenario, keep_tokens
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPERIMENT = ROOT / "alberta_buck/sim/experiments/economy.toml"
+
+# Other five years from the same records, by how fast the basket's USD price rose. Of the 441 windows that
+# start on the first of a month from 1984, the first is at the median (2.7% a year) and the second is the
+# lowest (-0.2%). The default history, from September 2020, is among the highest tenth (6.7%).
+WINDOWS = {"median": date(2009, 11, 1), "flat": date(2011, 9, 1)}
+
+
+def window(start: date, days: int, tokens: list[str], p0: list[int]) -> list[list[int]]:
+    """Daily prices from `start`, scaled so that each TOKEN opens at its usual price."""
+    sources = {"us": QuoteSource(Unit.USD, tokens=US_TOKENS), "xau": QuoteSource(Unit.USD)}
+    bound = {sym: (metric, source) for sym, _, metric, source in BINDINGS}
+    series = []
+    for sym, opening in zip(tokens, p0, strict=True):
+        metric, source = bound[sym]
+        at = [sources[source].at(metric, start + timedelta(days=k)) for k in range(days)]
+        series.append([round(opening * price / at[0]) for price in at])
+    return series
 
 
 def commodity_cycles(files: list[str], days: int) -> list[list[int]]:
@@ -53,14 +73,16 @@ def resolve(path: str | Path = EXPERIMENT) -> dict:
         keep_tokens(sc, list(s["tokens"]))
     history = sc.prices
     revert = Prices(revert_like(sc.csv_files))
+    symbols, p0 = [t[0] for t in sc.tokens], [history.day0(i) for i in range(len(sc.tokens))]
     return {
         "experiment": str(Path(path).relative_to(ROOT)) if Path(path).is_relative_to(ROOT) else str(path),
-        "start": str(first), "end": str(last), "days": history.days,
+        "start": str(first), "starts": {name: str(start) for name, start in WINDOWS.items()}, "end": str(last), "days": history.days,
         "tokens": [{"sym": t[0], "name": t[1], "dec": t[2], "weightBp": t[3], "p0": history.day0(i)}
                    for i, t in enumerate(sc.tokens)],
         "series": {"history": [row[:history.days] for row in history.series],
                    "revert": [row[:history.days] for row in revert.series],
-                   "three-phase": commodity_cycles(sc.csv_files, history.days)},
+                   "three-phase": commodity_cycles(sc.csv_files, history.days),
+                   **{name: window(start, history.days, symbols, p0) for name, start in WINDOWS.items()}},
     }
 
 
